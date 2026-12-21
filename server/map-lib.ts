@@ -606,6 +606,7 @@ export const combatUpdateParticipant = (params: {
     faction?: CombatFaction;
     isVisibleForPlayers?: boolean;
     isDown?: boolean;
+    conditions?: ReadonlyArray<string>;
   };
 }) =>
   pipe(

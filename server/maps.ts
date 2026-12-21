@@ -319,6 +319,11 @@ export type CombatParticipantEntity = {
   tokenId: string | null;
   isVisibleForPlayers: boolean;
   isDown: boolean;
+  /**
+   * États propres au participant, pour ceux qui n'ont pas de token sur la
+   * carte. Un participant lié à un token utilise les états du token.
+   */
+  conditions: string[];
 };
 
 export type CombatState = {
@@ -377,6 +382,7 @@ const prepareCombat = (
             typeof participant.isDown === "boolean"
               ? participant.isDown
               : false,
+          conditions: sanitizeConditions(participant.conditions) ?? [],
         })
       )
     : [];
@@ -1128,6 +1134,7 @@ export class Maps {
           tokenId: participant.tokenId,
           isVisibleForPlayers: participant.isVisibleForPlayers,
           isDown: false,
+          conditions: [],
         })
       );
 
@@ -1170,6 +1177,7 @@ export class Maps {
         tokenId: participant.tokenId,
         isVisibleForPlayers: participant.isVisibleForPlayers,
         isDown: false,
+        conditions: [],
       };
 
       const participants = [...map.combat.participants];
@@ -1334,8 +1342,10 @@ export class Maps {
       faction?: CombatFaction;
       isVisibleForPlayers?: boolean;
       isDown?: boolean;
+      conditions?: unknown;
     }
   ) {
+    const conditions = sanitizeConditions(patch.conditions);
     return await this._processTask<MapEntity>(`map:${mapId}`, async () => {
       const map = this.get(mapId);
       if (!map) {
@@ -1354,6 +1364,7 @@ export class Maps {
             ? { isVisibleForPlayers: patch.isVisibleForPlayers }
             : {}),
           ...(patch.isDown !== undefined ? { isDown: patch.isDown } : {}),
+          ...(conditions !== undefined ? { conditions } : {}),
         };
       });
 

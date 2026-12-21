@@ -558,6 +558,11 @@ type CombatParticipant {
   tokenId: ID
   isVisibleForPlayers: Boolean!
   isDown: Boolean!
+
+  """
+  Conditions of a participant without a token (a linked token keeps its own).
+  """
+  conditions: [String!]!
 }
 
 """
@@ -1152,6 +1157,7 @@ input CombatUpdateParticipantInput {
   faction: CombatFaction
   isVisibleForPlayers: Boolean
   isDown: Boolean
+  conditions: [String!]
 }
 
 input CombatEndInput {

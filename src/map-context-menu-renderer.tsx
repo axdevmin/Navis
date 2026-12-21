@@ -72,6 +72,7 @@ const MapContextMenuRendererCombatAddParticipantMutation = graphql`
             isVisibleForPlayers
             isDown
             tokenId
+            conditions
           }
         }
       }
