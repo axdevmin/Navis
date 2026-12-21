@@ -50,6 +50,7 @@ const CombatTrackerMapFragment = graphql`
         isVisibleForPlayers
         isDown
         tokenId
+        conditions
       }
     }
     tokens {
@@ -77,6 +78,7 @@ const NextTurnMutation = graphql`
             imageUrl
             isVisibleForPlayers
             isDown
+            conditions
           }
         }
       }
@@ -104,6 +106,7 @@ const PreviousTurnMutation = graphql`
             imageUrl
             isVisibleForPlayers
             isDown
+            conditions
           }
         }
       }
@@ -131,6 +134,7 @@ const ReorderMutation = graphql`
             imageUrl
             isVisibleForPlayers
             isDown
+            conditions
           }
         }
       }
@@ -158,6 +162,7 @@ const RemoveParticipantMutation = graphql`
             imageUrl
             isVisibleForPlayers
             isDown
+            conditions
           }
         }
       }
@@ -183,6 +188,7 @@ const EndMutation = graphql`
             imageUrl
             isVisibleForPlayers
             isDown
+            conditions
           }
         }
       }
@@ -210,6 +216,7 @@ const UpdateParticipantMutation = graphql`
             imageUrl
             isVisibleForPlayers
             isDown
+            conditions
           }
         }
       }
@@ -237,6 +244,7 @@ const AddParticipantMutation = graphql`
             imageUrl
             isVisibleForPlayers
             isDown
+            conditions
           }
         }
       }
@@ -972,10 +980,19 @@ export const CombatTracker = (props: {
                 const isCurrent =
                   participant.id === combat.currentParticipantId;
                 const faction = getFactionMeta(participant.faction);
-                const tokenId = participant.tokenId;
+                // un participant lié à un token partage les états du token ;
+                // sans token (ou si son token a été supprimé de la carte), il
+                // garde les siens dans le combat
+                const tokenId =
+                  participant.tokenId &&
+                  conditionsByTokenId.has(participant.tokenId)
+                    ? participant.tokenId
+                    : null;
                 const conditions =
-                  (tokenId ? conditionsByTokenId.get(tokenId) : null) ?? [];
-                const canEditConditions = props.isEditable && tokenId != null;
+                  (tokenId
+                    ? conditionsByTokenId.get(tokenId)
+                    : participant.conditions) ?? [];
+                const canEditConditions = props.isEditable;
                 const isConditionsOpen =
                   canEditConditions && conditionsForId === participant.id;
                 return (
@@ -1148,14 +1165,26 @@ export const CombatTracker = (props: {
                         </RowActions>
                       ) : null}
                     </Row>
-                    {isConditionsOpen && tokenId ? (
+                    {isConditionsOpen ? (
                       <ConditionTray>
                         <ConditionToggleGrid
                           columns={7}
                           value={conditions}
-                          onChange={(next) =>
-                            updateToken(tokenId, { conditions: next })
-                          }
+                          onChange={(next) => {
+                            if (tokenId) {
+                              updateToken(tokenId, { conditions: next });
+                              return;
+                            }
+                            updateParticipant({
+                              variables: {
+                                input: {
+                                  mapId: map.id,
+                                  participantId: participant.id,
+                                  conditions: [...next],
+                                },
+                              },
+                            });
+                          }}
                         />
                       </ConditionTray>
                     ) : null}

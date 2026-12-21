@@ -288,6 +288,13 @@ const GraphQLCombatParticipantType = t.objectType<CombatParticipantEntity>({
     t.field({ name: "tokenId", type: t.ID }),
     t.field({ name: "isVisibleForPlayers", type: t.NonNull(t.Boolean) }),
     t.field({ name: "isDown", type: t.NonNull(t.Boolean) }),
+    t.field({
+      name: "conditions",
+      description:
+        "Conditions of a participant without a token (a linked token keeps its own).",
+      type: t.NonNull(t.List(t.NonNull(t.String))),
+      resolve: (participant) => participant.conditions ?? [],
+    }),
   ],
 });
 
@@ -385,6 +392,7 @@ const GraphQLCombatUpdateParticipantInputType = t.inputObjectType({
     faction: { type: GraphQLCombatFactionEnum },
     isVisibleForPlayers: { type: t.Boolean },
     isDown: { type: t.Boolean },
+    conditions: { type: t.ListInput(t.NonNullInput(t.String)) },
   }),
 });
 
@@ -1044,6 +1052,7 @@ export const mutationFields = [
             faction: (input.faction as CombatFaction | null) ?? undefined,
             isVisibleForPlayers: input.isVisibleForPlayers ?? undefined,
             isDown: input.isDown ?? undefined,
+            conditions: input.conditions ?? undefined,
           },
         }),
         context

@@ -69,6 +69,7 @@ const CombatStartMutation = graphql`
             imageUrl
             isVisibleForPlayers
             isDown
+            conditions
           }
         }
       }
