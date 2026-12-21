@@ -15,9 +15,17 @@ export const LoadingSpinner: React.FC<{
   const ref2 = React.useRef<SVGElement | null>(null);
 
   React.useEffect(() => {
-    if (props.state === "inProgress") {
-      ref1.current?.beginElement();
-      ref2.current?.beginElement();
+    if (props.state !== "inProgress") return;
+    // Firefox lève NS_ERROR_FAILURE sur beginElement() quand le SVG n'est pas
+    // encore rendu (fenêtre en cours d'ouverture, élément masqué…). L'erreur
+    // remontait jusqu'à l'ErrorBoundary et cassait toute la bibliothèque :
+    // l'animation est purement décorative, on l'ignore.
+    for (const ref of [ref1, ref2]) {
+      try {
+        ref.current?.beginElement();
+      } catch {
+        // animation non redémarrée, sans conséquence
+      }
     }
   }, [props.state]);
 
