@@ -12,6 +12,7 @@ import type { Database } from "sqlite";
 import type { InMemoryLiveQueryStore } from "@n1ru4l/in-memory-live-query-store";
 import { GraphQLLiveDirective } from "@n1ru4l/graphql-live-query";
 import type { SplashImageState } from "../splash-image-state";
+import type { SharedTextState } from "../shared-text-state";
 import type { Maps } from "../maps";
 import type { Settings } from "../settings";
 
@@ -27,6 +28,7 @@ export type GraphQLContextType = {
   session: SocketSessionRecord;
   liveQueryStore: InMemoryLiveQueryStore;
   splashImageState: SplashImageState;
+  sharedTextState: SharedTextState;
   socket: IOSocket;
   socketServer: IOServer;
   pubSub: PubSub<PubSubConfig>;

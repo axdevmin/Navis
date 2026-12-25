@@ -126,6 +126,21 @@ const PlayerMap = ({
 
   const [showItems, setShowItems] = React.useState(true);
 
+  const [wikiAddress, setWikiAddress] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    let isCurrent = true;
+    fetch("/outline/address")
+      .then((response) => response.json())
+      .then((body) => {
+        if (isCurrent) setWikiAddress(body.data?.url ?? null);
+      })
+      // sans adresse, le bouton reste simplement absent
+      .catch(console.error);
+    return () => {
+      isCurrent = false;
+    };
+  }, [fetch]);
+
   return (
     <>
       <div
@@ -255,6 +270,19 @@ const PlayerMap = ({
                         <Icon.Label>Zoom −</Icon.Label>
                       </Toolbar.LongPressButton>
                     </Toolbar.Item>
+                    {wikiAddress ? (
+                      <Toolbar.Item>
+                        <Toolbar.Button
+                          title="Ouvrir le wiki dans un nouvel onglet"
+                          onClick={() => {
+                            window.open(wikiAddress, "_blank", "noopener");
+                          }}
+                        >
+                          <Icon.Book boxSize="16px" />
+                          <Icon.Label>Wiki</Icon.Label>
+                        </Toolbar.Button>
+                      </Toolbar.Item>
+                    ) : null}
                     <Toolbar.Item>
                       <Toolbar.Button
                         onClick={() => {

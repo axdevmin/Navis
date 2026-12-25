@@ -6,6 +6,7 @@ import * as Icon from "../feather-icons";
 import { Toolbar } from "../toolbar";
 import { ds } from "../design-system";
 import { controlBase, floatingSurface } from "../ui";
+import { OPEN_WIKI_SPACE_EVENT } from "./wiki/wiki-panel";
 import { mapNotes_MapFragment$key } from "./__generated__/mapNotes_MapFragment.graphql";
 import { mapNotes_MapUpdateDescriptionMutation } from "./__generated__/mapNotes_MapUpdateDescriptionMutation.graphql";
 
@@ -152,6 +153,13 @@ const MapNotesPanel = (props: {
             ? "Enregistrement…"
             : "Non enregistré"}
         </SaveStatus>
+        <CloseButton
+          onClick={() => window.dispatchEvent(new Event(OPEN_WIKI_SPACE_EVENT))}
+          title="Page de cette carte dans le wiki"
+          aria-label="Page de cette carte dans le wiki"
+        >
+          <Icon.Book boxSize="14px" />
+        </CloseButton>
         <CloseButton onClick={props.close} aria-label="Fermer les notes">
           <Icon.X boxSize="14px" />
         </CloseButton>

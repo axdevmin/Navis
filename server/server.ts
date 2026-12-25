@@ -22,6 +22,12 @@ import createNotesRouter from "./routes/notes";
 import createSessionRecordingsRouter from "./routes/session-recordings";
 import { SessionRecordings } from "./session-recordings";
 import { NextcloudClient } from "./nextcloud";
+import createOutlineRouter from "./routes/outline";
+import { Outline } from "./outline";
+import { OutlineSpace } from "./outline-space";
+import { createSpaceSource } from "./outline-space-source";
+import { Backups, RestoreSwap } from "./backups";
+import createBackupsRouter from "./routes/backups";
 import type {
   ErrorRequestHandler,
   RequestHandler,
@@ -31,7 +37,13 @@ import type {
 type RequestWithRole = Request & { role: string | null };
 type ErrorWithStatus = Error & { status: number };
 
-export const bootstrapServer = async (env: ReturnType<typeof getEnv>) => {
+export const bootstrapServer = async (
+  env: ReturnType<typeof getEnv>,
+  options: {
+    /** Redémarre Navis en remplaçant ses données entre l'arrêt et le départ. */
+    restart: (swap: RestoreSwap) => void;
+  }
+) => {
   fs.mkdirpSync(env.DATA_DIRECTORY);
 
   const db = await initialize({
@@ -209,6 +221,37 @@ export const bootstrapServer = async (env: ReturnType<typeof getEnv>) => {
     sessionRecordings,
   });
 
+  const outline = new Outline(env.OUTLINE);
+  const outlineSpace = new OutlineSpace({
+    outline,
+    isAutomatic: env.OUTLINE_MIROIR,
+    dataDirectory: env.DATA_DIRECTORY,
+    getSource: createSpaceSource({
+      db,
+      maps,
+      fileStoragePath: path.join(env.DATA_DIRECTORY, "files"),
+    }),
+  });
+  outlineSpace.startAutomatic();
+  const { router: outlineRouter } = createOutlineRouter({
+    roleMiddleware,
+    outline,
+    outlineSpace,
+  });
+
+  const backups = new Backups({
+    db,
+    dataDirectory: env.DATA_DIRECTORY,
+    nextcloud: env.NEXTCLOUD ? new NextcloudClient(env.NEXTCLOUD) : null,
+    isAutomatic: env.SAUVEGARDE_AUTO,
+  });
+  backups.startAutomatic();
+  const { router: backupsRouter } = createBackupsRouter({
+    roleMiddleware,
+    backups,
+    restart: options.restart,
+  });
+
   const socketSessionStore = createSocketSessionStore();
 
   const { router: graphqlRouter, socketIOGraphQLServer } = createGraphQLRouter({
@@ -228,6 +271,8 @@ export const bootstrapServer = async (env: ReturnType<typeof getEnv>) => {
   // apiRouter.use(notesRouter);
   apiRouter.use(fileRouter);
   apiRouter.use(sessionRecordingsRouter);
+  apiRouter.use(outlineRouter);
+  apiRouter.use(backupsRouter);
   app.use(graphqlRouter);
   apiRouter.use(notesImportRouter);
 
@@ -350,5 +395,14 @@ export const bootstrapServer = async (env: ReturnType<typeof getEnv>) => {
     });
   });
 
-  return { app, httpServer, io };
+  /** Libère la base et les minuteries, pour repartir sur d'autres données. */
+  const close = async () => {
+    await outlineSpace.stop();
+    backups.stop();
+    await new Promise<void>((resolve) => io.close(() => resolve()));
+    // des requêtes préparées peuvent retenir la base : plus rien n'y écrit
+    await db.close().catch((err) => console.error("Fermeture :", err.message));
+  };
+
+  return { app, httpServer, io, close };
 };

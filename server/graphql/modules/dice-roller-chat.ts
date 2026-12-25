@@ -4,6 +4,7 @@ import * as ImageModule from "./image";
 import * as NotesModule from "./notes";
 import type { ApplicationRecordSchema, NewMessagesPayload } from "../../chat";
 import type { DiceRollDetail, DiceRollResult } from "../../roll-dice";
+import type { SharedText } from "../../shared-text-state";
 import * as E from "fp-ts/lib/Either";
 import * as RT from "fp-ts/lib/ReaderTask";
 
@@ -396,6 +397,19 @@ export const subscriptionFields = [
   }),
 ];
 
+const GraphQLSharedTextType = t.objectType<SharedText>({
+  name: "SharedText",
+  fields: () => [
+    t.field({ name: "id", type: t.NonNull(t.ID) }),
+    t.field({ name: "title", type: t.NonNull(t.String) }),
+    t.field({
+      name: "content",
+      description: "Markdown.",
+      type: t.NonNull(t.String),
+    }),
+  ],
+});
+
 export const queryFields = [
   t.field({
     name: "chat",
@@ -418,6 +432,12 @@ export const queryFields = [
 
       return RT.run(ImageModule.resolveImage(id), context);
     },
+  }),
+  t.field({
+    name: "sharedText",
+    description: "Text the DM currently shows to all players.",
+    type: GraphQLSharedTextType,
+    resolve: (_, __, context) => context.sharedTextState.get(),
   }),
 ];
 
@@ -456,6 +476,18 @@ const GraphQLSplashShareImageInputType = t.inputObjectType({
   fields: () => ({
     imageId: {
       type: t.ID,
+    },
+  }),
+});
+
+const GraphQLShareTextInputType = t.inputObjectType({
+  name: "ShareTextInput",
+  fields: () => ({
+    title: {
+      type: t.NonNullInput(t.String),
+    },
+    content: {
+      type: t.NonNullInput(t.String),
     },
   }),
 });
@@ -595,8 +627,35 @@ export const mutationFields = [
       }
       context.splashImageState.set(args.input.imageId);
       context.liveQueryStore.invalidate("Query.sharedSplashImage");
+      if (args.input.imageId && context.sharedTextState.get()) {
+        // une seule chose à la fois recouvre la carte des joueurs
+        context.sharedTextState.set(null);
+        context.liveQueryStore.invalidate("Query.sharedText");
+      }
 
       return null;
+    },
+  }),
+  t.field({
+    name: "shareText",
+    description: "Show a text to all players, or remove it when null.",
+    type: t.Boolean,
+    args: {
+      input: t.arg(GraphQLShareTextInputType),
+    },
+    resolve: (_, args, context) => {
+      const user = context.user.get(context.session.id);
+      if (!user || context.session.role !== "admin") {
+        return null;
+      }
+      context.sharedTextState.set(args.input ?? null);
+      context.liveQueryStore.invalidate("Query.sharedText");
+      if (args.input && context.splashImageState.get() !== null) {
+        context.splashImageState.set(null);
+        context.liveQueryStore.invalidate("Query.sharedSplashImage");
+      }
+
+      return true;
     },
   }),
 ];

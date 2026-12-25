@@ -1184,6 +1184,36 @@ export const MoreHorizontal = createIcon({
     boxSize: "30px",
   },
 });
+export const ExternalLink = createIcon({
+  displayName: "ExternalLink",
+  viewBox: "0 0 24 24",
+  path: (
+    <path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6M15 3h6v6M10 14L21 3" />
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});
+export const Book = createIcon({
+  displayName: "Book",
+  viewBox: "0 0 24 24",
+  path: (
+    <path d="M4 19.5A2.5 2.5 0 016.5 17H20M4 19.5A2.5 2.5 0 006.5 22H20V2H6.5A2.5 2.5 0 004 4.5z" />
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});
 export const FileText = createIcon({
   displayName: "FileText",
   viewBox: "0 0 24 24",

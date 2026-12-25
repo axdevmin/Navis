@@ -9,6 +9,9 @@ import { buildApiUrl } from "./public-url";
 import { useViewerRole } from "./authenticated-app-shell";
 import { ds } from "./design-system";
 import { controlBase, floatingSurface } from "./ui";
+import { useShareTextAction } from "./hooks/use-share-text-action";
+import { WikiText } from "./wiki-text";
+import type { splashShareImageSharedTextQuery } from "./__generated__/splashShareImageSharedTextQuery.graphql";
 
 const SplashShareImage_SplashShareImageQuery = graphql`
   query splashShareImageSharedSplashImageQuery @live {
@@ -18,6 +21,16 @@ const SplashShareImage_SplashShareImageQuery = graphql`
     }
   }
 `;
+const SharedTextQuery = graphql`
+  query splashShareImageSharedTextQuery @live {
+    sharedText {
+      id
+      title
+      content
+    }
+  }
+`;
+
 const LightBoxImage = styled.img`
   max-width: 94vw;
   max-height: 94vh;
@@ -65,6 +78,83 @@ export const SplashShareImage = (): React.ReactElement | null => {
   );
 };
 
+/** Une image du wiki projetée seule : elle occupe tout l'écran. */
+const LONE_IMAGE = /^!\[\]\((\/outline\/images\/[^)\s]+)\)$/;
+
+/** Passage du wiki projeté par le MJ, par-dessus la carte des joueurs. */
+export const SplashShareText = (): React.ReactElement | null => {
+  const data = useQuery<splashShareImageSharedTextQuery>(SharedTextQuery);
+  const shareText = useShareTextAction();
+  const role = useViewerRole();
+
+  const text = data.data?.sharedText;
+  if (!text) {
+    return null;
+  }
+
+  const imagePath = LONE_IMAGE.exec(text.content)?.[1];
+
+  if (role === "DM") {
+    return (
+      <SharedCard role="status">
+        {imagePath ? (
+          <SharedThumbnail src={buildApiUrl(imagePath)} alt="" />
+        ) : null}
+        <SharedText style={{ paddingLeft: 8, minWidth: 0 }}>
+          <strong>Projeté aux joueurs</strong>
+          <span>
+            {text.title || (imagePath ? "Image du wiki" : "Passage du wiki")}
+          </span>
+        </SharedText>
+        <SharedDismiss onClick={() => shareText(null)}>Retirer</SharedDismiss>
+      </SharedCard>
+    );
+  }
+
+  if (imagePath) {
+    return (
+      <StyledModalBackdrop>
+        <LightBoxImage key={text.id} src={buildApiUrl(imagePath)} alt="" />
+      </StyledModalBackdrop>
+    );
+  }
+
+  return (
+    <StyledModalBackdrop>
+      {/* la clé ramène en haut du texte à chaque nouvelle projection */}
+      <Reader key={text.id} length={text.content.length}>
+        {text.title ? <ReaderTitle>{text.title}</ReaderTitle> : null}
+        <WikiText markdown={text.content} />
+      </Reader>
+    </StyledModalBackdrop>
+  );
+};
+
+/** Un texte court s'affiche en plus gros : il se lit de loin, sur une télé. */
+const getReaderFontSize = (length: number) =>
+  length < 500 ? 28 : length < 1300 ? 23 : 19;
+
+const Reader = styled.article<{ length: number }>`
+  ${floatingSurface}
+  background: ${ds.colors.surface};
+  width: min(900px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  padding: clamp(20px, 4vw, 48px);
+  font-size: ${(p) =>
+    `clamp(16px, ${getReaderFontSize(p.length) / 12}vw, ${getReaderFontSize(
+      p.length
+    )}px)`};
+`;
+
+const ReaderTitle = styled.h1`
+  margin-bottom: 0.6em;
+  font-size: 1.5em;
+  font-weight: 600;
+  line-height: 1.25;
+  color: ${ds.colors.accent};
+`;
+
 const SharedCard = styled.div`
   ${floatingSurface}
   position: absolute;
@@ -99,6 +189,8 @@ const SharedText = styled.div`
   }
 
   > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-size: 12px;
     color: ${ds.colors.textMuted};
   }

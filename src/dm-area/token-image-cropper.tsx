@@ -170,7 +170,9 @@ export const TokenImageCropper = (props: {
               width="100%"
               maxWidth={{ base: undefined, xl: "300px" }}
             >
-              <HeadingLoose size="xs">Token Images from this Source</HeadingLoose>
+              <HeadingLoose size="xs">
+                Token Images from this Source
+              </HeadingLoose>
               <StackLoose direction={{ base: "row", xl: "column" }}>
                 {data.data.tokenImages.edges.map((edge) => (
                   <GridLoose
@@ -256,7 +258,10 @@ export const TokenImageCropper = (props: {
             }}
           />
         </GridItemLoose>
-        <GridItemLoose colSpan={{ base: 5, xl: 4 }} rowSpan={{ base: 2, xl: 1 }} />
+        <GridItemLoose
+          colSpan={{ base: 5, xl: 4 }}
+          rowSpan={{ base: 2, xl: 1 }}
+        />
         <StackLoose
           position="fixed"
           bottom={4}
@@ -272,81 +277,80 @@ export const TokenImageCropper = (props: {
           spacing={4}
           zIndex={100}
         >
-            <TextLoose fontSize="small">
-              Please select a rectangular part from the image that will be used
-              as the token image.
-            </TextLoose>
-            <FormControlLoose id="slider">
-              <FormLabelLoose fontSize="small">Zoom</FormLabelLoose>
-              <SliderLoose
-                aria-label="slider-zoom"
-                min={cropSize?.minZoom}
-                max={cropSize?.maxZoom}
-                step={0.01}
-                value={zoom}
-                onChange={(zoom: number) => setZoom(zoom)}
-                size="sm"
-              >
-                <SliderTrackLoose>
-                  <SliderFilledTrackLoose />
-                </SliderTrackLoose>
-                <SliderThumbLoose />
-              </SliderLoose>
-            </FormControlLoose>
-            <FormControlLoose id="rotation">
-              <FormLabelLoose fontSize="small">Rotation</FormLabelLoose>
-              <SliderLoose
-                aria-label="slider-rotation"
-                min={0}
-                max={360}
-                step={0.01}
-                value={rotation}
-                onChange={(rotation: number) => setRotation(rotation)}
-                size="sm"
-              >
-                <SliderTrackLoose>
-                  <SliderFilledTrackLoose />
-                </SliderTrackLoose>
-                <SliderThumbLoose />
-              </SliderLoose>
-            </FormControlLoose>
-            <FormControlLoose id="token-title">
-              <FormLabelLoose fontSize="small">Title</FormLabelLoose>
-              <InputLoose
-                value={title}
-                onChange={(ev: React.ChangeEvent<HTMLInputElement>) =>
-                  setTitle(ev.target.value)
-                }
-                size="sm"
-              />
-            </FormControlLoose>
-            <StackLoose
-              spacing={4}
-              direction="row"
-              align="center"
-              alignSelf="flex-end"
+          <TextLoose fontSize="small">
+            Choisissez la partie de l'image à garder pour le token.
+          </TextLoose>
+          <FormControlLoose id="slider">
+            <FormLabelLoose fontSize="small">Zoom</FormLabelLoose>
+            <SliderLoose
+              aria-label="slider-zoom"
+              min={cropSize?.minZoom}
+              max={cropSize?.maxZoom}
+              step={0.01}
+              value={zoom}
+              onChange={(zoom: number) => setZoom(zoom)}
+              size="sm"
             >
-              <ButtonLoose onClick={props.onClose} variant="ghost">
-                Annuler
-              </ButtonLoose>
-              <ButtonLoose
-                colorScheme="teal"
-                isDisabled={croppedAreaPixels === null}
-                onClick={async () => {
-                  if (!croppedAreaPixels) {
-                    return;
-                  }
-                  const file = await cropImage(
-                    props.imageUrl,
-                    croppedAreaPixels,
-                    rotation
-                  );
-                  props.onConfirm({ type: "File", file, title });
-                }}
-              >
-                Confirmer
-              </ButtonLoose>
-            </StackLoose>
+              <SliderTrackLoose>
+                <SliderFilledTrackLoose />
+              </SliderTrackLoose>
+              <SliderThumbLoose />
+            </SliderLoose>
+          </FormControlLoose>
+          <FormControlLoose id="rotation">
+            <FormLabelLoose fontSize="small">Rotation</FormLabelLoose>
+            <SliderLoose
+              aria-label="slider-rotation"
+              min={0}
+              max={360}
+              step={0.01}
+              value={rotation}
+              onChange={(rotation: number) => setRotation(rotation)}
+              size="sm"
+            >
+              <SliderTrackLoose>
+                <SliderFilledTrackLoose />
+              </SliderTrackLoose>
+              <SliderThumbLoose />
+            </SliderLoose>
+          </FormControlLoose>
+          <FormControlLoose id="token-title">
+            <FormLabelLoose fontSize="small">Nom</FormLabelLoose>
+            <InputLoose
+              value={title}
+              onChange={(ev: React.ChangeEvent<HTMLInputElement>) =>
+                setTitle(ev.target.value)
+              }
+              size="sm"
+            />
+          </FormControlLoose>
+          <StackLoose
+            spacing={4}
+            direction="row"
+            align="center"
+            alignSelf="flex-end"
+          >
+            <ButtonLoose onClick={props.onClose} variant="ghost">
+              Annuler
+            </ButtonLoose>
+            <ButtonLoose
+              colorScheme="teal"
+              isDisabled={croppedAreaPixels === null}
+              onClick={async () => {
+                if (!croppedAreaPixels) {
+                  return;
+                }
+                const file = await cropImage(
+                  props.imageUrl,
+                  croppedAreaPixels,
+                  rotation
+                );
+                props.onConfirm({ type: "File", file, title });
+              }}
+            >
+              Confirmer
+            </ButtonLoose>
+          </StackLoose>
         </StackLoose>
       </GridLoose>
     </>

@@ -99,6 +99,7 @@ import {
   SharedTokenStateProvider,
   SharedTokenStateStoreContext,
 } from "../shared-token-state";
+import { BackupsModal } from "./backups-modal";
 import { SharedTokenMenu } from "../shared-token-menu";
 import { dmMap_DMMapFragment$key } from "./__generated__/dmMap_DMMapFragment.graphql";
 import { dmMap_ShowGridSettingsPopupMapFragment$key } from "./__generated__/dmMap_ShowGridSettingsPopupMapFragment.graphql";
@@ -124,6 +125,7 @@ import {
 } from "./command-palette";
 import { Kbd, hasModKey, controlBase, floatingSurface } from "../ui";
 import { MapNotesButton } from "./map-notes";
+import { WikiButton } from "./wiki/wiki-panel";
 import {
   CAPTURE_SESSION_EVENT,
   OPEN_SESSION_RECORDER_EVENT,
@@ -827,6 +829,7 @@ const SessionMenu = (props: {
   onLogout: () => void;
 }): React.ReactElement => {
   const [isOpen, setIsOpen] = React.useState(false);
+  const [isBackupsOpen, setIsBackupsOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
   useOnClickOutside(ref, () => setIsOpen(false));
 
@@ -856,6 +859,16 @@ const SessionMenu = (props: {
           ) : null}
           <SessionMenuItem
             role="menuitem"
+            onClick={() => {
+              setIsOpen(false);
+              setIsBackupsOpen(true);
+            }}
+          >
+            <Icon.Save boxSize="16px" />
+            Sauvegardes
+          </SessionMenuItem>
+          <SessionMenuItem
+            role="menuitem"
             danger
             onClick={() => {
               setIsOpen(false);
@@ -867,6 +880,9 @@ const SessionMenu = (props: {
           </SessionMenuItem>
           <SessionMenuFooter>Navis v{APP_VERSION}</SessionMenuFooter>
         </SessionMenuList>
+      ) : null}
+      {isBackupsOpen ? (
+        <BackupsModal close={() => setIsBackupsOpen(false)} />
       ) : null}
     </div>
   );
@@ -1891,6 +1907,12 @@ export const DmMap = (props: {
 
   const [isCombatSetupOpen, setIsCombatSetupOpen] = React.useState(false);
   const [isNotesOpen, setIsNotesOpen] = React.useState(false);
+  const [isWikiOpen, setIsWikiOpen] = React.useState(false);
+  // les deux panneaux occupent la même place
+  const toggleWiki = (isOpen: boolean) => {
+    setIsWikiOpen(isOpen);
+    if (isOpen) setIsNotesOpen(false);
+  };
   const [rollDice] = useMutation<dmMap_RollDiceMutation>(RollDiceMutation);
   const [updateWeather] = useMutation<weatherControls_mapUpdateWeatherMutation>(
     MapUpdateWeatherMutation
@@ -1979,6 +2001,14 @@ export const DmMap = (props: {
           },
         ]
       : []),
+    {
+      id: "wiki",
+      title: "Chercher dans le wiki",
+      group: "Session",
+      icon: <Icon.Book boxSize="16px" />,
+      keywords: "outline resume seance projeter texte pnj lieu",
+      run: () => toggleWiki(true),
+    },
     {
       id: "recorder",
       title: "Enregistrer la séance",
@@ -2563,7 +2593,25 @@ export const DmMap = (props: {
                 <MapNotesButton
                   map={map}
                   isOpen={isNotesOpen}
-                  setIsOpen={setIsNotesOpen}
+                  setIsOpen={(isOpen) => {
+                    setIsNotesOpen(isOpen);
+                    if (isOpen) setIsWikiOpen(false);
+                  }}
+                />
+                <WikiButton
+                  mapId={map.id}
+                  isOpen={isWikiOpen}
+                  setIsOpen={toggleWiki}
+                  getDropPoint={() => {
+                    // à gauche du panneau, pour que le MJ voie le token arriver
+                    const context = controlRef.current?.getContext();
+                    if (!context) return [0, 0];
+                    const [x, y] = context.helper.coordinates.screenToImage([
+                      window.innerWidth * 0.36,
+                      window.innerHeight / 2,
+                    ]);
+                    return [Math.round(x), Math.round(y)];
+                  }}
                 />
               </Toolbar.Group>
             </Toolbar>
