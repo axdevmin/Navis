@@ -42,13 +42,17 @@ export const createResourceTaskProcessor = () => {
     queueMap.set(operationIdentifier, queue);
 
     // delete inactive queues if no futher task has been added
-    queue.finally(() =>
-      setTimeout(() => {
-        if (queueMap.get(operationIdentifier) === queue) {
-          queueMap.delete(operationIdentifier);
-        }
-      }, 500).unref()
-    );
+    // l'appelant reçoit l'erreur par `queue` ; sans ce catch, la promesse
+    // dérivée la relancerait sans gestionnaire et Node arrêterait le serveur
+    queue
+      .catch(() => undefined)
+      .then(() =>
+        setTimeout(() => {
+          if (queueMap.get(operationIdentifier) === queue) {
+            queueMap.delete(operationIdentifier);
+          }
+        }, 500).unref()
+      );
 
     return queue;
   };

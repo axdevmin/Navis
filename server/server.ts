@@ -19,6 +19,9 @@ import { EventEmitter } from "events";
 import type { getEnv } from "./env";
 import createGraphQLRouter from "./routes/graphql";
 import createNotesRouter from "./routes/notes";
+import createSessionRecordingsRouter from "./routes/session-recordings";
+import { SessionRecordings } from "./session-recordings";
+import { NextcloudClient } from "./nextcloud";
 import type {
   ErrorRequestHandler,
   RequestHandler,
@@ -50,6 +53,12 @@ export const bootstrapServer = async (env: ReturnType<typeof getEnv>) => {
   const fileStorage = new FileStorage({
     dataDirectory: env.DATA_DIRECTORY,
     db,
+  });
+
+  const sessionRecordings = new SessionRecordings({
+    dataDirectory: env.DATA_DIRECTORY,
+    processTask,
+    nextcloud: env.NEXTCLOUD ? new NextcloudClient(env.NEXTCLOUD) : null,
   });
 
   app.use(busboy());
@@ -195,6 +204,11 @@ export const bootstrapServer = async (env: ReturnType<typeof getEnv>) => {
     fileStorage,
   });
 
+  const { router: sessionRecordingsRouter } = createSessionRecordingsRouter({
+    roleMiddleware,
+    sessionRecordings,
+  });
+
   const socketSessionStore = createSocketSessionStore();
 
   const { router: graphqlRouter, socketIOGraphQLServer } = createGraphQLRouter({
@@ -213,6 +227,7 @@ export const bootstrapServer = async (env: ReturnType<typeof getEnv>) => {
   apiRouter.use(mapsRouter);
   // apiRouter.use(notesRouter);
   apiRouter.use(fileRouter);
+  apiRouter.use(sessionRecordingsRouter);
   app.use(graphqlRouter);
   apiRouter.use(notesImportRouter);
 

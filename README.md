@@ -29,6 +29,7 @@ Navis est un **fork** de [dungeon-revealer](https://github.com/dungeon-revealer/
 | **Maps animées** | GIF, MP4, WebM, OGG — détection automatique du type de média |
 | **UI transparente (glassmorphism)** | *Backdrop-filter* blur unifié sur toutes les barres d'outils |
 | **Toolbar joueur rétractable** | Pliage/dépliage, drag & drop |
+| **Enregistrement de séance** | Le MJ enregistre la table avec son micro USB (pause, alerte « Micro coupé »), capture la vue des joueurs, puis publie dans Nextcloud pour transcription et résumés |
 | **Interface en français** | Traduction complète de l'interface |
 | **Sécurité renforcée** | Express, Socket.io, Vite 8, Node 20 LTS — dépendances durcies |
 | **CI/CD** | Build & déploiement automatique via GitHub Actions + Docker Hub + VPS |
@@ -122,6 +123,13 @@ Variables d'environnement :
 | `PC_PASSWORD` | — | Mot de passe interface joueurs (désactivé si vide) |
 | `PUBLIC_URL` | `""` | URL de base pour reverse proxy |
 | `DATA_DIRECTORY` | *défaut OS* | Chemin des données persistantes (maps, DB, tokens) |
+| `NEXTCLOUD_URL` | — | Adresse du Nextcloud où publier les séances enregistrées |
+| `NEXTCLOUD_UTILISATEUR` | — | Utilisateur Nextcloud |
+| `NEXTCLOUD_MOT_DE_PASSE` | — | Mot de passe d'application Nextcloud (publication désactivée si vide) |
+
+Les séances sont déposées dans `DnD/A traiter/<date>` (audio en fichiers d'une
+heure au plus, images dans `captures/`). Le micro exige une adresse `https` ou
+`localhost`.
 
 ---
 

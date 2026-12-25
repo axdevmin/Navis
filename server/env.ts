@@ -11,6 +11,17 @@ export const getEnv = (env: NodeJS.ProcessEnv) => {
   const DM_PASSWORD = env.DM_PASSWORD ?? null;
   const DATA_DIRECTORY = env.DATA_DIRECTORY ?? getDefaultDataDirectory();
 
+  // Publication des séances enregistrées. Mêmes noms que le service audio-prep
+  // de c3po-stack ; sans mot de passe, la publication est désactivée.
+  const NEXTCLOUD =
+    env.NEXTCLOUD_URL && env.NEXTCLOUD_UTILISATEUR && env.NEXTCLOUD_MOT_DE_PASSE
+      ? {
+          url: env.NEXTCLOUD_URL,
+          user: env.NEXTCLOUD_UTILISATEUR,
+          password: env.NEXTCLOUD_MOT_DE_PASSE,
+        }
+      : null;
+
   return {
     DATA_DIRECTORY,
     PUBLIC_PATH,
@@ -19,6 +30,7 @@ export const getEnv = (env: NodeJS.ProcessEnv) => {
     HOST,
     PC_PASSWORD,
     DM_PASSWORD,
+    NEXTCLOUD,
     VERSION,
   };
 };

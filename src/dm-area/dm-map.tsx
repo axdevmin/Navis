@@ -125,6 +125,11 @@ import {
 import { Kbd, hasModKey, controlBase, floatingSurface } from "../ui";
 import { MapNotesButton } from "./map-notes";
 import {
+  CAPTURE_SESSION_EVENT,
+  OPEN_SESSION_RECORDER_EVENT,
+  SessionRecorderControls,
+} from "./session-recorder/session-recorder-controls";
+import {
   undoHistory,
   useUndoHistoryState,
   tokenSnapshots,
@@ -1974,6 +1979,26 @@ export const DmMap = (props: {
           },
         ]
       : []),
+    {
+      id: "recorder",
+      title: "Enregistrer la séance",
+      group: "Session",
+      icon: <Icon.Mic boxSize="16px" />,
+      keywords: "micro audio son transcription resume publier",
+      run: () => {
+        window.dispatchEvent(new Event(OPEN_SESSION_RECORDER_EVENT));
+      },
+    },
+    {
+      id: "capture",
+      title: "Capturer la vue des joueurs",
+      group: "Session",
+      icon: <Icon.Camera boxSize="16px" />,
+      keywords: "photo image resume seance",
+      run: () => {
+        window.dispatchEvent(new Event(CAPTURE_SESSION_EVENT));
+      },
+    },
     ...dmNavigationTools.map((record, index) => ({
       id: `tool:${record.tool.id}`,
       title: `Outil ${record.name}`,
@@ -2414,6 +2439,8 @@ export const DmMap = (props: {
                   <span>{isSending ? "Envoi…" : "Envoyer"}</span>
                 </BarButton>
               )}
+              <BarDivider />
+              <SessionRecorderControls />
               <SessionMenu
                 onCopy={asyncClipBoardApi ? copyMapToClipboard : null}
                 onLogout={props.onLogout}
@@ -2568,6 +2595,8 @@ const TopBarContainer = styled.div`
   right: 60px;
   display: flex;
   pointer-events: none;
+  /* ses menus s'ouvrent par-dessus le panneau de combat */
+  z-index: ${ds.zIndex.aside + 1};
 `;
 
 const SessionBar = styled.div`
@@ -2598,7 +2627,7 @@ const BrandMark = styled.span`
 
 const MapTitleButton = styled.button`
   ${controlBase}
-  min-width: 0;
+  min-width: 110px;
   padding: 0 8px 0 5px;
   color: ${ds.colors.textPrimary};
   font-weight: 600;
@@ -2656,7 +2685,7 @@ const LiveStatus = styled.div<{ tone: "live" | "other" | "off" }>`
       p.tone === "off" ? ds.colors.textMuted : ds.colors.textPrimary};
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 960px) {
     padding: 0 4px;
     > span:last-of-type {
       display: none;
@@ -2667,7 +2696,7 @@ const LiveStatus = styled.div<{ tone: "live" | "other" | "off" }>`
 const BarButton = styled.button`
   ${controlBase}
 
-  @media (max-width: 720px) {
+  @media (max-width: 960px) {
     padding: 0 9px;
     > span {
       display: none;
@@ -2692,7 +2721,7 @@ const SendButton = styled.button`
     cursor: progress;
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 960px) {
     padding: 0 10px;
     > span:last-of-type {
       display: none;
@@ -2748,7 +2777,7 @@ const SyncState = styled.div`
     color: ${ds.colors.success};
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 960px) {
     > span {
       display: none;
     }
