@@ -19,6 +19,7 @@ import { InMemoryLiveQueryStore } from "@n1ru4l/in-memory-live-query-store";
 import { applyLiveQueryJSONDiffPatchGenerator } from "@n1ru4l/graphql-live-query-patch-jsondiffpatch";
 import { isAsyncIterable } from "@n1ru4l/push-pull-async-iterable-iterator";
 import { createSplashImageState } from "../splash-image-state";
+import { createSharedTextState } from "../shared-text-state";
 import { createTokenImageUploadRegister } from "../token-image-lib";
 import type { Maps } from "../maps";
 import { createMapImageUploadRegister } from "../map-lib";
@@ -62,6 +63,7 @@ export default ({
   });
 
   const splashImageState = createSplashImageState();
+  const sharedTextState = createSharedTextState();
 
   const router = Router();
 
@@ -131,6 +133,7 @@ export default ({
         session: getSession(socket),
         liveQueryStore,
         splashImageState,
+        sharedTextState,
         socket,
         socketServer,
         pubSub,

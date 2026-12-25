@@ -99,6 +99,7 @@ import {
   SharedTokenStateProvider,
   SharedTokenStateStoreContext,
 } from "../shared-token-state";
+import { BackupsModal } from "./backups-modal";
 import { SharedTokenMenu } from "../shared-token-menu";
 import { dmMap_DMMapFragment$key } from "./__generated__/dmMap_DMMapFragment.graphql";
 import { dmMap_ShowGridSettingsPopupMapFragment$key } from "./__generated__/dmMap_ShowGridSettingsPopupMapFragment.graphql";
@@ -124,6 +125,12 @@ import {
 } from "./command-palette";
 import { Kbd, hasModKey, controlBase, floatingSurface } from "../ui";
 import { MapNotesButton } from "./map-notes";
+import { WikiButton } from "./wiki/wiki-panel";
+import {
+  CAPTURE_SESSION_EVENT,
+  OPEN_SESSION_RECORDER_EVENT,
+  SessionRecorderControls,
+} from "./session-recorder/session-recorder-controls";
 import {
   undoHistory,
   useUndoHistoryState,
@@ -822,6 +829,7 @@ const SessionMenu = (props: {
   onLogout: () => void;
 }): React.ReactElement => {
   const [isOpen, setIsOpen] = React.useState(false);
+  const [isBackupsOpen, setIsBackupsOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
   useOnClickOutside(ref, () => setIsOpen(false));
 
@@ -851,6 +859,16 @@ const SessionMenu = (props: {
           ) : null}
           <SessionMenuItem
             role="menuitem"
+            onClick={() => {
+              setIsOpen(false);
+              setIsBackupsOpen(true);
+            }}
+          >
+            <Icon.Save boxSize="16px" />
+            Sauvegardes
+          </SessionMenuItem>
+          <SessionMenuItem
+            role="menuitem"
             danger
             onClick={() => {
               setIsOpen(false);
@@ -862,6 +880,9 @@ const SessionMenu = (props: {
           </SessionMenuItem>
           <SessionMenuFooter>Navis v{APP_VERSION}</SessionMenuFooter>
         </SessionMenuList>
+      ) : null}
+      {isBackupsOpen ? (
+        <BackupsModal close={() => setIsBackupsOpen(false)} />
       ) : null}
     </div>
   );
@@ -1886,6 +1907,12 @@ export const DmMap = (props: {
 
   const [isCombatSetupOpen, setIsCombatSetupOpen] = React.useState(false);
   const [isNotesOpen, setIsNotesOpen] = React.useState(false);
+  const [isWikiOpen, setIsWikiOpen] = React.useState(false);
+  // les deux panneaux occupent la même place
+  const toggleWiki = (isOpen: boolean) => {
+    setIsWikiOpen(isOpen);
+    if (isOpen) setIsNotesOpen(false);
+  };
   const [rollDice] = useMutation<dmMap_RollDiceMutation>(RollDiceMutation);
   const [updateWeather] = useMutation<weatherControls_mapUpdateWeatherMutation>(
     MapUpdateWeatherMutation
@@ -1974,6 +2001,34 @@ export const DmMap = (props: {
           },
         ]
       : []),
+    {
+      id: "wiki",
+      title: "Chercher dans le wiki",
+      group: "Session",
+      icon: <Icon.Book boxSize="16px" />,
+      keywords: "outline resume seance projeter texte pnj lieu",
+      run: () => toggleWiki(true),
+    },
+    {
+      id: "recorder",
+      title: "Enregistrer la séance",
+      group: "Session",
+      icon: <Icon.Mic boxSize="16px" />,
+      keywords: "micro audio son transcription resume publier",
+      run: () => {
+        window.dispatchEvent(new Event(OPEN_SESSION_RECORDER_EVENT));
+      },
+    },
+    {
+      id: "capture",
+      title: "Capturer la vue des joueurs",
+      group: "Session",
+      icon: <Icon.Camera boxSize="16px" />,
+      keywords: "photo image resume seance",
+      run: () => {
+        window.dispatchEvent(new Event(CAPTURE_SESSION_EVENT));
+      },
+    },
     ...dmNavigationTools.map((record, index) => ({
       id: `tool:${record.tool.id}`,
       title: `Outil ${record.name}`,
@@ -2414,6 +2469,8 @@ export const DmMap = (props: {
                   <span>{isSending ? "Envoi…" : "Envoyer"}</span>
                 </BarButton>
               )}
+              <BarDivider />
+              <SessionRecorderControls />
               <SessionMenu
                 onCopy={asyncClipBoardApi ? copyMapToClipboard : null}
                 onLogout={props.onLogout}
@@ -2536,7 +2593,25 @@ export const DmMap = (props: {
                 <MapNotesButton
                   map={map}
                   isOpen={isNotesOpen}
-                  setIsOpen={setIsNotesOpen}
+                  setIsOpen={(isOpen) => {
+                    setIsNotesOpen(isOpen);
+                    if (isOpen) setIsWikiOpen(false);
+                  }}
+                />
+                <WikiButton
+                  mapId={map.id}
+                  isOpen={isWikiOpen}
+                  setIsOpen={toggleWiki}
+                  getDropPoint={() => {
+                    // à gauche du panneau, pour que le MJ voie le token arriver
+                    const context = controlRef.current?.getContext();
+                    if (!context) return [0, 0];
+                    const [x, y] = context.helper.coordinates.screenToImage([
+                      window.innerWidth * 0.36,
+                      window.innerHeight / 2,
+                    ]);
+                    return [Math.round(x), Math.round(y)];
+                  }}
                 />
               </Toolbar.Group>
             </Toolbar>
@@ -2568,6 +2643,8 @@ const TopBarContainer = styled.div`
   right: 60px;
   display: flex;
   pointer-events: none;
+  /* ses menus s'ouvrent par-dessus le panneau de combat */
+  z-index: ${ds.zIndex.aside + 1};
 `;
 
 const SessionBar = styled.div`
@@ -2598,7 +2675,7 @@ const BrandMark = styled.span`
 
 const MapTitleButton = styled.button`
   ${controlBase}
-  min-width: 0;
+  min-width: 110px;
   padding: 0 8px 0 5px;
   color: ${ds.colors.textPrimary};
   font-weight: 600;
@@ -2656,7 +2733,7 @@ const LiveStatus = styled.div<{ tone: "live" | "other" | "off" }>`
       p.tone === "off" ? ds.colors.textMuted : ds.colors.textPrimary};
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 960px) {
     padding: 0 4px;
     > span:last-of-type {
       display: none;
@@ -2667,7 +2744,7 @@ const LiveStatus = styled.div<{ tone: "live" | "other" | "off" }>`
 const BarButton = styled.button`
   ${controlBase}
 
-  @media (max-width: 720px) {
+  @media (max-width: 960px) {
     padding: 0 9px;
     > span {
       display: none;
@@ -2692,7 +2769,7 @@ const SendButton = styled.button`
     cursor: progress;
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 960px) {
     padding: 0 10px;
     > span:last-of-type {
       display: none;
@@ -2748,7 +2825,7 @@ const SyncState = styled.div`
     color: ${ds.colors.success};
   }
 
-  @media (max-width: 720px) {
+  @media (max-width: 960px) {
     > span {
       display: none;
     }

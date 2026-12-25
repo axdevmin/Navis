@@ -2863,6 +2863,10 @@ export const MapView = (props: {
   /* List of contexts that need to be proxied into R3F */
   sharedContexts: Array<React.Context<any>>;
   fogOpacity: number;
+  /** Garde l'image dessinée lisible après coup, pour en faire une capture. */
+  preserveDrawingBuffer?: boolean;
+  /** Carte et brouillard sont chargés : ce qui s'affiche est complet. */
+  onReady?: () => void;
 }): React.ReactElement | null => {
   const ContextBridge = useContextBridge(...props.sharedContexts);
 
@@ -2990,6 +2994,21 @@ export const MapView = (props: {
     return () => cleanupFogImage.current();
   }, [map.fogLiveImageUrl, map.fogProgressImageUrl, isDungeonMaster]);
 
+  // Sans brouillard chargé la carte s'affiche entièrement révélée : elle n'est
+  // « prête » que lorsque celui qui doit la couvrir est arrivé.
+  const isReady =
+    (mapImage !== null || mapVideo !== null) &&
+    (!map.fogLiveImageUrl || fogImage !== null);
+  const onReadyRef = React.useRef(props.onReady);
+  React.useEffect(() => {
+    onReadyRef.current = props.onReady;
+  });
+  React.useEffect(() => {
+    if (isReady) {
+      onReadyRef.current?.();
+    }
+  }, [isReady]);
+
   const isAnimatedMedia = map.mediaType === "gif" || map.mediaType === "video";
   const isYouTubeMap = map.mediaType === "video_url";
   const youtubeEmbedUrl = isYouTubeMap
@@ -3025,6 +3044,7 @@ export const MapView = (props: {
         stencil: true,
         antialias: getGraphicsSettings().antialias,
         powerPreference: "high-performance",
+        preserveDrawingBuffer: props.preserveDrawingBuffer === true,
         ...(isYouTubeMap ? { alpha: true } : undefined),
       }}
       style={isYouTubeMap ? { background: "transparent" } : undefined}

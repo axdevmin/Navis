@@ -127,6 +127,11 @@ type Image implements Node {
 type Query {
   chat(first: Int, after: ID): ChatMessageConnection!
   sharedSplashImage: Image
+
+  """
+  Text the DM currently shows to all players.
+  """
+  sharedText: SharedText
   users(first: Int, after: ID): ConnectedUserConnection!
   usersCount: Int!
   me: User!
@@ -192,6 +197,16 @@ type PageInfo {
   hasPreviousPage: Boolean!
   startCursor: String!
   endCursor: String!
+}
+
+type SharedText {
+  id: ID!
+  title: String!
+
+  """
+  Markdown.
+  """
+  content: String!
 }
 
 type ConnectedUserConnection {
@@ -592,6 +607,11 @@ type Mutation {
   shareResource(input: ShareResourceInput!): Boolean
   shareImage(input: ShareImageInput!): Boolean
   splashShareImage(input: SplashShareImageInput!): Boolean
+
+  """
+  Show a text to all players, or remove it when null.
+  """
+  shareText(input: ShareTextInput): Boolean
   noteCreate(input: NoteCreateInput!): NoteCreateResult!
   noteDelete(input: NoteDeleteInput!): NoteDeleteResult!
   noteUpdateContent(input: NoteUpdateContentInput!): NoteUpdateResult!
@@ -767,6 +787,11 @@ input ShareImageInput {
 
 input SplashShareImageInput {
   imageId: ID
+}
+
+input ShareTextInput {
+  title: String!
+  content: String!
 }
 
 type NoteCreateResult {

@@ -14,7 +14,7 @@ import { SoundSettingsProvider } from "./sound-settings";
 import { animated, useSpring } from "react-spring";
 import type { SpringValue } from "react-spring";
 import { useWindowDimensions } from "./hooks/use-window-dimensions";
-import { SplashShareImage } from "./splash-share-image";
+import { SplashShareImage, SplashShareText } from "./splash-share-image";
 import { usePersistedState } from "./hooks/use-persisted-state";
 import { ds } from "./design-system";
 
@@ -150,6 +150,7 @@ const AuthenticatedAppShellRenderer: React.FC<{ isMapOnly: boolean }> = ({
           {children}
         </div>
         <SplashShareImage />
+        <SplashShareText />
         {isMapOnly === false ? (
           <React.Fragment>
             <animated.div

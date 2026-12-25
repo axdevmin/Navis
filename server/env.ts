@@ -11,6 +11,30 @@ export const getEnv = (env: NodeJS.ProcessEnv) => {
   const DM_PASSWORD = env.DM_PASSWORD ?? null;
   const DATA_DIRECTORY = env.DATA_DIRECTORY ?? getDefaultDataDirectory();
 
+  // Publication des séances enregistrées. Mêmes noms que le service audio-prep
+  // de c3po-stack ; sans mot de passe, la publication est désactivée.
+  const NEXTCLOUD =
+    env.NEXTCLOUD_URL && env.NEXTCLOUD_UTILISATEUR && env.NEXTCLOUD_MOT_DE_PASSE
+      ? {
+          url: env.NEXTCLOUD_URL,
+          user: env.NEXTCLOUD_UTILISATEUR,
+          password: env.NEXTCLOUD_MOT_DE_PASSE,
+        }
+      : null;
+
+  // Wiki de la campagne. L'adresse seule donne les liens vers Outline ; la
+  // recherche du MJ demande aussi une clé.
+  const OUTLINE = env.OUTLINE_URL
+    ? { url: env.OUTLINE_URL, token: env.OUTLINE_CLE_API || null }
+    : null;
+
+  // Copie des données de jeu dans Outline, et sauvegarde chaque nuit. À
+  // n'activer que sur le vrai serveur : en local, elles copieraient des essais.
+  const isEnabled = (value: string | undefined) =>
+    /^(oui|true|1)$/i.test(value ?? "");
+  const OUTLINE_MIROIR = isEnabled(env.OUTLINE_MIROIR);
+  const SAUVEGARDE_AUTO = isEnabled(env.SAUVEGARDE_AUTO);
+
   return {
     DATA_DIRECTORY,
     PUBLIC_PATH,
@@ -19,6 +43,10 @@ export const getEnv = (env: NodeJS.ProcessEnv) => {
     HOST,
     PC_PASSWORD,
     DM_PASSWORD,
+    NEXTCLOUD,
+    OUTLINE,
+    OUTLINE_MIROIR,
+    SAUVEGARDE_AUTO,
     VERSION,
   };
 };

@@ -33,6 +33,7 @@ import {
   LIBRARY_CHARACTER_DRAG_TYPE,
   LibraryCharacterDragPayload,
 } from "./library/library-character-drag-type";
+import { SessionRecorderProvider } from "./session-recorder/session-recorder-context";
 import { useRandomBackground } from "../hooks/use-random-background";
 import { MapControlInterface } from "../map-view";
 import { useTokenImageUpload } from "./token-image-upload";
@@ -632,23 +633,29 @@ const Content = ({
 
 const DmAreaRenderer = ({
   password,
+  fetch,
   onLogout,
 }: {
   password: string;
+  fetch: (input: string, init?: RequestInit) => Promise<Response>;
   onLogout: () => void;
 }): React.ReactElement => {
   const socket = useSocket();
 
   return (
     <AccessTokenProvider value={password}>
-      <AuthenticatedAppShell
-        socket={socket}
-        password={password}
-        isMapOnly={false}
-        role="DM"
-      >
-        <Content socket={socket} password={password} onLogout={onLogout} />
-      </AuthenticatedAppShell>
+      {/* au-dessus de AuthenticatedAppShell, qui démonte tout à chaque coupure
+        réseau : l'enregistrement de la séance doit y survivre */}
+      <SessionRecorderProvider fetch={fetch}>
+        <AuthenticatedAppShell
+          socket={socket}
+          password={password}
+          isMapOnly={false}
+          role="DM"
+        >
+          <Content socket={socket} password={password} onLogout={onLogout} />
+        </AuthenticatedAppShell>
+      </SessionRecorderProvider>
     </AccessTokenProvider>
   );
 };
@@ -708,6 +715,7 @@ export const DmArea = () => {
     return (
       <DmAreaRenderer
         password={dmPassword}
+        fetch={localFetch}
         onLogout={() => {
           setDmPassword("");
           setMode("authenticate");

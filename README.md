@@ -29,6 +29,9 @@ Navis est un **fork** de [dungeon-revealer](https://github.com/dungeon-revealer/
 | **Maps animées** | GIF, MP4, WebM, OGG — détection automatique du type de média |
 | **UI transparente (glassmorphism)** | *Backdrop-filter* blur unifié sur toutes les barres d'outils |
 | **Toolbar joueur rétractable** | Pliage/dépliage, drag & drop |
+| **Enregistrement de séance** | Le MJ enregistre la table avec son micro USB (pause, alerte « Micro coupé »), capture la vue des joueurs, puis publie dans Nextcloud pour transcription et résumés |
+| **Sauvegardes** | Menu ⋯ du MJ : sauvegarder, télécharger, importer et restaurer cartes, notes, personnages et images (sans l'audio des séances) |
+| **Wiki Outline** | Le MJ cherche dans le wiki et projette aux joueurs une section ou un paragraphe, pose sur la carte les personnages du wiki ; espace « Navis » dans Outline, copie lisible et automatique des données ; images du wiki dans la recherche, à projeter ; liens directs vers Outline pour le MJ et les joueurs |
 | **Interface en français** | Traduction complète de l'interface |
 | **Sécurité renforcée** | Express, Socket.io, Vite 8, Node 20 LTS — dépendances durcies |
 | **CI/CD** | Build & déploiement automatique via GitHub Actions + Docker Hub + VPS |
@@ -122,6 +125,17 @@ Variables d'environnement :
 | `PC_PASSWORD` | — | Mot de passe interface joueurs (désactivé si vide) |
 | `PUBLIC_URL` | `""` | URL de base pour reverse proxy |
 | `DATA_DIRECTORY` | *défaut OS* | Chemin des données persistantes (maps, DB, tokens) |
+| `NEXTCLOUD_URL` | — | Adresse du Nextcloud où publier les séances enregistrées |
+| `NEXTCLOUD_UTILISATEUR` | — | Utilisateur Nextcloud |
+| `NEXTCLOUD_MOT_DE_PASSE` | — | Mot de passe d'application Nextcloud (publication désactivée si vide) |
+| `OUTLINE_URL` | — | Adresse du wiki Outline où le MJ fait ses recherches |
+| `OUTLINE_CLE_API` | — | Clé d'API Outline (recherche désactivée si vide) ; portée `read /api/documents.search_titles` pour chercher, `read write` pour créer l'espace « Navis » |
+| `OUTLINE_MIROIR` | — | `oui` : crée et tient à jour seul l'espace « Navis » d'Outline (à réserver au vrai serveur) |
+| `SAUVEGARDE_AUTO` | — | `oui` : sauvegarde chaque nuit, les dix dernières gardées, copiées dans Nextcloud s'il est configuré |
+
+Les séances sont déposées dans `DnD/A traiter/<date>` (audio en fichiers d'une
+heure au plus, images dans `captures/`). Le micro exige une adresse `https` ou
+`localhost`.
 
 ---
 
