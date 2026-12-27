@@ -49,11 +49,11 @@ Navis est un **fork** de [dungeon-revealer](https://github.com/dungeon-revealer/
 
 ### 📋 Roadmap
 
-| Priorité | Fonctionnalités |
+| Ordre | Chantier |
 |---|---|
-| Haute | Effets de zone (feu, explosion, foudre, eau), sceaux magiques, zones météo exclues, éclairage dynamique, portes & murs, Docker Compose |
-| Moyenne | Tokens enrichis (portrait, classe, barre de vie), état mort, bulles de dialogue, ping amélioré |
-| Basse | Sons d'ambiance, indicateurs sonores |
+| 1 | Son : playlists YouTube, sons de météo et d'effets, volumes séparés |
+| 2 | Pièces : tracer un rectangle en un geste |
+| 3 | Cartes rangées en dossiers |
 
 Détails complets : [`FEATURES.md`](FEATURES.md)
 

@@ -1,11 +1,18 @@
 # Navis — Roadmap
 
-> Dernière mise à jour : 2026-07-25
+> Dernière mise à jour : 2026-12-27
 
 ---
 
 ## ✅ Fait
 
+- **Séances** — préparer, clôturer, relire ; notes de séance et de carte ; une carte rejouée reprend où elle en était ou repart de la préparation ; les PV suivent les héros ; repos de groupe
+- **Combat** — initiative tirée pour tous au lancement (en option, les joueurs lancent la leur) ; ennemis du même nom réunis dans un seul tour ; états avec une durée
+- **Plateau et joueurs séparés** — à l'arrivée, chaque écran choisit ; le plateau s'ouvre en plein écran et son interface ne paraît que si la souris bouge
+- **Pièces** — polygones révélés d'un clic, abrités de la météo, éclairés, avec une porte qui arrête la vision
+- **Lumières** portées par les tokens ; **PV, états et portraits** ; personnage à terre
+- **Sauvegarde et restauration** depuis l'écran du MJ
+- **Onglet Bibliothèque**, avec dossiers d'images ; **enregistrement audio** des séances ; **wiki** Outline
 - **Combat au tour par tour** — le MJ prépare le combat (liste pré-remplie depuis les tokens de la carte + drag & drop depuis la bibliothèque + ajout manuel), tirage d'initiative 1-20 avec retirage des ex-aequo, tracker rétractable transparent partagé MJ/joueurs (surbrillance du tour en cours, compteur de round, navigation tour suivant/précédent au clavier ← →, scroll si beaucoup de participants, drag & drop ou ajout au clic pour réordonner/ajouter en cours de combat), sync DM→joueurs via GraphQL live. Chat masqué par défaut (togglable).
 - **Bibliothèque de personnages** — personnages persistés en base (nom, camp, couleur, portrait via le système de token image existant), créés/supprimés depuis la modale "Bibliothèque" (ex-Médias, désormais à onglets Personnages/Images), réutilisables par drag & drop sur la carte ou dans le combat (actif ou en préparation), ou en un clic "Ajouter sur la carte" / "Depuis la bibliothèque". Un token déjà placé peut aussi être enregistré comme personnage ("💾 Enregistrer comme personnage" dans ses propriétés). Bouton "Bibliothèque" (ex-Médias) et "Cartes" (ex-Bibliothèque) renommés en conséquence. Renommage inline des participants de combat au clic.
 - **Fix : clic droit sur un token → "Afficher les propriétés"** — le clic droit ouvrait le menu contextuel sans sélectionner le token, rendant l'action invisible ; corrigé (sélection automatique au clic droit, comme au clic gauche).
@@ -20,40 +27,43 @@
 
 ---
 
-## 📋 Todo
+## 📋 À faire
 
-### Haute priorité
+Décidé le 2026-12-27, dans cet ordre.
 
-- [ ] **Backup & restauration complète** — export de toutes les données d'une instance (cartes, tokens, personnages de bibliothèque, médias, fog, notes, config) en une archive unique réimportable sur une autre instance sans rien perdre. Nécessite : un endpoint/mutation d'export qui bundle la DB SQLite (notes, tokenImages, libraryCharacters) + les dossiers `data/maps/*` (JSON + images de fog/carte) + `data/files/*` (médias, portraits) ; un import qui restaure proprement en gérant les collisions d'ID ; idéalement testé par un aller-retour export→import→comparaison.
-- [ ] **Stockage externalisé des ressources (S3-compatible)** — remplacer le stockage disque local des images (cartes, tokens, personnages, médias) par un stockage objet externe (S3 / MinIO / Cloudflare R2), avec fallback disque en dev. Prérequis pour fiabiliser le backup ci-dessus à terme (les assets ne dépendent plus du volume de l'instance) et pour une future synchro/sauvegarde cloud des parties.
-- [ ] **Effets de zone** — feu, explosion, foudre, eau (Three.js, persistants DB, mutations `mapEffectAdd/Remove`)
-- [ ] **Sceau magique au sol** — rune / cercle magique persistant sur la carte, dessiné par le DM, couleur + intensité configurable, rendu Three.js (ShaderMaterial ou sprite animé)
-- [ ] **Zones météo exclues** — le DM délimite des polygones/rectangles sur la carte où la météo ne s'applique pas (intérieur, sous un toit) ; les particules pluie/neige sont clippées hors de ces zones
-- [ ] **Éclairage dynamique** — sources lumineuses DM, halo animé, radius + couleur, impact tokens
-- [ ] **Portes & Murs** — entités sur carte, état ouvert/fermé, bloquant la vision
-- [ ] **Docker Compose** — `docker-compose.yml` + `.env.example`, déploiement one-liner
-- [ ] **CI pipeline** — 🟡 partiel : `deploy.yml` build+push+déploie sur VPS à chaque push sur master, `docker.yml` en déclenchement manuel — mais pas de lint/tests automatiques sur les PR
-- [ ] **Monitoring prod & logs** — rien en place actuellement (pas de Sentry/logs centralisés/alerting). À adosser au pipeline GitHub Actions existant (`deploy.yml`) : healthcheck post-déploiement, agrégation de logs, alerting basique
+### 1. Son et ambiance
 
-### Moyenne priorité
+- [ ] **Panneau Son à droite** (MJ) : une liste commune de playlists YouTube, avec lecture, pause et volume
+- [ ] **Playlist proposée par carte** : lancer une carte propose la sienne ; rien ne change sans un clic du MJ
+- [ ] **Écran qui joue la musique, au choix du MJ** : le sien ou le plateau projeté. La sortie audio reste celle de l'ordinateur : une page web ne peut pas choisir celle du lecteur YouTube
+- [ ] **Sons de météo automatiques** : pluie, orage et vent suivent la météo de la carte
+- [ ] **Boutons de sons** : taverne, forêt, porte… lancés à la main par-dessus la musique
+- [ ] **Deux volumes** : la musique d'un côté, la météo et les effets de l'autre
 
-- [ ] **Dissocier mode plateau et mode multijoueur** — séparer clairement le mode "plateau" (un seul écran partagé passif, ex. TV à table, sans identité individuelle) du mode "multijoueur" (chaque joueur se connecte depuis son propre appareil avec sa propre identité : ping, chat, présence). Aujourd'hui mélangés dans la même vue joueur (`isMapOnly` ne couvre qu'une partie du besoin) — à repenser au niveau session/connexion, pas juste affichage.
-- [ ] **Tokens enrichis** — portrait, classe, barre de vie configurable par le DM
-- [ ] **État mort** — token grisé + icône, reste visible, filtrable
-- [ ] **Dialogue bubbles** — bulle texte au-dessus d'un token, durée configurable
-- [ ] **Ping amélioré** — curseur animé avec nom du joueur (ping basique dans `dm-map.tsx`)
-- [ ] **App Android (Capacitor)** — 🟡 partiel : projet Android déjà scaffoldé et buildé avec Gradle (`android/`, ~166 Mo d'artefacts), mais aucune dépendance `@capacitor/*` dans `package.json`, aucun `capacitor.config`, rien d'intégré au pipeline npm — à finaliser proprement. Question ouverte : désactiver chat + toolbar complète sur la version Android (garder juste la carte) ?
-- [ ] **Environnement séparé pour cartes secrètes** — actuellement une seule config de prod (`render.yaml`), pas de séparation d'environnement permettant de préparer/stocker des cartes secrètes à l'écart de l'instance visible par les joueurs. À préciser : environnement de "brouillon" séparé, ou simple contrôle de visibilité par carte ?
+À vérifier avant de coder : le lancement du son sur le plateau (un navigateur exige d'abord un clic), les vidéos dont l'intégration est interdite, les publicités, la licence des sons fournis, et si l'enregistrement de la séance capte la musique.
 
-### Basse priorité
+### 2. Pièces plus vite tracées
 
-- [ ] **Sons d'ambiance** — bibliothèque de sons intégrés (taverne, forêt, grotte…), sélection par scène, lecture en boucle avec volume réglable, possibilité d'ajouter des fichiers audio personnalisés (upload DM)
-- [ ] **Indicateurs sonores** — icône source sonore sur la carte (ambiance, musique de zone)
-- [ ] **Hosting docs** — guide déploiement VPS / Fly.io / Railway
-- [ ] **GitHub Kanban** — issues + project board
-- [ ] **Dossier de cartes** — organiser les cartes en dossiers/catégories dans la bibliothèque (aujourd'hui : liste plate uniquement)
-- [ ] **Infos enrichies dans la liste des cartes** — 🟡 partiel : titre, vignette et icône météo déjà affichés ; manque l'état du fog, le type de média (image/animation/vidéo) et le nombre de tokens en un coup d'œil
-- [ ] **Versionning de carte** — historique/undo des modifications d'une carte (aujourd'hui : `fogProgressRevision`/`fogLiveRevision` ne sont que des cache-busters, pas un vrai historique)
+- [ ] **Rectangle en un geste** : glisser d'un coin à l'autre crée la pièce. Le tracé point par point reste pour les autres formes
+
+### 3. Cartes en dossiers
+
+- [ ] **Ranger les cartes en dossiers**, par campagne ou par lieu
+- [ ] **Plus d'infos dans la liste** : brouillard, type de média, nombre de tokens
+
+---
+
+## 💤 En attente
+
+Pas rediscuté le 2026-12-27, ou proposé sans être retenu : à reprendre si le besoin revient.
+
+- **Proposé, non retenu** : recherche rapide ; bestiaire et fiches ; liste des pièces, révélation automatique, murs libres ; pièces aimantées à la grille, enchaînées ou copiées ; tests avant déploiement, surveillance du serveur, retour arrière
+- **Jeu** : bulles de dialogue, nom du joueur sur le pointeur
+- **Technique** : stockage S3, Docker Compose, application Android, guide d'hébergement, historique complet d'une carte (aujourd'hui : annuler et point de départ)
+
+## 🚫 Écarté
+
+- **Mesure et zones** : règle, gabarits de sorts, taille réelle des cases, effets de zone animés, sceau magique
 
 ---
 
