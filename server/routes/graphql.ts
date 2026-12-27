@@ -25,6 +25,7 @@ import type { Maps } from "../maps";
 import { createMapImageUploadRegister } from "../map-lib";
 import type { Settings } from "../settings";
 import type { SessionRecordings } from "../session-recordings";
+import type { Sounds } from "../sounds";
 
 type MaybePromise<T> = Promise<T> | T;
 
@@ -38,6 +39,7 @@ type Dependencies = {
   maps: Maps;
   settings: Settings;
   sessionRecordings: SessionRecordings;
+  sounds: Sounds;
   emitter: EventEmitter;
 };
 
@@ -50,6 +52,7 @@ export default ({
   maps,
   settings,
   sessionRecordings,
+  sounds,
   emitter,
   roleMiddleware,
 }: Dependencies) => {
@@ -155,6 +158,7 @@ export default ({
         mapImageUploadRegister,
         settings,
         sessionRecordings,
+        sounds,
       };
 
       return {

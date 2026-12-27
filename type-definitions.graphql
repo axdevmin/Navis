@@ -194,6 +194,12 @@ type Query {
   Closed sessions, most recent first (DM only).
   """
   pastSessions: [PastSession!]!
+  soundState: SoundState!
+
+  """
+  Les sons du MJ, le dernier ajouté d'abord (MJ seulement).
+  """
+  soundLibrary: [SoundItem!]!
 
   """
   All reusable character presets in the library.
@@ -730,6 +736,87 @@ type PastRecording {
 }
 
 """
+Ce qui se joue à la table.
+"""
+type SoundState {
+  music: PlayingMusic
+  musicRevision: Int!
+  skips: Int!
+  ambiences: [String!]!
+  effects: [PlayedEffect!]!
+  isWeatherOn: Boolean!
+  isDucking: Boolean!
+  output: SoundOutput!
+  mixer: [MixerChannelState!]!
+}
+
+"""
+Sans titre : un joueur lirait « Trahison du roi » avant l'heure.
+"""
+type PlayingMusic {
+  itemId: ID!
+  kind: SoundKind!
+  source: String!
+  isPlaying: Boolean!
+
+  """
+  Secondes jouées au moment de la réponse.
+  """
+  position: Float!
+}
+
+enum SoundKind {
+  video
+  playlist
+  file
+}
+
+type PlayedEffect {
+  number: Int!
+  sound: String!
+}
+
+enum SoundOutput {
+  dm
+  board
+  players
+}
+
+type MixerChannelState {
+  name: MixerChannel!
+  volume: Float!
+  isMuted: Boolean!
+}
+
+enum MixerChannel {
+  master
+  music
+  weather
+  ambience
+  effects
+}
+
+"""
+Un son que le MJ a ajouté : YouTube ou fichier.
+"""
+type SoundItem {
+  id: ID!
+  kind: SoundKind!
+  usage: SoundUsage!
+  title: String!
+  source: String!
+  isFavorite: Boolean!
+  isCombat: Boolean!
+  mapIds: [ID!]!
+}
+
+enum SoundUsage {
+  music
+  ambience
+  effect
+}
+
+"""
 A reusable character preset (name, faction, color, portrait) that can be dragged onto the map or into a combat.
 """
 type LibraryCharacter {
@@ -932,6 +1019,14 @@ type Mutation {
   """
   sessionClose(input: SessionCloseInput!): PastSession!
   pastSessionDelete(input: PastSessionDeleteInput!): Boolean!
+
+  """
+  Agir sur ce qui se joue : seuls les champs donnés changent.
+  """
+  soundChange(input: SoundChangeInput!): Boolean!
+  soundAddYouTube(input: SoundAddYouTubeInput!): SoundItem!
+  soundUpdate(input: SoundUpdateInput!): SoundItem!
+  soundDelete(input: SoundDeleteInput!): Boolean!
 
   """
   Add a new character preset to the library.
@@ -1476,6 +1571,54 @@ input SessionCloseInput {
 }
 
 input PastSessionDeleteInput {
+  id: ID!
+}
+
+input SoundChangeInput {
+  play: ID
+  isPlaying: Boolean
+  stop: Boolean
+  skip: Int
+  ambience: SoundAmbienceInput
+  effect: String
+  silence: Boolean
+  isWeatherOn: Boolean
+  isDucking: Boolean
+  output: SoundOutput
+  channel: SoundChannelInput
+}
+
+input SoundAmbienceInput {
+  sound: String!
+  isOn: Boolean!
+}
+
+input SoundChannelInput {
+  name: MixerChannel!
+  volume: Float
+  isMuted: Boolean
+}
+
+input SoundAddYouTubeInput {
+  link: String!
+  isVideoOnly: Boolean
+}
+
+input SoundUpdateInput {
+  id: ID!
+  title: String
+  usage: SoundUsage
+  isFavorite: Boolean
+  isCombat: Boolean
+  map: SoundMapInput
+}
+
+input SoundMapInput {
+  id: ID!
+  isLinked: Boolean!
+}
+
+input SoundDeleteInput {
   id: ID!
 }
 

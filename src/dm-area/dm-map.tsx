@@ -132,6 +132,8 @@ import {
   getActiveDockTab,
 } from "./dm-dock";
 import { DmPresence } from "./dm-presence";
+import { useSoundChange } from "./sound/use-sound-change";
+import { BUILTIN_EFFECTS } from "../sound/synth";
 import { ToggleRow } from "../token-inspector";
 import { PlayersScreen, SyncMode } from "./players-screen";
 import { Preparation } from "./preparation";
@@ -1932,6 +1934,7 @@ export const DmMap = (props: {
     string | null
   >(null);
   const rollDice = useRollDice(map.id);
+  const changeSound = useSoundChange();
   const [endCombat] = useMutation<dmMap_CombatEndMutation>(CombatEndMutation);
   const [updateWeather] = useMutation<weatherControls_mapUpdateWeatherMutation>(
     MapUpdateWeatherMutation
@@ -2186,6 +2189,30 @@ export const DmMap = (props: {
             run: () => setIsCombatSetupOpen(true),
           },
         ]),
+    {
+      id: "sound",
+      title: "Son et musique",
+      group: "Ouvrir",
+      icon: <Icon.Music boxSize="16px" />,
+      keywords: "youtube playlist ambiance volume enceinte",
+      run: () => openDock("sound"),
+    },
+    {
+      id: "silence",
+      title: "Silence : tout arrêter",
+      group: "Son",
+      icon: <Icon.VolumeOff boxSize="16px" />,
+      keywords: "couper musique ambiance stop muet",
+      run: () => changeSound({ silence: true }),
+    },
+    ...BUILTIN_EFFECTS.map(({ id, label }) => ({
+      id: `effect:${id}`,
+      title: `Effet : ${label}`,
+      group: "Son",
+      icon: <Icon.Volume boxSize="16px" />,
+      keywords: "bruit son jouer",
+      run: () => changeSound({ effect: id }),
+    })),
     {
       id: "rest",
       title: "Repos du groupe",

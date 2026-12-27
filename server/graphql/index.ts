@@ -16,6 +16,7 @@ import type { SharedTextState } from "../shared-text-state";
 import type { Maps } from "../maps";
 import type { Settings } from "../settings";
 import type { SessionRecordings } from "../session-recordings";
+import type { Sounds } from "../sounds";
 
 export type PubSubConfig = MapPubSubConfig &
   UserPubSubConfig &
@@ -40,6 +41,7 @@ export type GraphQLContextType = {
   maps: Maps;
   settings: Settings;
   sessionRecordings: SessionRecordings;
+  sounds: Sounds;
 };
 
 export const t = createTypesFactory<GraphQLContextType>();
@@ -52,6 +54,7 @@ import * as NotesModule from "./modules/notes";
 import * as TokenImageModule from "./modules/token-image";
 import * as MapModule from "./modules/map";
 import * as SessionModule from "./modules/session";
+import * as SoundModule from "./modules/sound";
 import * as LibraryCharacterModule from "./modules/library-character";
 import { pipe } from "fp-ts/lib/function";
 import * as E from "fp-ts/lib/Either";
@@ -94,6 +97,7 @@ const Query = t.queryType({
     ...TokenImageModule.queryFields,
     ...MapModule.queryFields,
     ...SessionModule.queryFields,
+    ...SoundModule.queryFields,
     ...LibraryCharacterModule.queryFields,
     nodeField,
   ],
@@ -117,6 +121,7 @@ const Mutation = t.mutationType({
     ...TokenImageModule.mutationFields,
     ...MapModule.mutationFields,
     ...SessionModule.mutationFields,
+    ...SoundModule.mutationFields,
     ...LibraryCharacterModule.mutationFields,
   ],
 });

@@ -9,6 +9,7 @@ import { CombatStrip, useCombatLayout } from "../combat-strip";
 import { usePersistedState } from "../hooks/use-persisted-state";
 import type { MapControlInterface } from "../map-view";
 import { enterFullscreen } from "./view-mode";
+import { localSound, updateLocalSound } from "../sound/local-sound";
 import { boardOverlay_MapFragment$key } from "./__generated__/boardOverlay_MapFragment.graphql";
 
 const BoardOverlayMapFragment = graphql`
@@ -171,6 +172,21 @@ const BarButton = styled.button`
   }
 `;
 
+/** Couper cet écran sans rien changer pour les autres. */
+const LocalSoundButton = () => {
+  const { isMuted } = localSound.use();
+  return (
+    <BarButton onClick={() => updateLocalSound({ isMuted: !isMuted })}>
+      {isMuted ? (
+        <Icon.VolumeOff boxSize="16px" />
+      ) : (
+        <Icon.Volume boxSize="16px" />
+      )}
+      {isMuted ? "Remettre le son" : "Couper le son"}
+    </BarButton>
+  );
+};
+
 /** Écran projeté : la carte, l'ordre du tour, et les boutons si la souris bouge. */
 export const BoardOverlay = (props: {
   map: boardOverlay_MapFragment$key | null;
@@ -253,6 +269,7 @@ export const BoardOverlay = (props: {
             {layout === "list" ? "En bande" : "En liste"}
           </BarButton>
         ) : null}
+        <LocalSoundButton />
         {props.onLeave ? (
           <BarButton
             onClick={() => {

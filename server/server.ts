@@ -21,6 +21,8 @@ import createGraphQLRouter from "./routes/graphql";
 import createNotesRouter from "./routes/notes";
 import createSessionRecordingsRouter from "./routes/session-recordings";
 import { SessionRecordings } from "./session-recordings";
+import { Sounds } from "./sounds";
+import createSoundsRouter from "./routes/sounds";
 import { NextcloudClient } from "./nextcloud";
 import createOutlineRouter from "./routes/outline";
 import { Outline } from "./outline";
@@ -72,6 +74,8 @@ export const bootstrapServer = async (
     processTask,
     nextcloud: env.NEXTCLOUD ? new NextcloudClient(env.NEXTCLOUD) : null,
   });
+
+  const sounds = new Sounds({ settings, dataDirectory: env.DATA_DIRECTORY });
 
   app.use(busboy());
 
@@ -266,6 +270,7 @@ export const bootstrapServer = async (
     maps,
     settings,
     sessionRecordings,
+    sounds,
     emitter,
   });
   const notesImportRouter = createNotesRouter({ db, roleMiddleware });
@@ -274,6 +279,7 @@ export const bootstrapServer = async (
   // apiRouter.use(notesRouter);
   apiRouter.use(fileRouter);
   apiRouter.use(sessionRecordingsRouter);
+  apiRouter.use(createSoundsRouter({ roleMiddleware, sounds, emitter }).router);
   apiRouter.use(outlineRouter);
   apiRouter.use(backupsRouter);
   app.use(graphqlRouter);

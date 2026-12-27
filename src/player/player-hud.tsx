@@ -21,6 +21,8 @@ import type { MapControlInterface } from "../map-view";
 import { getTurnMessage, isSameCharacter } from "./character";
 import { InitiativePrompt } from "./initiative-prompt";
 import { JoinScreen } from "./join-screen";
+import { localSound, updateLocalSound } from "../sound/local-sound";
+import { VolumeSlider } from "../sound/volume-slider";
 import { playerHud_MapFragment$key } from "./__generated__/playerHud_MapFragment.graphql";
 import { playerHud_EndMyTurnMutation } from "./__generated__/playerHud_EndMyTurnMutation.graphql";
 
@@ -363,6 +365,12 @@ const MenuItem = styled.button`
   min-width: 220px;
 `;
 
+const LocalVolume = styled.div`
+  width: 300px;
+  max-width: 100%;
+  padding: 4px 10px 4px 0;
+`;
+
 const JoinCover = styled.div`
   position: absolute;
   inset: 0;
@@ -412,6 +420,7 @@ export const PlayerHud = (props: {
   const [popup, setPopup] = React.useState<"dice" | "menu" | null>(null);
   const [isChoosing, setIsChoosing] = React.useState(false);
   const [isBarHidden, setIsBarHidden] = useIsBarHidden();
+  const sound = localSound.use();
   const [combatLayout, setCombatLayout] = useCombatLayout("player");
   const chat = React.useContext(ChatToggleContext);
   const changeName = useChangeNameMutation();
@@ -532,6 +541,15 @@ export const PlayerHud = (props: {
                 </MenuItem>
               </>
             ) : null}
+            <LocalVolume>
+              <VolumeSlider
+                label="Musique et sons"
+                volume={sound.volume}
+                isMuted={sound.isMuted}
+                onVolume={(volume) => updateLocalSound({ volume })}
+                onMuted={(isMuted) => updateLocalSound({ isMuted })}
+              />
+            </LocalVolume>
             {wikiAddress ? (
               <MenuItem
                 role="menuitem"

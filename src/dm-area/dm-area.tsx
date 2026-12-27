@@ -34,6 +34,9 @@ import {
   LibraryCharacterDragPayload,
   getLibraryTokenType,
 } from "./library/library-character-drag-type";
+import { SoundBoundary } from "../sound/sound-boundary";
+import { SoundOutput } from "../sound/sound-output";
+import { SoundSuggestion } from "./sound/sound-suggestion";
 import { SessionRecorderProvider } from "./session-recorder/session-recorder-context";
 import { useRandomBackground } from "../hooks/use-random-background";
 import { MapControlInterface } from "../map-view";
@@ -636,6 +639,10 @@ const DmAreaRenderer = ({
           role="DM"
         >
           <Content socket={socket} password={password} onLogout={onLogout} />
+          <SoundBoundary>
+            <SoundOutput screen="dm" />
+            <SoundSuggestion />
+          </SoundBoundary>
         </AuthenticatedAppShell>
       </SessionRecorderProvider>
     </AccessTokenProvider>

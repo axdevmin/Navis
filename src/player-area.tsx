@@ -28,6 +28,8 @@ import { JoinScreen } from "./player/join-screen";
 import { WelcomeScreen } from "./player/welcome-screen";
 import { ViewMode, useViewMode } from "./player/view-mode";
 import * as userSession from "./chat/user-session";
+import { SoundBoundary } from "./sound/sound-boundary";
+import { SoundOutput } from "./sound/sound-output";
 import { useRandomBackground } from "./hooks/use-random-background";
 
 const AbsoluteFullscreenContainer = styled.div`
@@ -268,6 +270,9 @@ const AuthenticatedContent: React.FC<{
         onLeave={props.onLeave}
         onLogout={props.onLogout}
       />
+      <SoundBoundary>
+        <SoundOutput screen={props.mode} />
+      </SoundBoundary>
     </AuthenticatedAppShell>
   );
 };

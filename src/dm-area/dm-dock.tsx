@@ -12,6 +12,7 @@ import { MapNotesPanel } from "./map-notes";
 import { SessionNotes } from "./session/session-notes";
 import { usePersistedState } from "../hooks/use-persisted-state";
 import { LibraryPanel, LibraryShelf } from "./library/library-panel";
+import { SoundPanel } from "./sound/sound-panel";
 import { TokenPanel } from "./token-panel";
 import {
   OPEN_WIKI_SPACE_EVENT,
@@ -25,6 +26,7 @@ export type DockTab =
   | "combat"
   | "library"
   | "notes"
+  | "sound"
   | "wiki"
   | "chat";
 
@@ -66,6 +68,7 @@ const TABS: ReadonlyArray<{
     icon: Icon.Image,
   },
   { id: "notes", label: "Notes", icon: Icon.FileText },
+  { id: "sound", label: "Son", icon: Icon.Music },
   { id: "wiki", label: "Wiki", icon: Icon.Book },
   { id: "chat", label: "Chat", icon: Icon.MessageCircle },
 ];
@@ -218,6 +221,8 @@ export const DmDock = (props: {
           />
         ) : activeTab === "notes" ? (
           <NotesTab map={map} />
+        ) : activeTab === "sound" ? (
+          <SoundPanel mapId={map.id} />
         ) : activeTab === "wiki" ? (
           <WikiPanel
             mapId={map.id}
@@ -346,7 +351,7 @@ const Tabs = styled.div`
 
 const Tab = styled.button<{ hasBadge: boolean; isUnread: boolean }>`
   display: flex;
-  /* chacun selon son texte : six onglets doivent tenir */
+  /* chacun selon son texte : sept onglets doivent tenir */
   flex: 1 1 auto;
   align-items: center;
   justify-content: center;

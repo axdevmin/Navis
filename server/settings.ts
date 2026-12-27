@@ -1,6 +1,7 @@
 import * as path from "path";
 import * as fs from "fs-extra";
 import type { CurrentSession, PastSession } from "./sessions";
+import type { SoundItem, SoundState } from "./sounds";
 
 type SettingsEntity = {
   currentMapId: string | null;
@@ -9,6 +10,10 @@ type SettingsEntity = {
   session: CurrentSession | null;
   /** Séances terminées, la plus récente d'abord. */
   pastSessions: Array<PastSession>;
+  /** Sons du MJ : YouTube et fichiers. */
+  sounds: Array<SoundItem>;
+  /** Ce qui se joue, et les volumes. */
+  soundState: SoundState | null;
 };
 
 const defaultSettings: Readonly<SettingsEntity> = {
@@ -16,6 +21,8 @@ const defaultSettings: Readonly<SettingsEntity> = {
   sessionSceneIds: [],
   session: null,
   pastSessions: [],
+  sounds: [],
+  soundState: null,
 };
 
 export class Settings {

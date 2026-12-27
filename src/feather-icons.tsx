@@ -1557,3 +1557,107 @@ export const Camera = createIcon({
     boxSize: "30px",
   },
 });
+export const Music = createIcon({
+  displayName: "Music",
+  viewBox: "0 0 24 24",
+  path: (
+    <>
+      <path d="M9 18V5l12-2v13" />
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="18" cy="16" r="3" />
+    </>
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});
+export const Volume = createIcon({
+  displayName: "Volume",
+  viewBox: "0 0 24 24",
+  path: (
+    <>
+      <path d="M11 5L6 9H2v6h4l5 4V5zM19.07 4.93a10 10 0 010 14.14M15.54 8.46a5 5 0 010 7.07" />
+    </>
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});
+export const VolumeOff = createIcon({
+  displayName: "VolumeOff",
+  viewBox: "0 0 24 24",
+  path: (
+    <>
+      <path d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6" />
+    </>
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});
+export const SkipForward = createIcon({
+  displayName: "SkipForward",
+  viewBox: "0 0 24 24",
+  path: (
+    <>
+      <path d="M5 4l10 8-10 8V4zM19 5v14" />
+    </>
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});
+export const SkipBack = createIcon({
+  displayName: "SkipBack",
+  viewBox: "0 0 24 24",
+  path: (
+    <>
+      <path d="M19 20L9 12l10-8v16zM5 19V5" />
+    </>
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});
+export const Star = createIcon({
+  displayName: "Star",
+  viewBox: "0 0 24 24",
+  path: (
+    <>
+      <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+    </>
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});
