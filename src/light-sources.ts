@@ -94,6 +94,8 @@ export type SceneLight = {
   /** Portée dans le repère de la scène. */
   radius: number;
   source: LightSource;
+  /** Faux : pas de cercle de portée chez le MJ, l'effet a déjà le sien. */
+  hasRangeRing?: boolean;
 };
 
 export type MapLighting = {

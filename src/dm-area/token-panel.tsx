@@ -11,6 +11,7 @@ import { UpdateTokenContext } from "../update-token-context";
 import { Portrait } from "../combat-strip";
 import { levaPluginTokenImage } from "../leva-plugin/leva-plugin-token-image";
 import { HitPointsEditor } from "./combat/hit-points-editor";
+import { TokenSpeech } from "./token-speech";
 import { ConditionTimers } from "./combat/condition-timers";
 import { isSameTurn } from "../../server/combat-turns";
 import {
@@ -31,11 +32,17 @@ const TokenPanelMapFragment = graphql`
       hp
       hpMax
       showHpToPlayers
+      isVisibleForPlayers
       conditions
       tokenImage {
         id
         url
       }
+    }
+    bubbles {
+      id
+      tokenId
+      text
     }
     combat {
       isActive
@@ -153,6 +160,15 @@ const SingleTokenPanel = (props: {
           />
         </Timers>
       ) : null}
+      <TokenSpeech
+        mapId={props.map.id}
+        tokenId={token.id}
+        spoken={
+          (props.map.bubbles ?? []).find(({ tokenId }) => tokenId === token.id)
+            ?.text ?? null
+        }
+        isVisibleForPlayers={token.isVisibleForPlayers}
+      />
     </TokenInspector>
   );
 };

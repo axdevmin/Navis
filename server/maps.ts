@@ -1,3 +1,5 @@
+import { MapEffect, prepareEffects } from "./map-effects";
+import { TokenBubbles } from "./token-bubbles";
 import path from "path";
 import fs from "fs-extra";
 import junk from "junk";
@@ -636,6 +638,7 @@ export type MapEntity = {
   weatherSettings: WeatherSettings;
   combat: CombatState;
   rooms: Array<MapRoom>;
+  effects: Array<MapEffect>;
   /** Dossier où le MJ l'a rangée ; null : aucun. */
   folder: string | null;
   /** Quand la préparation a été mise de côté ; null : aucune. */
@@ -647,7 +650,7 @@ export type MapEntity = {
 /** Ce qu'une remise à zéro rétablit. La grille, elle, garde ses corrections. */
 type Preparation = Pick<
   MapEntity,
-  "description" | "tokens" | "rooms" | "weatherSettings"
+  "description" | "tokens" | "rooms" | "effects" | "weatherSettings"
 > & { hasFog: boolean };
 
 const PREPARATION_FILE = "prepared.json";
@@ -864,6 +867,7 @@ export class Maps {
   private _maps: Array<MapEntity>;
   private _mapsDirectoryPath: string;
   private _heroes: Map<string, HeroVitals>;
+  readonly bubbles = new TokenBubbles();
   /** Une carte a changé parce qu'un héros a changé sur une autre. */
   onHeroesSynced: (mapId: string) => void = () => undefined;
   private _processTask: <TReturnType = unknown>(
@@ -990,6 +994,7 @@ export class Maps {
       description: map.description,
       tokens: map.tokens,
       rooms: map.rooms,
+      effects: map.effects,
       weatherSettings: map.weatherSettings,
       hasFog: map.fogProgressPath !== null,
     };
@@ -1045,6 +1050,8 @@ export class Maps {
       const fogLivePath = await restoreFog("fog.live.png");
       return await this._updateMapSettings(map, {
         ...preparation,
+        // absents des préparations plus anciennes
+        effects: prepareEffects(preparation.effects),
         // les héros, eux, gardent leurs blessures
         ...withHeroVitals(
           {
@@ -1133,6 +1140,7 @@ export class Maps {
               )
             : normalizeWeatherSettings(null),
         rooms: prepareRooms("rooms" in rawMap ? rawMap.rooms : null),
+        effects: prepareEffects("effects" in rawMap ? rawMap.effects : null),
         folder:
           "folder" in rawMap && typeof rawMap.folder === "string"
             ? rawMap.folder
@@ -1206,6 +1214,7 @@ export class Maps {
         weatherSettings: { ...DEFAULT_WEATHER },
         combat: { ...DEFAULT_COMBAT, participants: [] },
         rooms: [],
+        effects: [],
         folder,
         preparedAt: null,
         resetRevision: 0,
@@ -1252,6 +1261,7 @@ export class Maps {
         weatherSettings: { ...DEFAULT_WEATHER },
         combat: { ...DEFAULT_COMBAT, participants: [] },
         rooms: [],
+        effects: [],
         folder,
         preparedAt: null,
         resetRevision: 0,

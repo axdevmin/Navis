@@ -14,6 +14,7 @@ import type {
 } from "./maps";
 import { isPlayedBy, normalizeWeatherSettings } from "./maps";
 import type { UserRecord } from "./user";
+import { MapEffect, prepareEffects } from "./map-effects";
 import { listMapFolders, selectMaps, toMapFolder } from "./map-folders";
 import * as auth from "./auth";
 import type { Settings } from "./settings";
@@ -500,6 +501,48 @@ export const mapUpdateRooms = (params: {
       )
     ),
     RT.map((updatedMap): MapUpdateRoomsResult => ({ updatedMap }))
+  );
+
+/** Remplace les effets posés sur une carte. */
+export const mapUpdateEffects = (params: {
+  mapId: string;
+  effects: Array<MapEffect>;
+}) =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.ask<MapsDependency>()),
+    RT.chain(
+      (deps) => () => () =>
+        deps.maps.updateMapSettings(params.mapId, {
+          effects: prepareEffects(params.effects),
+        })
+    ),
+    RT.chainW((map) =>
+      pipe(
+        invalidateResourcesRT([`Map:${map.id}`]),
+        RT.map(() => map)
+      )
+    ),
+    RT.map((updatedMap): MapUpdateRoomsResult => ({ updatedMap }))
+  );
+
+/** Fait parler un token ; un texte vide le fait taire. */
+export const tokenSay = (params: {
+  mapId: string;
+  tokenId: string;
+  text: string;
+  seconds: number;
+}) =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.asks((deps: MapsDependency) => deps.maps)),
+    RT.map((maps) => {
+      const tokens = maps.get(params.mapId)?.tokens ?? [];
+      if (!tokens.some(({ id }) => id === params.tokenId)) return false;
+      // les écrans sont prévenus par `bubbles.onChange`
+      maps.bubbles.say(params);
+      return true;
+    })
   );
 
 export type MapUpdateWeatherResult = {

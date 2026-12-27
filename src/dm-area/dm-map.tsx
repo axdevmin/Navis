@@ -153,6 +153,14 @@ import {
 import { requestMapRender } from "../render-scheduler";
 import { useErrorToast } from "../hooks/use-error-toast";
 import { useOptimisticValue } from "../hooks/use-optimistic-value";
+import { EffectMapTool, EffectToolContext } from "../map-tools/effect-map-tool";
+import { MapEffectsContext } from "../map-effects";
+import type { MapEffect } from "../../server/map-effects";
+import {
+  EffectsEditorContext,
+  EffectSettings,
+  useEffectsEditor,
+} from "./effect-settings";
 import { RoomMapTool, RoomToolContext } from "../map-tools/room-map-tool";
 import {
   MapRoom,
@@ -1131,9 +1139,16 @@ const dmNavigationTools: Array<ToolMapRecord> = [
     tool: MarkAreaMapTool,
     MenuComponent: null,
   },
+  {
+    // feu, eau, sceau magique… posés sur la carte et gardés avec elle
+    name: "Effets",
+    icon: <Icon.Flame boxSize="16px" />,
+    tool: EffectMapTool,
+    MenuComponent: EffectSettings,
+  },
 ];
 
-const [dragTool, , , roomTool, pointTool] = dmNavigationTools;
+const [dragTool, , , roomTool, pointTool, effectTool] = dmNavigationTools;
 
 // Outils pas encore prêts : conservés ici, mais plus affichés grisés dans
 // l'interface (ils n'apportaient que du bruit). Les remettre dans
@@ -1156,6 +1171,7 @@ const ActiveDmMapToolModel = io.union([
   io.literal(MarkAreaMapTool.id),
   io.literal(TokenMarkerMapTool.id),
   io.literal(RoomMapTool.id),
+  io.literal(EffectMapTool.id),
 ]);
 
 const activeDmMapToolIdModel: PersistedStateModel<
@@ -1245,6 +1261,16 @@ const DMMapFragment = graphql`
       hasWeather
       hasLight
       blocksVision
+    }
+    effects {
+      id
+      type
+      x
+      y
+      radius
+      intensity
+      color
+      isVisibleForPlayers
     }
     weatherSettings {
       type
@@ -1691,6 +1717,13 @@ export const DmMap = (props: {
   );
   const undoState = useUndoHistoryState();
 
+  const effectsEditor = useEffectsEditor({
+    id: map.id,
+    effects: map.effects as ReadonlyArray<MapEffect> | undefined,
+    // sans grille, une case vaut ce que valent les tokens
+    cellSize: map.grid?.columnWidth ?? 50,
+  });
+
   // --- Pièces --------------------------------------------------------------
   const [mapUpdateRooms] = useMutation<dmMap_MapUpdateRoomsMutation>(
     MapUpdateRoomsMutation
@@ -1910,7 +1943,7 @@ export const DmMap = (props: {
       if (ev.metaKey || ev.ctrlKey || ev.altKey) {
         return;
       }
-      const toolIndex = ["1", "2", "3", "4", "5"].indexOf(ev.key);
+      const toolIndex = ["1", "2", "3", "4", "5", "6"].indexOf(ev.key);
       if (toolIndex !== -1) {
         setActiveToolId(dmNavigationTools[toolIndex].tool.id);
       }
@@ -2445,6 +2478,24 @@ export const DmMap = (props: {
           React.ComponentProps<typeof RoomToolContext.Provider>
         >,
         [
+          EffectToolContext.Provider,
+          { value: effectsEditor },
+        ] as ComponentWithPropsTuple<
+          React.ComponentProps<typeof EffectToolContext.Provider>
+        >,
+        [
+          EffectsEditorContext.Provider,
+          { value: effectsEditor },
+        ] as ComponentWithPropsTuple<
+          React.ComponentProps<typeof EffectsEditorContext.Provider>
+        >,
+        [
+          MapEffectsContext.Provider,
+          { value: effectsEditor.effects },
+        ] as ComponentWithPropsTuple<
+          React.ComponentProps<typeof MapEffectsContext.Provider>
+        >,
+        [
           RoomActionsContext.Provider,
           { value: roomActions },
         ] as ComponentWithPropsTuple<
@@ -2482,6 +2533,8 @@ export const DmMap = (props: {
                   AreaSelectContext,
                   TokenMarkerContext,
                   RoomToolContext,
+                  EffectToolContext,
+                  MapEffectsContext,
                   ReactRelayContext,
                   UpdateTokenContext,
                   IsDungeonMasterContext,
@@ -2676,6 +2729,12 @@ export const DmMap = (props: {
                     isActive={userSelectedTool === MarkAreaMapTool}
                     shortcut="5"
                     setActiveTool={() => setActiveToolId(MarkAreaMapTool.id)}
+                  />
+                  <ToolButton
+                    record={effectTool}
+                    isActive={userSelectedTool === EffectMapTool}
+                    shortcut="6"
+                    setActiveTool={() => setActiveToolId(EffectMapTool.id)}
                   />
                   <WeatherButton map={map} />
                   <DiceButton mapId={map.id} />

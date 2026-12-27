@@ -168,6 +168,7 @@ export const bootstrapServer = async (
 
   const emitter = new EventEmitter();
   sounds.onChange = (resource) => emitter.emit("invalidate", resource);
+  maps.bubbles.onChange = (mapId) => emitter.emit("invalidate", `Map:${mapId}`);
   maps.onHeroesSynced = (mapId) => emitter.emit("invalidate", `Map:${mapId}`);
 
   apiRouter.get("/auth", (req, res) => {

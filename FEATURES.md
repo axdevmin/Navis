@@ -12,6 +12,8 @@
 - **Son** — panneau à droite chez le MJ : vidéos et playlists YouTube collées par leur lien, fichiers importés, favoris ; la musique de YouTube est **récupérée et diffusée par le serveur** : aucun lecteur YouTube au plateau ni chez les joueurs, la vidéo muette n'est que chez le MJ, rabattable ; titres des playlists visibles et jouables un par un, enchaînés par le serveur ; ce qui joue s'affiche dans la barre du MJ et sur les écrans qui l'entendent (titres masquables) ; musiques liées aux cartes ou au combat (proposées, jamais lancées seules) ; 10 ambiances et 12 effets fournis ; la météo de la carte s'entend ; sortie au choix chez le MJ (et sur l'enceinte de son choix), au plateau ou chez tous les joueurs ; cinq volumes séparés, chacun peut être coupé ; la musique baisse pendant un effet ; chaque joueur règle ou coupe son propre écran
 - **Pièces** — tracées d'un seul geste (rectangle) ou coin par coin, révélées d'un clic, abritées de la météo, éclairées, avec une porte qui arrête la vision
 - **Cartes en dossiers** — chaque carte se range par campagne ou par lieu ; filtre par dossier dans la fenêtre Cartes et au choix des scènes ; la liste, triée par nom, indique le nombre de tokens, le brouillard et le type de média
+- **Effets sur la carte** — outil « Effets » (touche 6) : feu, explosion, foudre, eau et sceau magique animés, posés d'un clic ou en glissant depuis le centre, puis déplacés à la souris ; taille, intensité, couleur du sceau, visible ou non par les joueurs ; gardés avec la carte (40 au plus) ; tout sauf l'eau éclaire la nuit. Pas sur une carte vidéo YouTube
+- **Bulles de dialogue** — dans le panneau d'un token : un texte court affiché au-dessus de lui sur tous les écrans, 5, 10, 20 s ou jusqu'à effacement ; rien chez les joueurs si le token est masqué ou sous le brouillard
 - **Lumières** portées par les tokens ; **PV, états et portraits** ; personnage à terre
 - **Sauvegarde et restauration** depuis l'écran du MJ
 - **Onglet Bibliothèque**, avec dossiers d'images ; **enregistrement audio** des séances ; **wiki** Outline
@@ -48,15 +50,6 @@ Limites connues, imposées par YouTube ou les navigateurs :
 - les directs YouTube ne passent pas par le serveur ;
 - choisir une autre enceinte demande Chrome ou Edge, et https ;
 - un écran doit recevoir un clic avant de jouer du son.
-
-### 2. Effets sur la carte
-
-- [ ] **Effets de zone animés** : feu, explosion, foudre, eau, posés par le MJ et gardés avec la carte
-- [ ] **Sceau magique au sol** : rune ou cercle magique, couleur et intensité réglables
-
-### 3. Bulles de dialogue
-
-- [ ] **Bulle au-dessus d'un token** : un texte court, avec une durée réglable
 
 ---
 

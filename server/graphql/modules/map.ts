@@ -1,3 +1,5 @@
+import { MapEffect, MAP_EFFECT_TYPES } from "../../map-effects";
+import type { TokenBubble } from "../../token-bubbles";
 import type { ConditionTimer, Expiration } from "../../combat-turns";
 import * as RT from "fp-ts/lib/ReaderTask";
 import { sequenceT } from "fp-ts/lib/Apply";
@@ -201,6 +203,54 @@ const GraphQLMapRoomType = t.objectType<MapRoom>({
       type: t.NonNull(t.Boolean),
       resolve: (source) => source.blocksVision === true,
     }),
+  ],
+});
+
+const GraphQLMapEffectTypeEnum = t.enumType<MapEffect["type"]>({
+  name: "MapEffectType",
+  values: MAP_EFFECT_TYPES.map((value) => ({ name: value, value })),
+});
+
+const GraphQLMapEffectType = t.objectType<MapEffect>({
+  name: "MapEffect",
+  description: "Effet animé posé par le MJ (feu, eau, sceau magique…).",
+  fields: () => [
+    t.field({ name: "id", type: t.NonNull(t.ID) }),
+    t.field({ name: "type", type: t.NonNull(GraphQLMapEffectTypeEnum) }),
+    t.field({ name: "x", type: t.NonNull(t.Float) }),
+    t.field({ name: "y", type: t.NonNull(t.Float) }),
+    t.field({
+      name: "radius",
+      description: "En pixels de l'image.",
+      type: t.NonNull(t.Float),
+    }),
+    t.field({ name: "intensity", type: t.NonNull(t.Float) }),
+    t.field({ name: "color", type: t.NonNull(t.String) }),
+    t.field({ name: "isVisibleForPlayers", type: t.NonNull(t.Boolean) }),
+  ],
+});
+
+const GraphQLMapEffectInputType = t.inputObjectType({
+  name: "MapEffectInput",
+  fields: () => ({
+    id: { type: t.NonNullInput(t.ID) },
+    type: { type: t.NonNullInput(GraphQLMapEffectTypeEnum) },
+    x: { type: t.NonNullInput(t.Float) },
+    y: { type: t.NonNullInput(t.Float) },
+    radius: { type: t.NonNullInput(t.Float) },
+    intensity: { type: t.NonNullInput(t.Float) },
+    color: { type: t.NonNullInput(t.String) },
+    isVisibleForPlayers: { type: t.NonNullInput(t.Boolean) },
+  }),
+});
+
+const GraphQLTokenBubbleType = t.objectType<TokenBubble>({
+  name: "TokenBubble",
+  description: "Ce que dit un token, le temps que le MJ a choisi.",
+  fields: () => [
+    t.field({ name: "id", type: t.NonNull(t.ID) }),
+    t.field({ name: "tokenId", type: t.NonNull(t.ID) }),
+    t.field({ name: "text", type: t.NonNull(t.String) }),
   ],
 });
 
@@ -1061,6 +1111,60 @@ export const mutationFields = [
       ),
   }),
   t.field({
+    name: "mapUpdateEffects",
+    description: "Remplacer les effets posés sur une carte.",
+    type: t.NonNull(GraphQLMapUpdateRoomsResultType),
+    args: {
+      input: t.arg(
+        t.NonNullInput(
+          t.inputObjectType({
+            name: "MapUpdateEffectsInput",
+            fields: () => ({
+              mapId: { type: t.NonNullInput(t.ID) },
+              effects: {
+                type: t.NonNullInput(
+                  t.ListInput(t.NonNullInput(GraphQLMapEffectInputType))
+                ),
+              },
+            }),
+          })
+        )
+      ),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(
+        lib.mapUpdateEffects({
+          mapId: input.mapId,
+          effects: input.effects as Array<MapEffect>,
+        }),
+        context
+      ),
+  }),
+  t.field({
+    name: "tokenSay",
+    description: "Faire parler un token ; un texte vide le fait taire.",
+    type: t.NonNull(t.Boolean),
+    args: {
+      input: t.arg(
+        t.NonNullInput(
+          t.inputObjectType({
+            name: "TokenSayInput",
+            fields: () => ({
+              mapId: { type: t.NonNullInput(t.ID) },
+              tokenId: { type: t.NonNullInput(t.ID) },
+              text: { type: t.NonNullInput(t.String) },
+              seconds: {
+                type: t.NonNullInput(t.Float),
+                description: "0 : jusqu'à ce que le MJ l'efface.",
+              },
+            }),
+          })
+        )
+      ),
+    },
+    resolve: (_, { input }, context) => RT.run(lib.tokenSay(input), context),
+  }),
+  t.field({
     name: "mapPing",
     description: "Ping a point on the map.",
     type: t.Boolean,
@@ -1702,6 +1806,30 @@ export const GraphQLMapType = t.objectType<MapEntity>({
                 room.hasLight === true ||
                 room.blocksVision === true
             ),
+    }),
+    t.field({
+      name: "effects",
+      description: "Effets animés ; un joueur ne reçoit pas ceux cachés.",
+      type: t.NonNull(t.List(t.NonNull(GraphQLMapEffectType))),
+      resolve: (source, _, context) =>
+        context.session.role === "admin"
+          ? source.effects
+          : source.effects.filter((effect) => effect.isVisibleForPlayers),
+    }),
+    t.field({
+      name: "bubbles",
+      description: "Ce que disent les tokens visibles.",
+      type: t.NonNull(t.List(t.NonNull(GraphQLTokenBubbleType))),
+      resolve: (source, _, context) =>
+        context.maps.bubbles
+          .list(source.id)
+          .filter(({ tokenId }) =>
+            source.tokens.some(
+              (token) =>
+                token.id === tokenId &&
+                (context.session.role === "admin" || token.isVisibleForPlayers)
+            )
+          ),
     }),
     t.field({
       name: "visions",

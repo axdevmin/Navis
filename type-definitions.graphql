@@ -413,6 +413,16 @@ type Map {
   rooms: [MapRoom!]!
 
   """
+  Effets animés ; un joueur ne reçoit pas ceux cachés.
+  """
+  effects: [MapEffect!]!
+
+  """
+  Ce que disent les tokens visibles.
+  """
+  bubbles: [TokenBubble!]!
+
+  """
   Visions sans mémoire des tokens : le brouillard ne s'ouvre que dans ces cercles. Les joueurs reçoivent celles des tokens qu'ils voient.
   """
   visions: [MapVision!]!
@@ -612,6 +622,41 @@ type MapRoom {
   Porte fermée : la vision des tokens n'entre pas dans la pièce.
   """
   blocksVision: Boolean!
+}
+
+"""
+Effet animé posé par le MJ (feu, eau, sceau magique…).
+"""
+type MapEffect {
+  id: ID!
+  type: MapEffectType!
+  x: Float!
+  y: Float!
+
+  """
+  En pixels de l'image.
+  """
+  radius: Float!
+  intensity: Float!
+  color: String!
+  isVisibleForPlayers: Boolean!
+}
+
+enum MapEffectType {
+  fire
+  explosion
+  lightning
+  water
+  seal
+}
+
+"""
+Ce que dit un token, le temps que le MJ a choisi.
+"""
+type TokenBubble {
+  id: ID!
+  tokenId: ID!
+  text: String!
 }
 
 """
@@ -1001,6 +1046,16 @@ type Mutation {
   Replace the rooms (polygons) drawn on a map.
   """
   mapUpdateRooms(input: MapUpdateRoomsInput!): MapUpdateRoomsResult!
+
+  """
+  Remplacer les effets posés sur une carte.
+  """
+  mapUpdateEffects(input: MapUpdateEffectsInput!): MapUpdateRoomsResult!
+
+  """
+  Faire parler un token ; un texte vide le fait taire.
+  """
+  tokenSay(input: TokenSayInput!): Boolean!
 
   """
   Ping a point on the map.
@@ -1529,6 +1584,33 @@ input MapRoomInput {
   hasWeather: Boolean!
   hasLight: Boolean
   blocksVision: Boolean
+}
+
+input MapUpdateEffectsInput {
+  mapId: ID!
+  effects: [MapEffectInput!]!
+}
+
+input MapEffectInput {
+  id: ID!
+  type: MapEffectType!
+  x: Float!
+  y: Float!
+  radius: Float!
+  intensity: Float!
+  color: String!
+  isVisibleForPlayers: Boolean!
+}
+
+input TokenSayInput {
+  mapId: ID!
+  tokenId: ID!
+  text: String!
+
+  """
+  0 : jusqu'à ce que le MJ l'efface.
+  """
+  seconds: Float!
 }
 
 input MapPingInput {
