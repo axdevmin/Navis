@@ -257,9 +257,12 @@ const Row = styled.div<{ isCurrent: boolean; isDragOver: boolean }>`
   border-radius: ${ds.radii.md};
   background: ${(p) => (p.isCurrent ? ds.colors.accentMuted : "transparent")};
   border: 1px solid
-    ${(p) => (p.isCurrent ? ds.colors.accentBorder : "transparent")};
-  border-top: ${(p) =>
-    p.isDragOver ? `2px solid ${ds.colors.accent}` : undefined};
+    ${(p) =>
+      p.isDragOver
+        ? ds.colors.accent
+        : p.isCurrent
+        ? ds.colors.accentBorder
+        : "transparent"};
   transition: background ${ds.transitions.fast};
 
   &:hover {
@@ -580,8 +583,8 @@ export const CombatTracker = (props: {
     const toIndex = ids.indexOf(targetId);
     if (fromIndex === -1 || toIndex === -1) return;
     const reordered = ids.filter((id) => id !== draggedId);
-    const insertAt = reordered.indexOf(targetId);
-    reordered.splice(insertAt, 0, draggedId);
+    // il prend la place visée : après elle en descendant, avant en montant
+    reordered.splice(toIndex, 0, draggedId);
     reorder({
       variables: { input: { mapId: map.id, participantIds: reordered } },
     });
@@ -672,6 +675,8 @@ export const CombatTracker = (props: {
               isActive={newFaction === faction}
               factionColor={FACTION_META[faction].color}
               title={FACTION_META[faction].label}
+              aria-label={FACTION_META[faction].label}
+              aria-pressed={newFaction === faction}
               onClick={() => setNewFaction(faction)}
             >
               {FACTION_META[faction].emoji}
@@ -847,7 +852,15 @@ export const CombatTracker = (props: {
                       isDown={participant.isDown}
                       isEditable
                       title="Cliquer pour renommer"
+                      role="button"
+                      tabIndex={0}
                       onClick={() => {
+                        setEditingId(participant.id);
+                        setEditValue(participant.name);
+                      }}
+                      onKeyDown={(ev) => {
+                        if (ev.key !== "Enter") return;
+                        ev.preventDefault();
                         setEditingId(participant.id);
                         setEditValue(participant.name);
                       }}

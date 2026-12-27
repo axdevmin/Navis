@@ -2,6 +2,7 @@ import * as React from "react";
 import graphql from "babel-plugin-relay/macro";
 import { useFragment, useMutation } from "relay-hooks";
 import styled from "@emotion/styled/macro";
+import { useToast } from "@chakra-ui/react";
 import { ds } from "../design-system";
 import { controlBase, floatingSurface } from "../ui";
 import * as Icon from "../feather-icons";
@@ -342,6 +343,7 @@ export const PlayerHud = (props: {
   const [endMyTurn, { loading: isEndingTurn }] =
     useMutation<playerHud_EndMyTurnMutation>(EndMyTurnMutation);
   const wikiAddress = useWikiAddress(props.fetch);
+  const showToast = useToast();
 
   const sheetRef = React.useRef<HTMLDivElement | null>(null);
   useOnClickOutside(
@@ -492,7 +494,17 @@ export const PlayerHud = (props: {
                 type="button"
                 disabled={isEndingTurn}
                 onClick={() =>
-                  endMyTurn({ variables: { input: { mapId: map.id } } })
+                  endMyTurn({
+                    variables: { input: { mapId: map.id } },
+                  }).catch(() => {
+                    showToast({
+                      title: "Ton tour n'a pas pu se terminer. Réessaie.",
+                      status: "error",
+                      duration: 4000,
+                      isClosable: true,
+                      position: "top",
+                    });
+                  })
                 }
               >
                 J'ai fini

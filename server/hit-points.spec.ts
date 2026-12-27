@@ -52,6 +52,9 @@ test("fixer un maximum met en pleine forme, le retirer arrête le suivi", () => 
   expect(applyHitPoints({ hp: 12, hpMax: 30 }, { hpMax: null })).toEqual(
     NO_HIT_POINTS
   );
+  expect(applyHitPoints({ hp: 12, hpMax: 30 }, { hp: 12, hpMax: 0 })).toEqual(
+    NO_HIT_POINTS
+  );
   expect(applyHitPoints(NO_HIT_POINTS, { hp: 5 })).toEqual(NO_HIT_POINTS);
 });
 

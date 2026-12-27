@@ -72,13 +72,14 @@ const sanitizeHitPoints = (value: unknown, min: number): number | undefined =>
 
 /**
  * Applique un changement de points de vie. Fixer un maximum sur un token qui
- * n'en avait pas le met en pleine forme ; retirer le maximum arrête le suivi.
+ * n'en avait pas le met en pleine forme ; retirer le maximum (ou le mettre à
+ * zéro) arrête le suivi.
  */
 export const applyHitPoints = (
   current: HitPoints,
   patch: { hp?: unknown; hpMax?: unknown }
 ): HitPoints => {
-  if (patch.hpMax === null) return NO_HIT_POINTS;
+  if (patch.hpMax === null || patch.hpMax === 0) return NO_HIT_POINTS;
   const hpMax = sanitizeHitPoints(patch.hpMax, 1) ?? current.hpMax;
   if (hpMax === null) return NO_HIT_POINTS;
   const hp = sanitizeHitPoints(patch.hp, 0) ?? current.hp ?? hpMax;

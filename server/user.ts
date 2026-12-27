@@ -1,4 +1,3 @@
-import { setTimeout } from "timers";
 import { PubSub } from "@graphql-yoga/subscription";
 
 export type UserRecord = {
@@ -50,6 +49,12 @@ export const createUser = ({
 
   const disconnectTimeouts = new Map<string, NodeJS.Timeout>();
 
+  /**
+   * Connexions ouvertes de chaque personne : deux onglets, ou un téléphone qui
+   * change de réseau et dont l'ancienne connexion n'expire qu'après la nouvelle.
+   */
+  const connections = new Map<string, Set<string>>();
+
   const remove = (id: string) => {
     const user = users.get(id) || null;
     users.delete(id);
@@ -64,12 +69,16 @@ export const createUser = ({
       name,
       isDungeonMaster = false,
       characterName = null,
+      connectionId,
     }: {
       id: string;
+      connectionId: string;
       name: string;
       isDungeonMaster?: boolean;
       characterName?: string | null;
     }) => {
+      const isAlreadyHere = users.has(id);
+      connections.set(id, (connections.get(id) ?? new Set()).add(connectionId));
       // Check whether user has disconnected previously
       let timeout = disconnectTimeouts.get(id);
       if (timeout !== undefined) {
@@ -81,7 +90,9 @@ export const createUser = ({
       users.set(id, user);
       onChange();
 
-      if (timeout === undefined) {
+      if (isAlreadyHere) {
+        pubSub.publish("userUpdate", { type: "CHANGE", data: { userId: id } });
+      } else {
         pubSub.publish("userUpdate", { type: "ADD", data: { userId: id } });
         sendUserConnectedMessage({ name: user.name });
       }
@@ -111,7 +122,12 @@ export const createUser = ({
       if (boards.delete(id)) onChange();
     },
     getBoardsCount: () => boards.size,
-    userDisconnects: (id: string) => {
+    userDisconnects: (id: string, connectionId: string) => {
+      const open = connections.get(id);
+      open?.delete(connectionId);
+      if (open && open.size > 0) return;
+      connections.delete(id);
+      clearTimeout(disconnectTimeouts.get(id));
       // When a user disconnects we wait a few seconds before removing him from the list of online users.
       const timeout = setTimeout(() => {
         disconnectTimeouts.delete(id);

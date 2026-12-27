@@ -1241,6 +1241,8 @@ const syncModeModel: PersistedStateModel<SyncMode> = {
   decode: (value) => (value === "direct" ? "direct" : "manual"),
 };
 
+const FOG_NOT_SAVED_TOAST = "fog-not-saved";
+
 export const DmMap = (props: {
   map: dmMap_DMMapFragment$key;
   password: string;
@@ -1252,7 +1254,7 @@ export const DmMap = (props: {
   sendLiveMap: (image: HTMLCanvasElement) => Promise<SendLiveMapResult>;
   launched: { mapId: string } | null;
   onLaunched: (mapId: string) => void;
-  saveFogProgress: (image: HTMLCanvasElement) => void;
+  saveFogProgress: (image: HTMLCanvasElement) => Promise<SendLiveMapResult>;
   updateToken: (
     id: string,
     changes: Omit<Partial<MapTokenEntity>, "id">
@@ -1379,11 +1381,6 @@ export const DmMap = (props: {
   };
 
   /**
-   * Appelé à chaque modification du brouillard (pinceau, zone, tout
-   * masquer / révéler). En mode direct sur une carte projetée, la modification
-   * part aussitôt ; sinon elle est seulement sauvegardée côté MJ.
-   */
-  /**
    * Sauvegarde le brouillard tel qu'il est dessiné. En mode direct sur une
    * carte projetée, il part aussitôt chez les joueurs ; sinon il est seulement
    * sauvegardé côté MJ.
@@ -1409,7 +1406,18 @@ export const DmMap = (props: {
       return;
     }
     setHasUnsentFog(true);
-    props.saveFogProgress(canvas);
+    const result = await props.saveFogProgress(canvas);
+    if (result === "error" && !showToast.isActive(FOG_NOT_SAVED_TOAST)) {
+      showToast({
+        id: FOG_NOT_SAVED_TOAST,
+        title:
+          "Le brouillard n'est pas enregistré. Vérifiez la connexion avant de fermer la page.",
+        status: "error",
+        duration: 8000,
+        isClosable: true,
+        position: "top",
+      });
+    }
   };
   const persistFogRef = React.useRef(persistFog);
   React.useEffect(() => {

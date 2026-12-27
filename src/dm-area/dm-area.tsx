@@ -253,11 +253,11 @@ const Content = ({
 
   const sendProgressFogTaskRef = React.useRef<null | ISendRequestTask>(null);
   const saveFogProgress = React.useCallback(
-    async (canvas: HTMLCanvasElement) => {
+    async (canvas: HTMLCanvasElement): Promise<SendLiveMapResult> => {
       const loadedMapId = dmAreaResponse.data?.map?.id;
 
       if (!loadedMapId) {
-        return;
+        return "error";
       }
 
       // Seule la sauvegarde précédente du brouillard est annulée : annuler ici
@@ -268,7 +268,7 @@ const Content = ({
         canvas.toBlob(res);
       });
       if (!blob) {
-        return;
+        return "error";
       }
 
       const formData = new FormData();
@@ -286,7 +286,12 @@ const Content = ({
         },
       });
       sendProgressFogTaskRef.current = task;
-      await task.done;
+      const result = await task.done;
+      return result.type === "success"
+        ? "success"
+        : result.type === "abort"
+        ? "aborted"
+        : "error";
     },
     [dmAreaResponse.data?.map?.id, dmPassword]
   );

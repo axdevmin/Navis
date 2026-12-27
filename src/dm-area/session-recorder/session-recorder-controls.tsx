@@ -80,10 +80,18 @@ export const SessionRecorderControls = (): React.ReactElement => {
     }
   };
 
-  const handlersRef = React.useRef({ open, capture });
+  const handlersRef = React.useRef({ open, close, capture });
   React.useEffect(() => {
-    handlersRef.current = { open, capture };
+    handlersRef.current = { open, close, capture };
   });
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const listener = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") handlersRef.current.close();
+    };
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, [isOpen]);
   React.useEffect(() => {
     const onOpen = () => handlersRef.current.open();
     const onCapture = () => handlersRef.current.capture();
@@ -174,7 +182,12 @@ export const SessionRecorderControls = (): React.ReactElement => {
         />
       ) : null}
       {isOpen ? (
-        <Panel onKeyDown={(ev) => ev.stopPropagation()}>
+        <Panel
+          onKeyDown={(ev) => {
+            // les raccourcis de la carte ne valent pas ici, sauf Échap
+            if (ev.key !== "Escape") ev.stopPropagation();
+          }}
+        >
           <RecorderSection
             run={run}
             onCapture={capture}

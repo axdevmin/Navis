@@ -43,7 +43,8 @@ export const HitPointsEditor = (props: {
           isEditingMax
             ? () => {
                 setIsEditingMax(false);
-                props.onChange({ hpMax: 0 });
+                // les PV du moment, pour que « Annuler » les rende
+                props.onChange({ ...(hp !== null ? { hp } : {}), hpMax: 0 });
               }
             : null
         }

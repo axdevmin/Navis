@@ -182,8 +182,9 @@ export const mutationFields = [
     },
     resolve: (_, args, context) => {
       if (args.input) {
-        let user = context.user.userConnects({
+        const user = context.user.userConnects({
           id: args.input.id,
+          connectionId: context.socket.id,
           name: args.input.name,
           isDungeonMaster: context.session.role === "admin",
           characterName: sanitizeCharacterName(args.input.characterName),
@@ -191,7 +192,7 @@ export const mutationFields = [
         // TODO: we are mutating an object; possibly dangerous ;)
         context.session.id = args.input.id;
         context.socket.once("disconnect", () => {
-          context.user.userDisconnects(context.session.id);
+          context.user.userDisconnects(user.id, context.socket.id);
         });
         return user;
       } else {
@@ -199,14 +200,14 @@ export const mutationFields = [
         if (user) return user;
         user = context.user.userConnects({
           id: context.session.id,
+          connectionId: context.socket.id,
           name: generateRandomName(),
           isDungeonMaster: context.session.role === "admin",
         });
-        if (user) {
-          context.socket.once("disconnect", () => {
-            context.user.userDisconnects(context.session.id);
-          });
-        }
+        const { id } = user;
+        context.socket.once("disconnect", () => {
+          context.user.userDisconnects(id, context.socket.id);
+        });
         return user;
       }
     },

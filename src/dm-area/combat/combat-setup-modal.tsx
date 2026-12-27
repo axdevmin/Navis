@@ -124,6 +124,14 @@ const Row = styled.div`
   padding: 6px 8px;
   border-radius: ${ds.radii.md};
   background: ${ds.colors.surfaceHover};
+
+  > input[type="checkbox"] {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: ${ds.colors.accent};
+  }
 `;
 
 const Avatar = styled.div<{ color: string }>`
@@ -188,11 +196,13 @@ const FactionButton = styled.button<{
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  height: 26px;
+  padding: 0 7px;
   border-radius: ${ds.radii.sm};
   cursor: pointer;
+  font-family: ${ds.font.sans};
   font-size: 12px;
+  color: ${(p) => (p.isActive ? ds.colors.textPrimary : ds.colors.textMuted)};
   border: 1px solid ${(p) => (p.isActive ? p.factionColor : ds.colors.border)};
   background: ${(p) => (p.isActive ? `${p.factionColor}33` : "transparent")};
 
@@ -205,8 +215,9 @@ const RemoveButton = styled.button`
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
   border: none;
   border-radius: ${ds.radii.sm};
   background: transparent;
@@ -235,6 +246,10 @@ const AddInput = styled.input`
   color: ${ds.colors.textPrimary};
   font-family: ${ds.font.sans};
   font-size: 13px;
+
+  &::placeholder {
+    color: ${ds.colors.textMuted};
+  }
 
   &:focus {
     outline: none;
@@ -472,6 +487,7 @@ export const CombatSetupModal = (props: {
                 <Row key={participant.key}>
                   <input
                     type="checkbox"
+                    aria-label={`${participant.name} participe au combat`}
                     checked={participant.included}
                     onChange={() =>
                       setParticipants((current) =>
@@ -489,6 +505,7 @@ export const CombatSetupModal = (props: {
                     ) : null}
                   </Avatar>
                   <NameInput
+                    aria-label="Nom du participant"
                     value={participant.name}
                     onChange={(ev) =>
                       setParticipants((current) =>
@@ -524,7 +541,7 @@ export const CombatSetupModal = (props: {
                         type="button"
                         isActive={participant.faction === faction}
                         factionColor={FACTION_META[faction].color}
-                        title={FACTION_META[faction].label}
+                        aria-pressed={participant.faction === faction}
                         onClick={() =>
                           setParticipants((current) =>
                             current.map((p) =>
@@ -533,12 +550,14 @@ export const CombatSetupModal = (props: {
                           )
                         }
                       >
-                        {FACTION_META[faction].emoji}
+                        {FACTION_META[faction].label}
                       </FactionButton>
                     ))}
                   </FactionButtons>
                   <RemoveButton
+                    type="button"
                     title="Retirer de la liste"
+                    aria-label={`Retirer ${participant.name} de la liste`}
                     onClick={() =>
                       setParticipants((current) =>
                         current.filter((p) => p.key !== participant.key)
@@ -563,7 +582,12 @@ export const CombatSetupModal = (props: {
                 }
               }}
             />
-            <Button.Primary type="button" onClick={addManualParticipant}>
+            <Button.Primary
+              type="button"
+              aria-label="Ajouter ce participant"
+              title="Ajouter ce participant"
+              onClick={addManualParticipant}
+            >
               <Icon.Plus boxSize="16px" />
             </Button.Primary>
           </AddRow>

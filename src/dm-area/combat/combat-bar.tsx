@@ -53,6 +53,13 @@ const isTyping = (target: EventTarget | null) =>
     (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) &&
       (target as HTMLInputElement).type !== "checkbox"));
 
+/** Contrôles qui se servent eux-mêmes des flèches (curseurs, onglets…). */
+const usesArrowKeys = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  target.closest(
+    "[role=slider], [role=tablist], [role=radiogroup], [role=dialog]"
+  ) !== null;
+
 /** Ordre du tour au-dessus de la carte du MJ, avec le passage du tour. */
 export const CombatBar = (props: {
   map: combatBar_MapFragment$key;
@@ -71,7 +78,9 @@ export const CombatBar = (props: {
   React.useEffect(() => {
     if (!isActive) return;
     const listener = (ev: KeyboardEvent) => {
-      if (isTyping(ev.target) || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      if (ev.defaultPrevented || ev.repeat) return;
+      if (isTyping(ev.target) || usesArrowKeys(ev.target)) return;
+      if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
       if (ev.key === "ArrowRight") {
         ev.preventDefault();
         nextTurn({ variables: { input: { mapId } } });
