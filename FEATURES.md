@@ -67,7 +67,7 @@ Décidé le 2026-12-27, dans cet ordre.
 Pas rediscuté le 2026-12-27, ou proposé sans être retenu : à reprendre si le besoin revient.
 
 - **Proposé, non retenu** : recherche rapide ; bestiaire et fiches ; liste des pièces, révélation automatique, murs libres ; pièces aimantées à la grille, enchaînées ou copiées ; tests avant déploiement, surveillance du serveur, retour arrière
-- **Jeu** : nom du joueur sur le pointeur
+- **Jeu** : nom du joueur sur le pointeur ; bruits et onomatopées sur la carte (« BANG ! ») ; son déclenché par une phrase
 - **Technique** : stockage S3, Docker Compose, application Android, guide d'hébergement, historique complet d'une carte (aujourd'hui : annuler et point de départ)
 
 ## 🚫 Écarté
