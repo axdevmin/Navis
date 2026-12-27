@@ -32,6 +32,7 @@ import { LIBRARY_DRAG_TYPE, TokenPreset } from "./token-library";
 import {
   LIBRARY_CHARACTER_DRAG_TYPE,
   LibraryCharacterDragPayload,
+  getLibraryTokenType,
 } from "./library/library-character-drag-type";
 import { SessionRecorderProvider } from "./session-recorder/session-recorder-context";
 import { useRandomBackground } from "../hooks/use-random-background";
@@ -430,7 +431,8 @@ const Content = ({
                           isVisibleForPlayers: false,
                           isMovableByPlayers: false,
                           isLocked: false,
-                          tokenType: "character",
+                          tokenType: getLibraryTokenType(character.faction),
+                          copies: character.copies ?? 1,
                           isAlive: true,
                           imageUrl: character.imageUrl,
                         },
@@ -464,6 +466,7 @@ const Content = ({
                           isMovableByPlayers: false,
                           isLocked: false,
                           tokenType: preset.tokenType,
+                          copies: preset.copies ?? 1,
                           isAlive: true,
                           imageUrl: preset.imageUrl,
                           lightType: preset.lightType ?? null,

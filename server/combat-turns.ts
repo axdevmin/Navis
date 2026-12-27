@@ -36,7 +36,9 @@ export const MAX_COPIES = 20;
 const isSkipped = (fighter: Fighter) =>
   fighter.isDown && fighter.faction !== "hero";
 
-export const isSameTurn = (a: Fighter, b: Fighter) =>
+type TurnMember = Pick<Fighter, "id" | "groupId">;
+
+export const isSameTurn = (a: TurnMember, b: TurnMember) =>
   a.id === b.id || (a.groupId != null && a.groupId === b.groupId);
 
 /** Le participant suivant (ou précédent) qui peut jouer. */

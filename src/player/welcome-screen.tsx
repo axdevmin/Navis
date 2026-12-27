@@ -4,7 +4,7 @@ import { ds } from "../design-system";
 import * as Icon from "../feather-icons";
 import { useRandomBackground } from "../hooks/use-random-background";
 import { Container } from "../background-image-container";
-import type { ViewMode } from "./view-mode";
+import { enterFullscreen, ViewMode } from "./view-mode";
 
 /** Fond d'image commun aux écrans qui précèdent la carte. */
 export const WelcomeBackground: React.FC<{}> = ({ children }) => (
@@ -110,11 +110,18 @@ export const WelcomeScreen = (props: {
       <Brand>Navis</Brand>
       <Title>Que fait cet écran ?</Title>
       <Choices>
-        <Choice type="button" onClick={() => props.onChoose("board")}>
+        <Choice
+          type="button"
+          onClick={() => {
+            enterFullscreen();
+            props.onChoose("board");
+          }}
+        >
           <Icon.Map boxSize="30px" />
           <strong>Afficher le plateau</strong>
           <span>
-            Pour l'écran projeté sur la table. Seulement la carte, sans boutons.
+            Pour l'écran projeté sur la table. En plein écran, avec la carte et
+            rien d'autre.
           </span>
         </Choice>
         <Choice type="button" onClick={() => props.onChoose("player")}>

@@ -8,6 +8,7 @@ import * as Icon from "../feather-icons";
 import { CombatStrip, useCombatLayout } from "../combat-strip";
 import { usePersistedState } from "../hooks/use-persisted-state";
 import type { MapControlInterface } from "../map-view";
+import { enterFullscreen } from "./view-mode";
 import { boardOverlay_MapFragment$key } from "./__generated__/boardOverlay_MapFragment.graphql";
 
 const BoardOverlayMapFragment = graphql`
@@ -24,19 +25,22 @@ const IDLE_MS = 3000;
 
 /**
  * Vrai tant qu'une souris ou un doigt vient de bouger. Le plateau est projeté
- * sur la table : au repos, rien d'autre que la carte ne doit s'y trouver, pas
- * même le curseur.
+ * sur la table : à l'ouverture et au repos, rien d'autre que la carte ne doit
+ * s'y trouver, ni l'ordre du tour, ni même le curseur.
  */
 const useIsAwake = () => {
-  const [isAwake, setIsAwake] = React.useState(true);
+  const [isAwake, setIsAwake] = React.useState(false);
   React.useEffect(() => {
     let timer = 0;
     const wake = () => {
       setIsAwake(true);
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => setIsAwake(false), IDLE_MS);
+      timer = window.setTimeout(() => {
+        // un bouton resté actif ne doit pas réagir une fois caché
+        (document.activeElement as HTMLElement | null)?.blur();
+        setIsAwake(false);
+      }, IDLE_MS);
     };
-    wake();
     const events = ["pointermove", "pointerdown", "keydown"];
     events.forEach((event) => window.addEventListener(event, wake, true));
     return () => {
@@ -50,6 +54,27 @@ const useIsAwake = () => {
     return () => document.body.classList.remove("navis-hide-cursor");
   }, [isAwake]);
   return isAwake;
+};
+
+/**
+ * Page rechargée : un navigateur n'ouvre le plein écran qu'après un geste. Le
+ * premier le rend, une seule fois : en sortir ensuite est un choix.
+ */
+const useFullscreenOnFirstGesture = () => {
+  React.useEffect(() => {
+    const events = ["click", "keydown"];
+    const stop = () => {
+      events.forEach((event) => window.removeEventListener(event, listener));
+      document.removeEventListener("fullscreenchange", stop);
+    };
+    const listener = (ev: Event) => {
+      stop();
+      if ((ev as KeyboardEvent).key !== "Escape") enterFullscreen();
+    };
+    events.forEach((event) => window.addEventListener(event, listener));
+    document.addEventListener("fullscreenchange", stop);
+    return stop;
+  }, []);
 };
 
 /** Empêche l'écran de s'éteindre, là où le navigateur le permet (HTTPS). */
@@ -92,7 +117,19 @@ const useIsFullscreen = () => {
   return isFullscreen;
 };
 
-const Top = styled.div`
+/** Apparaît et s'efface avec le reste de l'interface. */
+const fading = (p: { isShown: boolean }) => `
+  opacity: ${p.isShown ? 1 : 0};
+  visibility: ${p.isShown ? "visible" : "hidden"};
+  transition: opacity ${ds.transitions.slow}, visibility ${ds.transitions.slow};
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+`;
+
+const Top = styled.div<{ isShown: boolean }>`
+  ${fading}
   position: absolute;
   top: 16px;
   left: 16px;
@@ -122,21 +159,8 @@ const Bar = styled.div<{ isShown: boolean }>`
   width: max-content;
   max-width: calc(100vw - 16px);
   padding: 5px;
-  transform: translate(-50%, ${(p) => (p.isShown ? 0 : "12px")});
-  opacity: ${(p) => (p.isShown ? 1 : 0)};
-  visibility: ${(p) => (p.isShown ? "visible" : "hidden")};
-  transition: opacity ${ds.transitions.slow}, transform ${ds.transitions.slow},
-    visibility ${ds.transitions.slow};
-
-  &:focus-within {
-    transform: translate(-50%, 0);
-    opacity: 1;
-    visibility: visible;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    transition: none;
-  }
+  transform: translateX(-50%);
+  ${fading}
 `;
 
 const BarButton = styled.button`
@@ -149,7 +173,7 @@ const BarButton = styled.button`
   }
 `;
 
-/** Écran projeté sur la table : la carte, l'ordre du tour, et rien d'autre. */
+/** Écran projeté sur la table : la carte, et l'interface si la souris bouge. */
 export const BoardOverlay = (props: {
   map: boardOverlay_MapFragment$key | null;
   controlRef: React.MutableRefObject<MapControlInterface | null>;
@@ -159,6 +183,7 @@ export const BoardOverlay = (props: {
   const isAwake = useIsAwake();
   const isFullscreen = useIsFullscreen();
   useWakeLock();
+  useFullscreenOnFirstGesture();
   const [showTurns, setShowTurns] = usePersistedState<boolean>(
     "navis.board.showTurns",
     { encode: String, decode: (value) => value !== "false" }
@@ -169,7 +194,7 @@ export const BoardOverlay = (props: {
   return (
     <>
       {map && showTurns ? (
-        <Top data-layout={layout}>
+        <Top data-layout={layout} isShown={isAwake}>
           <CombatStrip map={map} size="large" layout={layout} />
         </Top>
       ) : null}
@@ -231,7 +256,14 @@ export const BoardOverlay = (props: {
           </BarButton>
         ) : null}
         {props.onLeave ? (
-          <BarButton onClick={props.onLeave}>
+          <BarButton
+            onClick={() => {
+              if (document.fullscreenElement) {
+                document.exitFullscreen().catch(console.error);
+              }
+              props.onLeave?.();
+            }}
+          >
             <Icon.LogOut boxSize="16px" />
             Changer d'écran
           </BarButton>

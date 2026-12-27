@@ -1,10 +1,32 @@
 import { getTurnMessage, isSameCharacter } from "./character";
 
-const p = (id: string, faction = "hero", isDown = false) => ({
+const p = (
+  id: string,
+  faction = "hero",
+  isDown = false,
+  groupId: string | null = null
+) => ({
   id,
   name: id.toUpperCase(),
   faction,
   isDown,
+  initiative: 0,
+  groupId,
+});
+
+test("un groupe ne compte que pour un tour", () => {
+  const order = [
+    p("a"),
+    p("orc 1", "enemy", false, "g"),
+    p("orc 2", "enemy", false, "g"),
+    p("b"),
+  ];
+  expect(getTurnMessage(order, "orc 2", "b")).toBe(
+    "Tu joues juste après ORC ×2"
+  );
+  expect(getTurnMessage(order, "a", "b")).toBe(
+    "Au tour de A. Tu joues dans 2 tours"
+  );
 });
 
 test("un personnage se reconnaît sans accents ni majuscules", () => {

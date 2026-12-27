@@ -7,6 +7,12 @@ import { usePersistedState } from "../hooks/use-persisted-state";
  */
 export type ViewMode = "board" | "player";
 
+/** Vrai plein écran, si le navigateur le permet. À appeler depuis un geste. */
+export const enterFullscreen = () => {
+  if (!document.fullscreenEnabled || document.fullscreenElement) return;
+  document.documentElement.requestFullscreen().catch(console.error);
+};
+
 export const useViewMode = () =>
   usePersistedState<ViewMode | null>("navis.viewMode", {
     encode: (value) => value ?? "",

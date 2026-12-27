@@ -7,6 +7,10 @@ import * as Button from "../../button";
 import { ds } from "../../design-system";
 import * as Icon from "../../feather-icons";
 import type { CombatFaction } from "../../map-typings";
+import { ToggleRow } from "../../token-inspector";
+import { usePersistedState } from "../../hooks/use-persisted-state";
+import { normalizeCharacterName } from "../../player/character";
+import { getBaseName } from "../../../server/combat-turns";
 import { LIBRARY_DRAG_TYPE, TokenPreset } from "../token-library";
 import {
   LIBRARY_CHARACTER_DRAG_TYPE,
@@ -94,6 +98,36 @@ const getHitPoints = (draft: DraftParticipant) => {
     hpMax,
     hp: draft.current?.hpMax === hpMax ? draft.current.hp : hpMax,
   };
+};
+
+const UNNAMED = "Sans nom";
+
+/** Ceux qui partagent cette clé joueront au même tour ; null : seul. */
+const getGroupKey = (draft: DraftParticipant): string | null =>
+  draft.faction === "hero" || draft.name.trim() === UNNAMED
+    ? null
+    : normalizeCharacterName(getBaseName(draft.name)) || null;
+
+/** « Gobelin », puis « Gobelin 2 », « Gobelin 3 »… */
+const getNextName = (name: string, existing: ReadonlyArray<string>) => {
+  const base = getBaseName(name);
+  const same = existing.filter((other) => getBaseName(other) === base);
+  if (same.length === 0) return name;
+  const highest = Math.max(
+    ...same.map((other) => Number(other.slice(base.length)) || 1)
+  );
+  return `${base} ${highest + 1}`;
+};
+
+const onByDefault = {
+  encode: String,
+  decode: (value: unknown) => value !== "false",
+};
+
+/** Sauf demande du MJ, toutes les initiatives sont tirées au lancement. */
+const offByDefault = {
+  encode: String,
+  decode: (value: unknown) => value === "true",
 };
 
 let draftKeyCounter = 0;
@@ -236,6 +270,14 @@ const AddRow = styled.div`
   margin-top: 10px;
 `;
 
+const Options = styled.div`
+  margin-top: 14px;
+  padding-top: 8px;
+  border-top: 1px solid ${ds.colors.border};
+  font-family: ${ds.font.sans};
+  font-size: 13px;
+`;
+
 const AddInput = styled.input`
   flex: 1;
   min-width: 0;
@@ -340,7 +382,7 @@ export const CombatSetupModal = (props: {
       .filter((token) => token.tokenType !== "marker")
       .map((token) => ({
         key: token.id,
-        name: token.label || "Sans nom",
+        name: token.label || UNNAMED,
         faction: defaultFactionForTokenType(token.tokenType),
         color: token.color,
         imageUrl: token.tokenImage?.url ?? token.imageUrl,
@@ -358,11 +400,36 @@ export const CombatSetupModal = (props: {
 
   const [manualName, setManualName] = React.useState("");
 
-  const addParticipant = (participant: Omit<DraftParticipant, "key">) => {
-    setParticipants((current) => [
-      ...current,
-      { ...participant, key: nextDraftKey() },
-    ]);
+  const [waitForHeroes, setWaitForHeroes] = usePersistedState<boolean>(
+    "dmPlayersRollInitiative",
+    offByDefault
+  );
+  const [groupEnemies, setGroupEnemies] = usePersistedState<boolean>(
+    "dmGroupEnemies",
+    onByDefault
+  );
+
+  const addParticipant = (
+    participant: Omit<DraftParticipant, "key">,
+    copies = 1
+  ) => {
+    setParticipants((current) => {
+      const next = [...current];
+      for (let i = 0; i < copies; i++) {
+        next.push({
+          ...participant,
+          name:
+            participant.faction === "hero"
+              ? participant.name
+              : getNextName(
+                  participant.name,
+                  next.map((other) => other.name)
+                ),
+          key: nextDraftKey(),
+        });
+      }
+      return next;
+    });
   };
 
   const addManualParticipant = () => {
@@ -381,7 +448,13 @@ export const CombatSetupModal = (props: {
     setManualName("");
   };
 
-  const includedCount = participants.filter((p) => p.included).length;
+  const included = participants.filter((p) => p.included);
+  const includedCount = included.length;
+  const hasHeroes = included.some((p) => p.faction === "hero");
+  const groupKeys = included.map(getGroupKey);
+  const hasGroups = groupKeys.some(
+    (key, index) => key !== null && groupKeys.indexOf(key) !== index
+  );
 
   return (
     <Modal onPressEscape={props.onClose} onClickOutside={props.onClose}>
@@ -451,16 +524,19 @@ export const CombatSetupModal = (props: {
                 const character = JSON.parse(
                   characterJson
                 ) as LibraryCharacterDragPayload;
-                addParticipant({
-                  name: character.label,
-                  faction: character.faction,
-                  color: character.color,
-                  imageUrl: character.imageUrl,
-                  tokenId: null,
-                  isVisibleForPlayers: true,
-                  included: true,
-                  ...withoutHitPoints,
-                });
+                addParticipant(
+                  {
+                    name: character.label,
+                    faction: character.faction,
+                    color: character.color,
+                    imageUrl: character.imageUrl,
+                    tokenId: null,
+                    isVisibleForPlayers: true,
+                    included: true,
+                    ...withoutHitPoints,
+                  },
+                  character.copies
+                );
                 return;
               }
 
@@ -468,16 +544,19 @@ export const CombatSetupModal = (props: {
               if (!presetJson) return;
               ev.preventDefault();
               const preset = JSON.parse(presetJson) as TokenPreset;
-              addParticipant({
-                name: preset.label,
-                faction: defaultFactionForTokenType(preset.tokenType),
-                color: preset.color,
-                imageUrl: preset.imageUrl,
-                tokenId: null,
-                isVisibleForPlayers: true,
-                included: true,
-                ...withoutHitPoints,
-              });
+              addParticipant(
+                {
+                  name: preset.label,
+                  faction: defaultFactionForTokenType(preset.tokenType),
+                  color: preset.color,
+                  imageUrl: preset.imageUrl,
+                  tokenId: null,
+                  isVisibleForPlayers: true,
+                  included: true,
+                  ...withoutHitPoints,
+                },
+                preset.copies
+              );
             }}
           >
             {participants.length === 0 ? (
@@ -591,6 +670,24 @@ export const CombatSetupModal = (props: {
               <Icon.Plus boxSize="16px" />
             </Button.Primary>
           </AddRow>
+          {hasHeroes || hasGroups ? (
+            <Options>
+              {hasHeroes ? (
+                <ToggleRow
+                  label="Attendre que les joueurs lancent leur initiative"
+                  checked={waitForHeroes}
+                  onChange={setWaitForHeroes}
+                />
+              ) : null}
+              {hasGroups ? (
+                <ToggleRow
+                  label="Les ennemis du même nom jouent au même tour"
+                  checked={groupEnemies}
+                  onChange={setGroupEnemies}
+                />
+              ) : null}
+            </Options>
+          ) : null}
         </Modal.Body>
         <Modal.Footer>
           <Modal.Actions>
@@ -604,20 +701,21 @@ export const CombatSetupModal = (props: {
                 <Button.Primary
                   disabled={includedCount === 0}
                   onClick={() => {
-                    const selected = participants.filter((p) => p.included);
                     startCombat({
                       variables: {
                         input: {
                           mapId: map.id,
-                          participants: selected.map((p) => ({
+                          participants: included.map((p) => ({
                             name: p.name,
                             faction: p.faction,
                             color: p.color,
                             imageUrl: p.imageUrl,
                             tokenId: p.tokenId,
                             isVisibleForPlayers: p.isVisibleForPlayers,
+                            group: groupEnemies ? getGroupKey(p) : null,
                             ...getHitPoints(p),
                           })),
+                          waitForHeroes: hasHeroes && waitForHeroes,
                         },
                       },
                       onCompleted: () => props.onClose(),

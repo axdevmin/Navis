@@ -1,3 +1,5 @@
+import { getTurnName, groupTurns } from "../combat-groups";
+
 /** Même règle que le serveur : « Élya » et « elya » sont un seul personnage. */
 export const normalizeCharacterName = (name: string): string =>
   name
@@ -17,6 +19,8 @@ type Participant = {
   readonly name: string;
   readonly faction: string;
   readonly isDown: boolean;
+  readonly initiative: number;
+  readonly groupId: string | null;
 };
 
 /**
@@ -28,15 +32,22 @@ export const getTurnMessage = (
   currentId: string | null,
   myId: string
 ): string | null => {
-  const order = participants.filter((p) => !p.isDown || p.faction === "hero");
-  const mine = order.findIndex((p) => p.id === myId);
+  const order = groupTurns(participants).filter((members) =>
+    members.some((p) => !p.isDown || p.faction === "hero")
+  );
+  const indexOf = (id: string) =>
+    order.findIndex((members) => members.some((p) => p.id === id));
+  const mine = indexOf(myId);
   if (mine === -1) return null;
   // un participant caché joue : on ne sait pas où l'on en est
   if (currentId === null) return "Le MJ joue";
-  const current = order.findIndex((p) => p.id === currentId);
+  const current = indexOf(currentId);
   if (current === -1) return null;
   const distance = (mine - current + order.length) % order.length;
   if (distance === 0) return null;
-  if (distance === 1) return `Tu joues juste après ${order[current].name}`;
-  return `Au tour de ${order[current].name}. Tu joues dans ${distance} tours`;
+  if (distance === 1)
+    return `Tu joues juste après ${getTurnName(order[current])}`;
+  return `Au tour de ${getTurnName(
+    order[current]
+  )}. Tu joues dans ${distance} tours`;
 };

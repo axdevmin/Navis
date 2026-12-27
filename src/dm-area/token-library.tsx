@@ -46,6 +46,8 @@ export type TokenPreset = {
   /** Lumière portée par le token posé (voir light-sources). */
   lightType?: string;
   lightRadius?: number;
+  /** Autant d'exemplaires numérotés. */
+  copies?: number;
 };
 
 export const TOKEN_PRESET_LIBRARY: Array<{

@@ -7,6 +7,7 @@ import { usePersistedState } from "./hooks/use-persisted-state";
 import { controlBase, floatingSurface } from "./ui";
 import { getFactionMeta } from "./dm-area/combat/combat-faction";
 import { HitPointsBar } from "./hit-points";
+import { getStanding, getTurnName, groupTurns } from "./combat-groups";
 import { ConditionIcon, resolveConditions } from "./token-conditions";
 import * as Icon from "./feather-icons";
 import { combatStrip_MapFragment$key } from "./__generated__/combatStrip_MapFragment.graphql";
@@ -27,6 +28,7 @@ const CombatStripMapFragment = graphql`
       isActive
       round
       currentParticipantId
+      isWaitingInitiative
       participants {
         id
         name
@@ -38,6 +40,8 @@ const CombatStripMapFragment = graphql`
         isVisibleForPlayers
         isDown
         conditions
+        groupId
+        isInitiativePending
         hp
         hpMax
       }
@@ -46,6 +50,9 @@ const CombatStripMapFragment = graphql`
 `;
 
 type Size = "compact" | "large";
+
+const sum = (values: ReadonlyArray<number>) =>
+  values.reduce((total, value) => total + value, 0);
 
 /** En bande au-dessus de la carte, ou en liste sur le côté. */
 export type CombatLayout = "strip" | "list";
@@ -368,50 +375,68 @@ export const CombatStrip = (props: {
                 diameter={size === "large" ? 48 : 28}
                 style={{ color: ds.colors.textPrimary }}
               >
-                <Icon.EyeOff boxSize={size === "large" ? "24px" : "15px"} />
+                {combat.isWaitingInitiative ? (
+                  <Icon.Dice boxSize={size === "large" ? "24px" : "15px"} />
+                ) : (
+                  <Icon.EyeOff boxSize={size === "large" ? "24px" : "15px"} />
+                )}
               </Portrait>
-              <span style={{ whiteSpace: "nowrap" }}>Le MJ joue</span>
+              <span style={{ whiteSpace: "nowrap" }}>
+                {combat.isWaitingInitiative ? "Initiative…" : "Le MJ joue"}
+              </span>
             </Entry>
           </li>
         ) : null}
-        {combat.participants.map((participant) => {
-          const isCurrent = participant.id === combat.currentParticipantId;
-          const token = participant.tokenId
-            ? tokensById.get(participant.tokenId)
-            : undefined;
+        {groupTurns(combat.participants).map((members) => {
+          const standing = getStanding(members);
+          const [lead] = standing;
+          const isCurrent = members.some(
+            ({ id }) => id === combat.currentParticipantId
+          );
+          const token = lead.tokenId ? tokensById.get(lead.tokenId) : undefined;
           const [condition] = resolveConditions(
-            token?.conditions ?? participant.conditions
+            standing.flatMap(
+              (member) =>
+                (member.tokenId
+                  ? tokensById.get(member.tokenId)?.conditions
+                  : null) ?? member.conditions
+            )
           );
           const imageUrl =
-            token?.tokenImage?.url ?? token?.imageUrl ?? participant.imageUrl;
+            token?.tokenImage?.url ?? token?.imageUrl ?? lead.imageUrl;
           const badgeSize = size === "large" ? 20 : 14;
+          // la barre d'un groupe : ce qui reste à tous ses membres
+          const withHitPoints = members.filter(
+            (member) => member.hp != null && member.hpMax != null
+          );
+          const isDown = members.every((member) => member.isDown);
           return (
-            <li key={participant.id}>
+            <li key={members[0].id}>
               <Entry
                 type="button"
                 size={size}
                 isCurrent={isCurrent}
-                isSelected={props.selectedId === participant.id}
-                isDown={participant.isDown}
+                isSelected={members.some(({ id }) => id === props.selectedId)}
+                isDown={isDown}
                 isList={isList}
                 disabled={!props.onSelect}
                 aria-current={isCurrent ? "true" : undefined}
                 onClick={() =>
                   props.onSelect?.({
-                    id: participant.id,
-                    tokenId: participant.tokenId ?? null,
+                    id: lead.id,
+                    tokenId: lead.tokenId ?? null,
                   })
                 }
               >
                 <Portrait
-                  color={participant.color}
+                  color={lead.color}
                   diameter={size === "large" ? 48 : 28}
                 >
                   {imageUrl ? (
                     <img src={imageUrl} alt="" />
                   ) : (
-                    participant.name.trim().charAt(0).toUpperCase() ||
-                    getFactionMeta(participant.faction).emoji
+                    lead.name.trim().charAt(0).toUpperCase() ||
+                    getFactionMeta(lead.faction).emoji
                   )}
                   {condition ? (
                     <Badge
@@ -433,25 +458,28 @@ export const CombatStrip = (props: {
                 <EntryText>
                   <EntryName size={size} isList={isList}>
                     <span>
-                      {props.isMine?.(participant) ? "Toi" : participant.name}
+                      {props.isMine?.(lead) ? "Toi" : getTurnName(members)}
                     </span>
-                    {participant.isDown ? (
+                    {isDown ? (
                       <Icon.Skull
                         boxSize={size === "large" ? "18px" : "12px"}
                       />
                     ) : null}
-                    {props.showInitiative &&
-                    !participant.isVisibleForPlayers ? (
+                    {props.showInitiative && !lead.isVisibleForPlayers ? (
                       <Icon.EyeOff boxSize="12px" />
                     ) : null}
-                    {props.showInitiative ? (
-                      <small>{participant.initiative}</small>
+                    {lead.isInitiativePending ? (
+                      <small title="Initiative attendue">?</small>
+                    ) : props.showInitiative ? (
+                      <small>{lead.initiative}</small>
                     ) : null}
                   </EntryName>
-                  {participant.hp != null && participant.hpMax != null ? (
+                  {withHitPoints.length > 0 ? (
                     <HitPointsBar
-                      hp={participant.hp}
-                      hpMax={participant.hpMax}
+                      hp={sum(withHitPoints.map((member) => member.hp ?? 0))}
+                      hpMax={sum(
+                        withHitPoints.map((member) => member.hpMax ?? 0)
+                      )}
                       height={size === "large" ? 6 : 3}
                     />
                   ) : null}

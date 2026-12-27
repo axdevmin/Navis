@@ -3,11 +3,13 @@ import graphql from "babel-plugin-relay/macro";
 import { useFragment, useMutation } from "relay-hooks";
 import styled from "@emotion/styled/macro";
 import { ds } from "../../design-system";
-import { controlBase } from "../../ui";
+import { controlBase, floatingSurface } from "../../ui";
+import { ConditionIcon, resolveConditions } from "../../token-conditions";
 import * as Icon from "../../feather-icons";
 import { CombatLayout, CombatStrip } from "../../combat-strip";
 import { useSelectedItems, useSelectToken } from "../../shared-token-state";
 import { combatBar_MapFragment$key } from "./__generated__/combatBar_MapFragment.graphql";
+import { combatBar_FinishInitiativeMutation } from "./__generated__/combatBar_FinishInitiativeMutation.graphql";
 import { combatBar_NextTurnMutation } from "./__generated__/combatBar_NextTurnMutation.graphql";
 import { combatBar_PreviousTurnMutation } from "./__generated__/combatBar_PreviousTurnMutation.graphql";
 
@@ -16,9 +18,17 @@ const CombatBarMapFragment = graphql`
     id
     combat {
       isActive
+      isWaitingInitiative
       participants {
         id
+        name
         tokenId
+        isInitiativePending
+      }
+      expirations {
+        participantId
+        name
+        conditionId
       }
     }
     ...combatStrip_MapFragment
@@ -39,6 +49,19 @@ const NextTurnMutation = graphql`
 const PreviousTurnMutation = graphql`
   mutation combatBar_PreviousTurnMutation($input: CombatPreviousTurnInput!) {
     combatPreviousTurn(input: $input) {
+      updatedMap {
+        id
+        ...combatBar_MapFragment
+      }
+    }
+  }
+`;
+
+const FinishInitiativeMutation = graphql`
+  mutation combatBar_FinishInitiativeMutation(
+    $input: CombatFinishInitiativeInput!
+  ) {
+    combatFinishInitiative(input: $input) {
       updatedMap {
         id
         ...combatBar_MapFragment
@@ -74,6 +97,9 @@ export const CombatBar = (props: {
   const [nextTurn] = useMutation<combatBar_NextTurnMutation>(NextTurnMutation);
   const [previousTurn] =
     useMutation<combatBar_PreviousTurnMutation>(PreviousTurnMutation);
+  const [finishInitiative] = useMutation<combatBar_FinishInitiativeMutation>(
+    FinishInitiativeMutation
+  );
   const selectToken = useSelectToken();
   const [selectedItems] = useSelectedItems();
 
@@ -100,40 +126,136 @@ export const CombatBar = (props: {
       participant.tokenId != null && selectedItems.has(participant.tokenId)
   );
 
+  if (!isActive) return null;
+  const pending = map.combat.participants
+    .filter((participant) => participant.isInitiativePending)
+    .map((participant) => participant.name);
+
   return (
-    <CombatStrip
-      map={map}
-      showInitiative
-      layout={props.layout}
-      onChangeLayout={props.onChangeLayout}
-      selectedId={selected?.id ?? null}
-      onSelect={({ id, tokenId }) => {
-        if (tokenId === null || !selectToken(tokenId)) {
-          props.onSelectParticipant(id);
-        }
-      }}
-    >
-      <TurnButtons>
-        <PreviousButton
-          type="button"
-          title="Tour précédent (←)"
-          aria-label="Tour précédent"
-          onClick={() => previousTurn({ variables: { input: { mapId } } })}
-        >
-          <Icon.ChevronLeft boxSize="16px" />
-        </PreviousButton>
-        <NextButton
-          type="button"
-          title="Tour suivant (→)"
-          onClick={() => nextTurn({ variables: { input: { mapId } } })}
-        >
-          Tour suivant
-          <Icon.ChevronRight boxSize="16px" />
-        </NextButton>
-      </TurnButtons>
-    </CombatStrip>
+    <Container>
+      <CombatStrip
+        map={map}
+        showInitiative
+        layout={props.layout}
+        onChangeLayout={props.onChangeLayout}
+        selectedId={selected?.id ?? null}
+        onSelect={({ id, tokenId }) => {
+          if (tokenId === null || !selectToken(tokenId)) {
+            props.onSelectParticipant(id);
+          }
+        }}
+      >
+        {map.combat.isWaitingInitiative ? (
+          <TurnButtons>
+            <NextButton
+              type="button"
+              title={`On attend ${pending.join(
+                ", "
+              )}. Leur résultat se note aussi dans l'onglet Combat.`}
+              onClick={() =>
+                finishInitiative({ variables: { input: { mapId } } })
+              }
+            >
+              <Icon.Dice boxSize="16px" />
+              Lancer pour les autres
+            </NextButton>
+          </TurnButtons>
+        ) : (
+          <TurnButtons>
+            <PreviousButton
+              type="button"
+              title="Tour précédent (←)"
+              aria-label="Tour précédent"
+              onClick={() => previousTurn({ variables: { input: { mapId } } })}
+            >
+              <Icon.ChevronLeft boxSize="16px" />
+            </PreviousButton>
+            <NextButton
+              type="button"
+              title="Tour suivant (→)"
+              onClick={() => nextTurn({ variables: { input: { mapId } } })}
+            >
+              Tour suivant
+              <Icon.ChevronRight boxSize="16px" />
+            </NextButton>
+          </TurnButtons>
+        )}
+      </CombatStrip>
+      {map.combat.expirations.length > 0 ? (
+        <Expirations role="status">
+          {map.combat.expirations.map(
+            ({ participantId, name, conditionId }) => {
+              const [condition] = resolveConditions([conditionId]);
+              if (!condition) return null;
+              return (
+                <li key={`${participantId} ${conditionId}`}>
+                  <span style={{ background: condition.color }}>
+                    <ConditionIcon
+                      condition={condition}
+                      size={13}
+                      color="#141416"
+                    />
+                  </span>
+                  <strong>{name}</strong> n'a plus l'état « {condition.label} »
+                </li>
+              );
+            }
+          )}
+        </Expirations>
+      ) : null}
+    </Container>
   );
 };
+
+const Container = styled.div`
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+
+  > * {
+    min-height: 0;
+  }
+
+  [data-layout="list"] > & {
+    align-items: flex-start;
+  }
+`;
+
+const Expirations = styled.ul`
+  ${floatingSurface}
+  flex-shrink: 0;
+  max-width: 100%;
+  margin: 0;
+  padding: 6px 14px 6px 8px;
+  font-size: 13px;
+  list-style: none;
+
+  > li {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 0;
+  }
+
+  > li > span {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    margin-right: 4px;
+    border-radius: 50%;
+  }
+
+  strong {
+    font-weight: 600;
+  }
+`;
 
 const TurnButtons = styled.div`
   display: flex;
@@ -157,7 +279,7 @@ const NextButton = styled.button`
   justify-content: center;
   height: auto;
   min-height: 40px;
-  padding: 0 10px 0 16px;
+  padding: 0 14px;
   background: ${ds.colors.accent};
   color: ${ds.colors.onAccent};
   font-size: 14px;

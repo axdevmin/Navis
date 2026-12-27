@@ -2187,14 +2187,6 @@ export const DmMap = (props: {
           },
         ]),
     {
-      id: "launch",
-      title: "Lancer une carte en direct",
-      group: "Projection",
-      icon: <Icon.Play boxSize="16px" />,
-      keywords: "live jouer projeter enregistrer audio",
-      run: props.showMapModal,
-    },
-    {
       id: "rest",
       title: "Repos du groupe",
       group: "Session",
@@ -2220,10 +2212,10 @@ export const DmMap = (props: {
     },
     {
       id: "maps",
-      title: "Cartes",
+      title: "Mes cartes : ouvrir ou lancer en direct",
       group: "Ouvrir",
       icon: <Icon.Map boxSize="16px" />,
-      keywords: "changer carte plan",
+      keywords: "changer carte plan live jouer projeter enregistrer audio",
       run: props.showMapModal,
     },
     {
@@ -2533,21 +2525,13 @@ export const DmMap = (props: {
               <TopBarSide>
                 <MapTitleButton
                   onClick={props.showMapModal}
-                  title="Changer de carte"
+                  title="Mes cartes : en ouvrir une, ou la lancer en direct"
+                  aria-label={`Mes cartes, carte ouverte : ${map.title}`}
                 >
                   <BrandMark>N</BrandMark>
                   <MapTitleText>{map.title}</MapTitleText>
                   <Icon.ChevronDown boxSize="14px" />
                 </MapTitleButton>
-                <LaunchButton
-                  type="button"
-                  onClick={props.showMapModal}
-                  title="Choisir une carte et la jouer tout de suite, avec ou sans enregistrement"
-                  aria-label="Lancer une carte"
-                >
-                  <Icon.Play boxSize="14px" />
-                  <span>Lancer une carte</span>
-                </LaunchButton>
               </TopBarSide>
               <Modes role="radiogroup" aria-label="Moment de la partie">
                 {(
@@ -2814,22 +2798,6 @@ const TopBarSide = styled.div<{ isEnd?: boolean }>`
   justify-content: ${(p) => (p.isEnd ? "flex-end" : "flex-start")};
   gap: 4px;
   min-width: 0;
-`;
-
-const LaunchButton = styled.button`
-  ${controlBase}
-  flex-shrink: 0;
-  background: ${ds.colors.hover};
-
-  &:hover {
-    background: ${ds.colors.selected};
-  }
-
-  @media (max-width: 1100px) {
-    > span {
-      display: none;
-    }
-  }
 `;
 
 const Modes = styled.div`

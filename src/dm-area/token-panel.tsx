@@ -11,6 +11,8 @@ import { UpdateTokenContext } from "../update-token-context";
 import { Portrait } from "../combat-strip";
 import { levaPluginTokenImage } from "../leva-plugin/leva-plugin-token-image";
 import { HitPointsEditor } from "./combat/hit-points-editor";
+import { ConditionTimers } from "./combat/condition-timers";
+import { isSameTurn } from "../../server/combat-turns";
 import {
   tokenPanel_MapFragment,
   tokenPanel_MapFragment$key,
@@ -29,6 +31,7 @@ const TokenPanelMapFragment = graphql`
       hp
       hpMax
       showHpToPlayers
+      conditions
       tokenImage {
         id
         url
@@ -42,6 +45,12 @@ const TokenPanelMapFragment = graphql`
         tokenId
         faction
         initiative
+        groupId
+        isInitiativePending
+        conditionTimers {
+          conditionId
+          remaining
+        }
       }
     }
   }
@@ -83,6 +92,9 @@ const SingleTokenPanel = (props: {
   const participant = combat.isActive
     ? combat.participants.find((other) => other.tokenId === props.tokenId)
     : undefined;
+  const current = combat.participants.find(
+    (other) => other.id === combat.currentParticipantId
+  );
   if (!token) return null;
 
   // mêmes règles que le serveur : en combat, c'est le camp qui compte
@@ -111,8 +123,10 @@ const SingleTokenPanel = (props: {
       }
       subtitle={
         participant
-          ? participant.id === combat.currentParticipantId
+          ? current && isSameTurn(participant, current)
             ? "C'est son tour"
+            : participant.isInitiativePending
+            ? "Initiative attendue"
             : `Initiative ${participant.initiative}`
           : null
       }
@@ -129,9 +143,23 @@ const SingleTokenPanel = (props: {
           }
         />
       ) : null}
+      {participant && token.conditions.length > 0 ? (
+        <Timers>
+          <ConditionTimers
+            mapId={props.map.id}
+            participantId={participant.id}
+            conditions={token.conditions}
+            timers={participant.conditionTimers}
+          />
+        </Timers>
+      ) : null}
     </TokenInspector>
   );
 };
+
+const Timers = styled.div`
+  padding-top: 16px;
+`;
 
 const Empty = styled.div`
   padding: 24px 16px;

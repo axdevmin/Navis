@@ -19,6 +19,7 @@ import { useOnClickOutside } from "../hooks/use-on-click-outside";
 import { usePersistedState } from "../hooks/use-persisted-state";
 import type { MapControlInterface } from "../map-view";
 import { getTurnMessage, isSameCharacter } from "./character";
+import { InitiativePrompt } from "./initiative-prompt";
 import { JoinScreen } from "./join-screen";
 import { playerHud_MapFragment$key } from "./__generated__/playerHud_MapFragment.graphql";
 import { playerHud_EndMyTurnMutation } from "./__generated__/playerHud_EndMyTurnMutation.graphql";
@@ -44,10 +45,14 @@ const PlayerHudMapFragment = graphql`
     combat {
       isActive
       currentParticipantId
+      isWaitingInitiative
       participants {
         id
         name
         faction
+        initiative
+        groupId
+        isInitiativePending
         tokenId
         color
         imageUrl
@@ -439,19 +444,26 @@ export const PlayerHud = (props: {
     ) ?? null;
   const isMyTurn =
     participant !== null && combat?.currentParticipantId === participant.id;
-  const turnMessage =
-    combat && participant
-      ? getTurnMessage(
-          combat.participants,
-          combat.currentParticipantId ?? null,
-          participant.id
-        )
-      : null;
+  const turnMessage = combat?.isWaitingInitiative
+    ? participant
+      ? `Ton initiative : ${participant.initiative}. On attend les autres.`
+      : "Le combat commence…"
+    : combat && participant
+    ? getTurnMessage(
+        combat.participants,
+        combat.currentParticipantId ?? null,
+        participant.id
+      )
+    : null;
+
+  const isInitiativeAsked = participant?.isInitiativePending === true;
+  /** Ce qui s'affiche même barre masquée. */
+  const isCalled = isMyTurn || isInitiativeAsked;
 
   React.useEffect(() => {
     // le téléphone est souvent posé sur la table
-    if (isMyTurn) navigator.vibrate?.(200);
-  }, [isMyTurn]);
+    if (isCalled) navigator.vibrate?.(200);
+  }, [isCalled]);
 
   const findMe = () => {
     const context = props.controlRef.current?.getContext();
@@ -591,10 +603,12 @@ export const PlayerHud = (props: {
             </Handle>
           ) : null}
         </Handles>
-        {/* masquée, il ne reste que « À toi de jouer » quand c'est le tour */}
-        {isBarHidden && !isMyTurn ? null : (
+        {/* masquée, il ne reste que ce qu'on attend du joueur */}
+        {isBarHidden && !isCalled ? null : (
           <Surface>
-            {isMyTurn && map ? (
+            {isInitiativeAsked && map ? (
+              <InitiativePrompt mapId={map.id} />
+            ) : isMyTurn && map ? (
               <MyTurn role="status">
                 À toi de jouer
                 <button

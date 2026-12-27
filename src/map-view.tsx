@@ -67,6 +67,7 @@ import {
   useHiddenLabels,
 } from "./shared-token-state";
 import { useResetState } from "./hooks/use-reset-state";
+import { isSameTurn } from "../server/combat-turns";
 import { mapView_MapFragment$key } from "./__generated__/mapView_MapFragment.graphql";
 import { mapView_TokenRendererMapTokenFragment$key } from "./__generated__/mapView_TokenRendererMapTokenFragment.graphql";
 import { mapView_TokenListRendererFragment$key } from "./__generated__/mapView_TokenListRendererFragment.graphql";
@@ -240,6 +241,7 @@ const TokenListRendererFragment = graphql`
       participants {
         id
         tokenId
+        groupId
       }
     }
   }
@@ -249,12 +251,16 @@ const TokenListRenderer = (props: {
   map: mapView_TokenListRendererFragment$key;
 }) => {
   const map = useFragment(TokenListRendererFragment, props.map);
-  // Token dont c'est le tour dans le combat en cours (s'il est sur la carte).
-  const activeTurnTokenId = map.combat.isActive
-    ? map.combat.participants.find(
-        (participant) => participant.id === map.combat.currentParticipantId
-      )?.tokenId ?? null
-    : null;
+  // Tokens dont c'est le tour dans le combat en cours : un, ou tout un groupe.
+  const { participants, currentParticipantId, isActive } = map.combat;
+  const current = isActive
+    ? participants.find(({ id }) => id === currentParticipantId)
+    : undefined;
+  const activeTurnTokenIds = new Set(
+    participants
+      .filter((participant) => current && isSameTurn(participant, current))
+      .map((participant) => participant.tokenId)
+  );
   const preview = React.useContext(PlayerPreviewContext);
   return (
     <group renderOrder={LayerRenderOrder.token}>
@@ -266,7 +272,7 @@ const TokenListRenderer = (props: {
             key={token.id}
             token={token}
             columnWidth={map.grid?.columnWidth ?? null}
-            isActiveTurn={token.id === activeTurnTokenId}
+            isActiveTurn={activeTurnTokenIds.has(token.id)}
           />
         ))}
     </group>

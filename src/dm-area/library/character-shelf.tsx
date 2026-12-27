@@ -7,6 +7,8 @@ import { controlBase } from "../../ui";
 import * as Icon from "../../feather-icons";
 import * as Button from "../../button";
 import { Input } from "../../input";
+import { Stepper } from "../../stepper";
+import { MAX_COPIES } from "../../../server/combat-turns";
 import { useConfirmationDialog } from "../../hooks/use-confirmation-dialog";
 import type { CombatFaction } from "../../map-typings";
 import {
@@ -23,6 +25,7 @@ import {
 import {
   LIBRARY_CHARACTER_DRAG_TYPE,
   LibraryCharacterDragPayload,
+  getLibraryTokenType,
 } from "./library-character-drag-type";
 import {
   AddButton,
@@ -125,7 +128,9 @@ export const CharacterShelf = (props: {
   const [actionError, setActionError] = React.useState<string | null>(null);
 
   const refresh = () => retry(undefined, { fetchPolicy: "network-only" });
+  const [copies, setCopies] = React.useState(1);
   const place = (token: Omit<NewToken, "x" | "y">) => {
+    setCopies(1);
     const [x, y] = props.getDropPoint();
     setActionError(null);
     addToMap({
@@ -191,6 +196,17 @@ export const CharacterShelf = (props: {
           {actionError ?? "Les personnages n'ont pas pu être chargés."}
         </ShelfError>
       ) : null}
+      <Quantity>
+        <span>Exemplaires à poser</span>
+        <Stepper
+          label="Exemplaires à poser"
+          min={1}
+          max={MAX_COPIES}
+          value={copies}
+          onChange={setCopies}
+          format={(count) => `×${count}`}
+        />
+      </Quantity>
       <ShelfList>
         {characters.length > 0 ? (
           <ShelfGrid minWidth={cardWidth}>
@@ -198,15 +214,18 @@ export const CharacterShelf = (props: {
               <CharacterCard
                 key={character.id}
                 character={character}
+                copies={character.faction === "hero" ? 1 : copies}
+                onPlaced={() => setCopies(1)}
                 place={() =>
                   place({
+                    copies: character.faction === "hero" ? 1 : copies,
                     color: character.color,
                     rotation: 0,
                     label: character.name,
                     isVisibleForPlayers: false,
                     isMovableByPlayers: false,
                     isLocked: false,
-                    tokenType: "character",
+                    tokenType: getLibraryTokenType(character.faction),
                     isAlive: true,
                     imageUrl: character.tokenImage?.url ?? null,
                   })
@@ -252,8 +271,11 @@ export const CharacterShelf = (props: {
                 <PresetCard
                   key={preset.label}
                   preset={preset}
+                  copies={copies}
+                  onPlaced={() => setCopies(1)}
                   place={() =>
                     place({
+                      copies,
                       color: preset.color,
                       rotation: 0,
                       label: preset.label,
@@ -282,6 +304,8 @@ const CARD_HINT = "glisser sur la carte, ou cliquer pour poser au centre";
 
 const CharacterCard = (props: {
   character: Character;
+  copies: number;
+  onPlaced: () => void;
   place: () => void;
   remove: () => void;
 }) => {
@@ -292,6 +316,7 @@ const CharacterCard = (props: {
     faction: character.faction as CombatFaction,
     color: character.color,
     imageUrl: character.tokenImage?.url ?? null,
+    copies: props.copies,
   };
   return (
     <CardFrame>
@@ -305,6 +330,9 @@ const CharacterCard = (props: {
             JSON.stringify(payload)
           );
           ev.dataTransfer.effectAllowed = "copy";
+        }}
+        onDragEnd={(ev) => {
+          if (ev.dataTransfer.dropEffect !== "none") props.onPlaced();
         }}
         onClick={props.place}
       >
@@ -330,14 +358,23 @@ const CharacterCard = (props: {
   );
 };
 
-const PresetCard = (props: { preset: TokenPreset; place: () => void }) => (
+const PresetCard = (props: {
+  preset: TokenPreset;
+  copies: number;
+  onPlaced: () => void;
+  place: () => void;
+}) => (
   <CardButton
     type="button"
     title={`${props.preset.label} : ${CARD_HINT}`}
     draggable
     onDragStart={(ev) => {
-      ev.dataTransfer.setData(LIBRARY_DRAG_TYPE, JSON.stringify(props.preset));
+      const preset: TokenPreset = { ...props.preset, copies: props.copies };
+      ev.dataTransfer.setData(LIBRARY_DRAG_TYPE, JSON.stringify(preset));
       ev.dataTransfer.effectAllowed = "copy";
+    }}
+    onDragEnd={(ev) => {
+      if (ev.dataTransfer.dropEffect !== "none") props.onPlaced();
     }}
     onClick={props.place}
   >
@@ -475,6 +512,17 @@ const CreateForm = (props: { close: () => void; onCreated: () => void }) => {
     </>
   );
 };
+
+const Quantity = styled.div`
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 12px 8px;
+  color: ${ds.colors.textSecondary};
+  font-size: 13px;
+`;
 
 const SectionTitle = styled.h3`
   margin: 0;
