@@ -54,6 +54,8 @@ Navis est un **fork** de [dungeon-revealer](https://github.com/dungeon-revealer/
 | 1 | Son : playlists YouTube, sons de météo et d'effets, volumes séparés |
 | 2 | Pièces : tracer un rectangle en un geste |
 | 3 | Cartes rangées en dossiers |
+| 4 | Effets de zone animés et sceaux magiques |
+| 5 | Bulles de dialogue au-dessus des tokens |
 
 Détails complets : [`FEATURES.md`](FEATURES.md)
 

@@ -51,6 +51,15 @@ Décidé le 2026-12-27, dans cet ordre.
 - [ ] **Ranger les cartes en dossiers**, par campagne ou par lieu
 - [ ] **Plus d'infos dans la liste** : brouillard, type de média, nombre de tokens
 
+### 4. Effets sur la carte
+
+- [ ] **Effets de zone animés** : feu, explosion, foudre, eau, posés par le MJ et gardés avec la carte
+- [ ] **Sceau magique au sol** : rune ou cercle magique, couleur et intensité réglables
+
+### 5. Bulles de dialogue
+
+- [ ] **Bulle au-dessus d'un token** : un texte court, avec une durée réglable
+
 ---
 
 ## 💤 En attente
@@ -58,12 +67,12 @@ Décidé le 2026-12-27, dans cet ordre.
 Pas rediscuté le 2026-12-27, ou proposé sans être retenu : à reprendre si le besoin revient.
 
 - **Proposé, non retenu** : recherche rapide ; bestiaire et fiches ; liste des pièces, révélation automatique, murs libres ; pièces aimantées à la grille, enchaînées ou copiées ; tests avant déploiement, surveillance du serveur, retour arrière
-- **Jeu** : bulles de dialogue, nom du joueur sur le pointeur
+- **Jeu** : nom du joueur sur le pointeur
 - **Technique** : stockage S3, Docker Compose, application Android, guide d'hébergement, historique complet d'une carte (aujourd'hui : annuler et point de départ)
 
 ## 🚫 Écarté
 
-- **Mesure et zones** : règle, gabarits de sorts, taille réelle des cases, effets de zone animés, sceau magique
+- **Mesure** : règle, gabarits de sorts, taille réelle des cases
 
 ---
 
