@@ -1,15 +1,21 @@
 import * as path from "path";
 import * as fs from "fs-extra";
+import type { CurrentSession, PastSession } from "./sessions";
 
 type SettingsEntity = {
   currentMapId: string | null;
   /** Cartes préparées pour la séance, dans l'ordre. */
   sessionSceneIds: Array<string>;
+  session: CurrentSession | null;
+  /** Séances terminées, la plus récente d'abord. */
+  pastSessions: Array<PastSession>;
 };
 
 const defaultSettings: Readonly<SettingsEntity> = {
   currentMapId: null,
   sessionSceneIds: [],
+  session: null,
+  pastSessions: [],
 };
 
 export class Settings {
@@ -39,7 +45,12 @@ export class Settings {
     name: TKey,
     value: SettingsEntity[TKey]
   ) {
-    this.settings[name] = value;
+    this.setMany({ [name]: value } as Partial<SettingsEntity>);
+  }
+
+  /** Plusieurs réglages en une seule écriture : tous, ou aucun. */
+  setMany(values: Partial<SettingsEntity>) {
+    Object.assign(this.settings, values);
     fs.writeFileSync(
       this._settingsPath,
       JSON.stringify(this.settings, undefined, 2)

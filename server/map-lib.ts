@@ -16,8 +16,9 @@ import { isPlayedBy, normalizeWeatherSettings } from "./maps";
 import type { UserRecord } from "./user";
 import * as auth from "./auth";
 import type { Settings } from "./settings";
+import { onMapProjected } from "./sessions";
 import { invalidateResourcesRT } from "./live-query-store";
-import { assignInitiative } from "./combat-lib";
+import { assignInitiative, rollForCombat, rollInitiative } from "./combat-lib";
 import {
   MediaType,
   validateMediaTypeExtension,
@@ -103,6 +104,7 @@ export const addManyMapToken = (params: {
     lightRadius?: number | null;
     hp?: number | null;
     hpMax?: number | null;
+    copies?: number | null;
   }>;
 }) =>
   pipe(
@@ -494,17 +496,24 @@ type CombatParticipantInput = {
   isVisibleForPlayers: boolean;
   hp?: number | null;
   hpMax?: number | null;
+  /** Ceux du même groupe jouent au même tour. */
+  group?: string | null;
 };
 
 export const combatStart = (params: {
   mapId: string;
   participants: Array<CombatParticipantInput>;
+  /** Les joueurs lancent leur initiative depuis leur écran. */
+  waitForHeroes: boolean;
 }) =>
   pipe(
     auth.requireAdmin(),
     RT.chainW(() => RT.ask<MapsDependency>()),
     RT.chain((deps) => () => () => {
-      const withInitiative = assignInitiative(params.participants);
+      const withInitiative = rollForCombat(params.participants, {
+        waitForHeroes: params.waitForHeroes,
+        createId: randomUUID,
+      });
       return deps.maps.combatStart(params.mapId, withInitiative);
     }),
     RT.chainW((map) =>
@@ -519,13 +528,18 @@ export const combatStart = (params: {
 export const combatAddParticipant = (params: {
   mapId: string;
   participant: CombatParticipantInput;
+  copies?: number;
 }) =>
   pipe(
     auth.requireAdmin(),
     RT.chainW(() => RT.ask<MapsDependency>()),
     RT.chain((deps) => () => () => {
       const [withInitiative] = assignInitiative([params.participant]);
-      return deps.maps.combatAddParticipant(params.mapId, withInitiative);
+      return deps.maps.combatAddParticipant(
+        params.mapId,
+        withInitiative,
+        params.copies
+      );
     }),
     RT.chainW((map) =>
       pipe(
@@ -593,6 +607,109 @@ export const combatNextTurn = (params: { mapId: string }) =>
     RT.map((updatedMap): CombatResult => ({ updatedMap }))
   );
 
+const thenUpdateMap = RT.chainW((map: MapEntity) =>
+  pipe(
+    invalidateResourcesRT([`Map:${map.id}`]),
+    RT.map((): CombatResult => ({ updatedMap: map }))
+  )
+);
+
+/** Lance les dés pour les héros qui n'ont pas répondu, et commence. */
+export const combatFinishInitiative = (params: { mapId: string }) =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.ask<MapsDependency>()),
+    RT.chain(
+      (deps) => () => () =>
+        deps.maps.combatFinishInitiative(params.mapId, () => rollInitiative())
+    ),
+    thenUpdateMap
+  );
+
+/** L'initiative d'un joueur, pour son propre personnage. */
+export const combatSetMyInitiative = (params: {
+  mapId: string;
+  initiative: number;
+}) =>
+  pipe(
+    auth.requireAuth(),
+    RT.chainW(() => RT.ask<MapsDependency & UserDependency>()),
+    RT.chain((deps) => () => async () => {
+      const map = deps.maps.get(params.mapId);
+      const characterName =
+        deps.user.get(deps.session.id)?.characterName ?? null;
+      const mine =
+        characterName === null
+          ? undefined
+          : map?.combat.participants.find(
+              (participant) =>
+                participant.isInitiativePending &&
+                isPlayedBy(map, participant, characterName)
+            );
+      if (!map || !mine) {
+        throw new Error("Votre initiative n'est pas attendue.");
+      }
+      return deps.maps.combatSetInitiative(
+        map.id,
+        mine.id,
+        Math.min(99, Math.max(-20, params.initiative))
+      );
+    }),
+    thenUpdateMap
+  );
+
+export const combatSetConditionTimer = (params: {
+  mapId: string;
+  participantId: string;
+  conditionId: string;
+  turns: number | null;
+}) =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.ask<MapsDependency>()),
+    RT.chain(
+      (deps) => () => () =>
+        deps.maps.combatSetConditionTimer(
+          params.mapId,
+          params.participantId,
+          params.conditionId,
+          params.turns
+        )
+    ),
+    thenUpdateMap
+  );
+
+/** Tous les héros de la carte retrouvent leurs points de vie. */
+export const restHeroes = (params: { mapId: string }) =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.ask<MapsDependency>()),
+    RT.chain((deps) => () => () => deps.maps.restHeroes(params.mapId)),
+    thenUpdateMap
+  );
+
+export const mapSavePreparation = (params: { mapId: string }) =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.ask<MapsDependency>()),
+    RT.chain((deps) => () => () => deps.maps.savePreparation(params.mapId)),
+    thenUpdateMap
+  );
+
+export const mapResetToPreparation = (params: { mapId: string }) =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.ask<MapsDependency & SettingsDependency>()),
+    RT.chain(
+      (deps) => () => () =>
+        deps.maps.resetToPreparation(
+          params.mapId,
+          deps.settings.get("currentMapId") === params.mapId
+        )
+    ),
+    thenUpdateMap
+  );
+
 /** « J'ai fini » : un joueur passe la main, seulement si c'est son tour. */
 export const combatEndMyTurn = (params: { mapId: string }) =>
   pipe(
@@ -634,12 +751,18 @@ export const launchMap = (params: { mapId: string }) =>
     RT.chainW(() => RT.ask<MapsDependency & SettingsDependency>()),
     RT.chainW((deps) => () => async () => {
       const map = await deps.maps.publishSavedFog(params.mapId);
+      const previousMapId = deps.settings.get("currentMapId");
       deps.settings.set("currentMapId", map.id);
+      await onMapProjected(deps, map.id, previousMapId);
       return map;
     }),
     RT.chainW((map) =>
       pipe(
-        invalidateResourcesRT([`Map:${map.id}`, "Query.activeMap"]),
+        invalidateResourcesRT([
+          `Map:${map.id}`,
+          "Query.activeMap",
+          "Query.currentSession",
+        ]),
         RT.map(() => map)
       )
     )
@@ -703,6 +826,7 @@ export const combatUpdateParticipant = (params: {
     hp?: number;
     hpMax?: number | null;
     showHpToPlayers?: boolean;
+    leaveGroup?: boolean;
   };
 }) =>
   pipe(

@@ -2,6 +2,18 @@ import path from "path";
 import fs from "fs-extra";
 import junk from "junk";
 import { randomUUID } from "crypto";
+import {
+  ConditionTimer,
+  Expiration,
+  MAX_CONDITION_TURNS,
+  MAX_COPIES,
+  findTurn,
+  gatherGroups,
+  isSameTurn,
+  numberNames,
+  sortByInitiative,
+  tickTimers,
+} from "./combat-turns";
 import { MediaType, getMediaTypeFromExtension } from "./media-types";
 
 const isDirectory = (source: string) => fs.lstatSync(source).isDirectory();
@@ -376,6 +388,12 @@ export type CombatParticipantEntity = {
   conditions: string[];
   /** Montrer ses points de vie aux joueurs, même s'il n'est pas un héros. */
   showHpToPlayers: boolean;
+  /** Ceux du même groupe jouent au même tour. */
+  groupId: string | null;
+  /** On attend le jet du joueur : le combat ne commence pas encore. */
+  isInitiativePending: boolean;
+  /** États à durée limitée ; les autres durent jusqu'à ce qu'on les retire. */
+  conditionTimers: Array<ConditionTimer>;
   /**
    * Points de vie d'un participant sans token. Lié à un token, il utilise
    * ceux du token (voir getCombatWithHitPoints).
@@ -387,6 +405,8 @@ export type CombatState = {
   round: number;
   currentParticipantId: string | null;
   participants: Array<CombatParticipantEntity>;
+  /** États arrivés à terme au dernier changement de tour (pour le MJ). */
+  expirations: Array<Expiration>;
 };
 
 export const DEFAULT_COMBAT: CombatState = {
@@ -394,6 +414,7 @@ export const DEFAULT_COMBAT: CombatState = {
   round: 1,
   currentParticipantId: null,
   participants: [],
+  expirations: [],
 };
 
 const prepareCombat = (
@@ -444,6 +465,14 @@ const prepareCombat = (
             hpMax: participant.hpMax,
           }),
           showHpToPlayers: participant.showHpToPlayers === true,
+          groupId:
+            typeof participant.groupId === "string"
+              ? participant.groupId
+              : null,
+          isInitiativePending: participant.isInitiativePending === true,
+          conditionTimers: Array.isArray(participant.conditionTimers)
+            ? participant.conditionTimers
+            : [],
         })
       )
     : [];
@@ -456,6 +485,7 @@ const prepareCombat = (
         ? combat.currentParticipantId
         : null,
     participants,
+    expirations: Array.isArray(combat.expirations) ? combat.expirations : [],
   };
 };
 
@@ -491,52 +521,28 @@ const hideParticipantHitPoints = (
     ? participant
     : { ...participant, ...NO_HIT_POINTS };
 
+/** En combat, c'est le camp qui dit s'il est un héros. */
+const isHeroToken = (
+  map: { combat: CombatState },
+  token: { id: string; tokenType: TokenType }
+): boolean => {
+  const participant = map.combat.participants.find(
+    (participant) => participant.tokenId === token.id
+  );
+  return participant
+    ? participant.faction === "hero"
+    : token.tokenType === "character";
+};
+
 const hideTokenHitPoints = <
   T extends { id: string; tokenType: TokenType; showHpToPlayers?: boolean }
 >(
   map: { combat: CombatState },
   token: T
-): T => {
-  // en combat, c'est le camp qui dit s'il est un héros
-  const participant = map.combat.participants.find(
-    (participant) => participant.tokenId === token.id
-  );
-  const isHero = participant
-    ? participant.faction === "hero"
-    : token.tokenType === "character";
-  return isHero || token.showHpToPlayers
+): T =>
+  isHeroToken(map, token) || token.showHpToPlayers
     ? token
     : { ...token, ...NO_HIT_POINTS };
-};
-
-/**
- * Un ennemi à terre ne joue plus ; un héros à terre garde son tour (jets de
- * sauvegarde contre la mort).
- */
-const isSkipped = (participant: CombatParticipantEntity) =>
-  participant.isDown && participant.faction !== "hero";
-
-/** Le participant suivant (ou précédent) qui peut jouer. */
-export const findTurn = (
-  participants: Array<CombatParticipantEntity>,
-  currentIndex: number,
-  direction: 1 | -1
-): { index: number; wraps: boolean } => {
-  const count = participants.length;
-  // tout le monde est à terre : on avance quand même d'un cran
-  const canSkip = participants.some((participant) => !isSkipped(participant));
-  let index = currentIndex;
-  let wraps = false;
-  for (let step = 0; step < count; step++) {
-    index += direction;
-    if (index >= count || index < 0) {
-      index = (index + count) % count;
-      wraps = true;
-    }
-    if (!canSkip || !isSkipped(participants[index])) break;
-  }
-  return { index, wraps };
-};
 
 /** Les tokens tels que les joueurs les reçoivent. */
 export const getPlayerTokens = (map: {
@@ -547,25 +553,36 @@ export const getPlayerTokens = (map: {
     .filter((token) => token.isVisibleForPlayers)
     .map((token) => hideTokenHitPoints(map, token));
 
+/** On attend encore des jets d'initiative : personne ne joue. */
+export const isWaitingInitiative = (combat: CombatState): boolean =>
+  combat.isActive &&
+  combat.participants.some((participant) => participant.isInitiativePending);
+
 /** Le combat tel que les joueurs le reçoivent. */
 export const getPlayerCombat = (map: {
   tokens: Array<any>;
   combat: CombatState;
-}): CombatState => {
+}): CombatState & { isWaitingInitiative: boolean } => {
   const combat = getCombatWithHitPoints(map);
   const participants = combat.participants
     .filter((participant) => participant.isVisibleForPlayers)
-    .map(hideParticipantHitPoints);
+    .map(hideParticipantHitPoints)
+    .map((participant) => ({ ...participant, conditionTimers: [] }));
+  const current = combat.participants.find(
+    (participant) => participant.id === combat.currentParticipantId
+  );
+  // le tour d'un participant caché : les joueurs savent seulement que ce
+  // n'est pas le leur. D'un groupe, ils voient jouer ceux qu'ils connaissent.
+  const shown =
+    current &&
+    (participants.find((participant) => participant.id === current.id) ??
+      participants.find((participant) => isSameTurn(participant, current)));
   return {
     ...combat,
     participants,
-    // le tour d'un participant caché : les joueurs savent seulement que ce
-    // n'est pas le leur
-    currentParticipantId: participants.some(
-      (participant) => participant.id === combat.currentParticipantId
-    )
-      ? combat.currentParticipantId
-      : null,
+    expirations: [],
+    currentParticipantId: shown?.id ?? null,
+    isWaitingInitiative: isWaitingInitiative(combat),
   };
 };
 
@@ -619,11 +636,233 @@ export type MapEntity = {
   weatherSettings: WeatherSettings;
   combat: CombatState;
   rooms: Array<MapRoom>;
+  /** Quand la préparation a été mise de côté ; null : aucune. */
+  preparedAt: number | null;
+  /** Change à chaque remise à zéro : les écrans ouverts rechargent tout. */
+  resetRevision: number;
 };
+
+/** Ce qu'une remise à zéro rétablit. La grille, elle, garde ses corrections. */
+type Preparation = Pick<
+  MapEntity,
+  "description" | "tokens" | "rooms" | "weatherSettings"
+> & { hasFog: boolean };
+
+const PREPARATION_FILE = "prepared.json";
+const PREPARATION_FOG = "prepared.fog.png";
+
+/** Ce qui suit un héros d'une carte à l'autre. */
+type HeroVitals = HitPoints & {
+  conditions: Array<string>;
+  isAlive: boolean;
+};
+
+const HEROES_FILE = "heroes.json";
+
+const isSameVitals = (a: HeroVitals, b: HeroVitals) =>
+  a.hp === b.hp &&
+  a.hpMax === b.hpMax &&
+  a.isAlive === b.isAlive &&
+  a.conditions.length === b.conditions.length &&
+  a.conditions.every((id) => b.conditions.includes(id));
+
+/** Héros d'une carte, par nom. Un nom porté deux fois ne désigne personne. */
+const getHeroes = (map: {
+  tokens: Array<any>;
+  combat: CombatState;
+}): Map<string, HeroVitals> => {
+  const heroes = new Map<string, HeroVitals>();
+  const ambiguous = new Set<string>();
+  const add = (rawName: string, vitals: HeroVitals) => {
+    const name = normalizeCharacterName(rawName);
+    if (name === "") return;
+    if (heroes.has(name)) ambiguous.add(name);
+    heroes.set(name, vitals);
+  };
+  for (const token of map.tokens ?? []) {
+    if (!isHeroToken(map, token)) continue;
+    add(token.label ?? "", {
+      hp: token.hp ?? null,
+      hpMax: token.hpMax ?? null,
+      conditions: token.conditions ?? [],
+      isAlive: token.isAlive !== false,
+    });
+  }
+  for (const participant of map.combat.participants) {
+    if (participant.tokenId !== null || participant.faction !== "hero") {
+      continue;
+    }
+    add(participant.name, {
+      hp: participant.hp,
+      hpMax: participant.hpMax,
+      conditions: participant.conditions,
+      isAlive: !participant.isDown,
+    });
+  }
+  ambiguous.forEach((name) => heroes.delete(name));
+  return heroes;
+};
+
+/** La carte avec d'autres points de vie et états pour ces héros. */
+const withHeroVitals = (
+  map: { tokens: Array<any>; combat: CombatState },
+  vitalsByName: ReadonlyMap<string, HeroVitals>
+): Pick<MapEntity, "tokens" | "combat"> => {
+  const heroes = getHeroes(map);
+  const find = (rawName: string) => {
+    const name = normalizeCharacterName(rawName);
+    return heroes.has(name) ? vitalsByName.get(name) : undefined;
+  };
+  const downByTokenId = new Map<string, boolean>();
+  const tokens = (map.tokens ?? []).map((token) => {
+    const vitals = isHeroToken(map, token) ? find(token.label ?? "") : null;
+    if (!vitals) return token;
+    downByTokenId.set(token.id, !vitals.isAlive);
+    return { ...token, ...vitals, conditions: [...vitals.conditions] };
+  });
+  const participants = map.combat.participants.map((participant) => {
+    if (participant.tokenId !== null) {
+      const isDown = downByTokenId.get(participant.tokenId);
+      return isDown === undefined ? participant : { ...participant, isDown };
+    }
+    const vitals =
+      participant.faction === "hero" ? find(participant.name) : undefined;
+    return vitals
+      ? {
+          ...participant,
+          hp: vitals.hp,
+          hpMax: vitals.hpMax,
+          conditions: [...vitals.conditions],
+          isDown: !vitals.isAlive,
+        }
+      : participant;
+  });
+  return {
+    tokens,
+    combat: pruneTimers({ tokens, combat: { ...map.combat, participants } }),
+  };
+};
+
+const getConditionsOf = (
+  map: { tokens: Array<any> },
+  participant: CombatParticipantEntity
+): Array<string> =>
+  (participant.tokenId !== null
+    ? (map.tokens ?? []).find((token) => token.id === participant.tokenId)
+        ?.conditions
+    : undefined) ?? participant.conditions;
+
+/** Un état retiré à la main n'a plus de durée. */
+const pruneTimers = (map: {
+  tokens: Array<any>;
+  combat: CombatState;
+}): CombatState => ({
+  ...map.combat,
+  participants: map.combat.participants.map((participant) =>
+    participant.conditionTimers.length === 0
+      ? participant
+      : {
+          ...participant,
+          conditionTimers: participant.conditionTimers.filter((timer) =>
+            getConditionsOf(map, participant).includes(timer.conditionId)
+          ),
+        }
+  ),
+});
+
+/** Change les états de participants, là où ils sont enregistrés. */
+const withConditions = (
+  map: { tokens: Array<any>; combat: CombatState },
+  change: (
+    participant: CombatParticipantEntity,
+    conditions: Array<string>
+  ) => Array<string>
+): Pick<MapEntity, "tokens" | "combat"> => {
+  const byTokenId = new Map<string, Array<string>>();
+  const participants = map.combat.participants.map((participant) => {
+    const before = getConditionsOf(map, participant);
+    const after = change(participant, before);
+    if (after === before) return participant;
+    if (
+      participant.tokenId !== null &&
+      (map.tokens ?? []).some((token) => token.id === participant.tokenId)
+    ) {
+      byTokenId.set(participant.tokenId, after);
+      return participant;
+    }
+    return { ...participant, conditions: after };
+  });
+  return {
+    combat: { ...map.combat, participants },
+    tokens: (map.tokens ?? []).map((token) =>
+      byTokenId.has(token.id)
+        ? { ...token, conditions: byTokenId.get(token.id) }
+        : token
+    ),
+  };
+};
+
+/** Le combat commence dès que plus aucun jet n'est attendu. */
+const startIfReady = (combat: CombatState): CombatState => {
+  if (
+    combat.currentParticipantId !== null ||
+    combat.participants.length === 0 ||
+    isWaitingInitiative(combat)
+  ) {
+    return combat;
+  }
+  const { index } = findTurn(combat.participants, -1, 1);
+  return {
+    ...combat,
+    currentParticipantId: combat.participants[index].id,
+  };
+};
+
+type NewParticipant = {
+  name: string;
+  faction: CombatFaction;
+  initiative: number;
+  color: string;
+  imageUrl: string | null;
+  tokenId: string | null;
+  isVisibleForPlayers: boolean;
+  hp?: number | null;
+  hpMax?: number | null;
+  groupId?: string | null;
+  isInitiativePending?: boolean;
+};
+
+const createParticipant = (
+  map: { tokens: Array<any> },
+  participant: NewParticipant
+): CombatParticipantEntity => ({
+  id: randomUUID(),
+  name: participant.name,
+  faction: participant.faction,
+  initiative: participant.initiative,
+  color: participant.color,
+  imageUrl: participant.imageUrl,
+  tokenId: participant.tokenId,
+  isVisibleForPlayers: participant.isVisibleForPlayers,
+  isDown: isTokenDown(map, participant.tokenId),
+  conditions: [],
+  ...applyHitPoints(NO_HIT_POINTS, participant),
+  showHpToPlayers: false,
+  groupId: participant.groupId ?? null,
+  isInitiativePending: participant.isInitiativePending === true,
+  conditionTimers: [],
+});
+
+/** Une carte déjà jouée avant que Navis ne garde les préparations n'en a pas. */
+const isNeverPlayed = (map: MapEntity) =>
+  map.preparedAt === null && map.fogLivePath === null;
 
 export class Maps {
   private _maps: Array<MapEntity>;
   private _mapsDirectoryPath: string;
+  private _heroes: Map<string, HeroVitals>;
+  /** Une carte a changé parce qu'un héros a changé sur une autre. */
+  onHeroesSynced: (mapId: string) => void = () => undefined;
   private _processTask: <TReturnType = unknown>(
     operationIdentifier: string,
     process: () => unknown
@@ -643,6 +882,190 @@ export class Maps {
     fs.mkdirpSync(this._mapsDirectoryPath);
     this._processTask = processTask;
     this._maps = this._loadMaps();
+    this._heroes = this._loadHeroes();
+  }
+
+  _loadHeroes(): Map<string, HeroVitals> {
+    const file = path.join(this._mapsDirectoryPath, HEROES_FILE);
+    if (!fs.pathExistsSync(file)) return new Map();
+    try {
+      return new Map(Object.entries(fs.readJsonSync(file)));
+    } catch (err) {
+      console.error(`[maps] Fiche des héros illisible :`, err);
+      return new Map();
+    }
+  }
+
+  /**
+   * Retient les héros de cette carte, tels qu'ils viennent d'y changer.
+   * `onlyNew` : ne rien changer à ceux que l'on suit déjà.
+   */
+  private _rememberHeroes(
+    map: MapEntity,
+    isConcerned: (name: string) => boolean = () => true,
+    onlyNew = false
+  ): Array<string> {
+    const changed: Array<string> = [];
+    getHeroes(map).forEach((vitals, name) => {
+      const known = this._heroes.get(name);
+      if (!isConcerned(name) || (known && onlyNew)) return;
+      if (known && isSameVitals(known, vitals)) return;
+      this._heroes.set(name, vitals);
+      changed.push(name);
+    });
+    return changed;
+  }
+
+  /**
+   * Donne aux autres cartes les points de vie et états de ces héros. Hors de
+   * toute tâche en cours : chaque carte a la sienne.
+   */
+  private async _syncHeroes(names: ReadonlyArray<string>) {
+    if (names.length === 0) return;
+    await this._processTask("heroes", () =>
+      fs.writeJson(
+        path.join(this._mapsDirectoryPath, HEROES_FILE),
+        Object.fromEntries(this._heroes),
+        { spaces: 2 }
+      )
+    );
+    for (const map of [...this._maps]) {
+      const isStale = () => {
+        const heroes = getHeroes(map);
+        return names.some((name) => {
+          const vitals = heroes.get(name);
+          const known = this._heroes.get(name);
+          return vitals && known && !isSameVitals(vitals, known);
+        });
+      };
+      if (!isStale()) continue;
+      await this._processTask(`map:${map.id}`, async () => {
+        if (this.get(map.id) !== map || !isStale()) return;
+        await this._updateMapSettings(map, withHeroVitals(map, this._heroes));
+      });
+      this.onHeroesSynced(map.id);
+    }
+  }
+
+  /** Avant de projeter une carte : les héros y arrivent comme ils étaient. */
+  async bringHeroes(fromMapId: string | null, toMapId: string) {
+    if (fromMapId === toMapId) return;
+    const from = fromMapId === null ? null : this.get(fromMapId);
+    const to = this.get(toMapId);
+    if (!to) return;
+    const names = [
+      ...(from ? this._rememberHeroes(from, undefined, true) : []),
+      ...this._rememberHeroes(to, undefined, true),
+    ];
+    await this._syncHeroes(names);
+  }
+
+  /** Repos : les héros de cette carte retrouvent leurs forces, partout. */
+  async restHeroes(mapId: string) {
+    let names: Array<string> = [];
+    const map = await this._processTask<MapEntity>(`map:${mapId}`, async () => {
+      const map = this.get(mapId);
+      if (!map) {
+        throw new Error(`Map with id "${mapId}" not found.`);
+      }
+      const rested = new Map<string, HeroVitals>();
+      getHeroes(map).forEach(({ hpMax }, name) =>
+        rested.set(name, { hp: hpMax, hpMax, conditions: [], isAlive: true })
+      );
+      await this._updateMapSettings(map, withHeroVitals(map, rested));
+      names = this._rememberHeroes(map);
+      return map;
+    });
+    await this._syncHeroes(names);
+    return map;
+  }
+
+  private async _writePreparation(map: MapEntity) {
+    const folder = this._buildMapFolderPath(map.id);
+    const fogPath = path.join(folder, PREPARATION_FOG);
+    const preparation: Preparation = {
+      description: map.description,
+      tokens: map.tokens,
+      rooms: map.rooms,
+      weatherSettings: map.weatherSettings,
+      hasFog: map.fogProgressPath !== null,
+    };
+    if (map.fogProgressPath) {
+      await fs.copy(path.join(folder, map.fogProgressPath), fogPath);
+    } else {
+      await fs.remove(fogPath);
+    }
+    await fs.writeJson(path.join(folder, PREPARATION_FILE), preparation, {
+      spaces: 2,
+    });
+    return { preparedAt: Date.now() };
+  }
+
+  /** Fait de l'état actuel le point de départ de la carte. */
+  async savePreparation(id: string) {
+    return await this._processTask<MapEntity>(`map:${id}`, async () => {
+      const map = this.get(id);
+      if (!map) {
+        throw new Error(`Map with id "${id}" not found.`);
+      }
+      return await this._updateMapSettings(
+        map,
+        await this._writePreparation(map)
+      );
+    });
+  }
+
+  /** Remet la carte comme elle était avant d'être jouée. */
+  async resetToPreparation(id: string, isLive: boolean) {
+    return await this._processTask<MapEntity>(`map:${id}`, async () => {
+      const map = this.get(id);
+      if (!map) {
+        throw new Error(`Map with id "${id}" not found.`);
+      }
+      if (map.preparedAt === null) {
+        throw new Error("Cette carte n'a pas de préparation enregistrée.");
+      }
+      const folder = this._buildMapFolderPath(id);
+      const { hasFog, ...preparation }: Preparation = await fs.readJson(
+        path.join(folder, PREPARATION_FILE)
+      );
+      const restoreFog = async (fileName: string) => {
+        const target = path.join(folder, fileName);
+        if (!hasFog) {
+          await fs.remove(target);
+          return null;
+        }
+        await fs.copy(path.join(folder, PREPARATION_FOG), target);
+        return fileName;
+      };
+      const fogProgressPath = await restoreFog("fog.progress.png");
+      const fogLivePath = await restoreFog("fog.live.png");
+      return await this._updateMapSettings(map, {
+        ...preparation,
+        // les héros, eux, gardent leurs blessures
+        ...withHeroVitals(
+          {
+            tokens: preparation.tokens.map(prepareToken),
+            combat: { ...DEFAULT_COMBAT, participants: [] },
+          },
+          this._heroes
+        ),
+        fogProgressPath,
+        fogProgressRevision: randomUUID(),
+        fogLivePath: isLive ? fogLivePath : null,
+        fogLiveRevision: randomUUID(),
+        // hors de chez les joueurs, la suite de la préparation comptera aussi
+        preparedAt: isLive ? map.preparedAt : null,
+        resetRevision: map.resetRevision + 1,
+      });
+    });
+  }
+
+  /** Première projection : la préparation est mise de côté. */
+  private async _keepPreparation(map: MapEntity, isFirstTime: boolean) {
+    return isFirstTime
+      ? await this._updateMapSettings(map, await this._writePreparation(map))
+      : map;
   }
 
   _buildMapFolderPath(mapId: string) {
@@ -712,6 +1135,14 @@ export class Maps {
             ? (rawMap.combat as { [key: string]: unknown })
             : null
         ),
+        preparedAt:
+          "preparedAt" in rawMap && typeof rawMap.preparedAt === "number"
+            ? rawMap.preparedAt
+            : null,
+        resetRevision:
+          "resetRevision" in rawMap && typeof rawMap.resetRevision === "number"
+            ? rawMap.resetRevision
+            : 0,
       };
 
       maps.push(map);
@@ -766,6 +1197,8 @@ export class Maps {
         weatherSettings: { ...DEFAULT_WEATHER },
         combat: { ...DEFAULT_COMBAT, participants: [] },
         rooms: [],
+        preparedAt: null,
+        resetRevision: 0,
       };
 
       await fs.move(filePath, path.join(this._buildMapFolderPath(id), mapPath));
@@ -807,6 +1240,8 @@ export class Maps {
         weatherSettings: { ...DEFAULT_WEATHER },
         combat: { ...DEFAULT_COMBAT, participants: [] },
         rooms: [],
+        preparedAt: null,
+        resetRevision: 0,
       };
 
       await fs.writeFile(
@@ -876,18 +1311,21 @@ export class Maps {
       }
       const folder = this._buildMapFolderPath(map.id);
       const livePath = path.join(folder, "fog.live.png");
+      const isFirstTime = isNeverPlayed(map);
       if (!map.fogProgressPath) {
         await fs.remove(livePath);
-        return await this._updateMapSettings(map, {
+        await this._updateMapSettings(map, {
           fogLivePath: null,
           fogLiveRevision: randomUUID(),
         });
+        return await this._keepPreparation(map, isFirstTime);
       }
       await fs.copy(path.join(folder, map.fogProgressPath), livePath);
-      return await this._updateMapSettings(map, {
+      await this._updateMapSettings(map, {
         fogLivePath: "fog.live.png",
         fogLiveRevision: randomUUID(),
       });
+      return await this._keepPreparation(map, isFirstTime);
     });
   }
 
@@ -898,6 +1336,7 @@ export class Maps {
         throw new Error(`Map with id "${id}" not found.`);
       }
 
+      const isFirstTime = isNeverPlayed(map);
       const newMapData = {
         fogLivePath: "fog.live.png",
         fogProgressPath: "fog.progress.png",
@@ -926,9 +1365,9 @@ export class Maps {
       await fs.copyFile(filePath, livePath);
       await fs.move(filePath, progressPath);
 
-      const updatedMap = await this._updateMapSettings(map, newMapData);
+      await this._updateMapSettings(map, newMapData);
 
-      return updatedMap;
+      return await this._keepPreparation(map, isFirstTime);
     });
   }
 
@@ -990,6 +1429,8 @@ export class Maps {
       lightRadius?: number | null;
       hp?: number | null;
       hpMax?: number | null;
+      /** Autant d'exemplaires numérotés, posés côte à côte. */
+      copies?: number | null;
     }>
   ) {
     return await this._processTask<{ tokens: Array<any> }>(
@@ -1001,7 +1442,29 @@ export class Maps {
         }
         const newTokens = [];
 
-        for (const props of tokens) {
+        const labels = map.tokens.map((token): string => token.label ?? "");
+        const expanded = tokens.flatMap(({ copies, ...props }) => {
+          const count = Math.min(MAX_COPIES, Math.max(1, copies ?? 1));
+          if (count === 1) return [props];
+          const radius = props.radius ?? (map.grid?.columnWidth ?? 50) / 2;
+          const columns = Math.ceil(Math.sqrt(count));
+          const rows = Math.ceil(count / columns);
+          const spacing = radius * 2.2;
+          return numberNames(props.label ?? "A", count, labels).map(
+            (label, index) => ({
+              ...props,
+              label,
+              x:
+                (props.x ?? 0) +
+                ((index % columns) - (columns - 1) / 2) * spacing,
+              y:
+                (props.y ?? 0) +
+                (Math.floor(index / columns) - (rows - 1) / 2) * spacing,
+            })
+          );
+        });
+
+        for (const props of expanded) {
           const token = {
             id: randomUUID(),
             x: props.x ?? 0,
@@ -1030,13 +1493,22 @@ export class Maps {
           newTokens.push(token);
         }
 
+        const allTokens = [...map.tokens, ...newTokens];
+        // un héros posé arrive dans l'état où il est sur les autres cartes
+        const arrivals = new Set(newTokens.map((token) => token.id));
+        const synced = withHeroVitals(
+          { tokens: allTokens, combat: map.combat },
+          this._heroes
+        );
         await this._updateMapSettings(map, {
-          tokens: [...map.tokens, ...newTokens],
+          tokens: allTokens.map((token, index) =>
+            arrivals.has(token.id) ? synced.tokens[index] : token
+          ),
         });
 
         return {
           map,
-          tokens: newTokens,
+          tokens: map.tokens.filter((token) => arrivals.has(token.id)),
         };
       }
     );
@@ -1105,7 +1577,8 @@ export class Maps {
       showHpToPlayers?: unknown;
     }
   ) {
-    return await this._processTask<{ map: MapEntity; token: unknown }>(
+    let changedHeroes: Array<string> = [];
+    const result = await this._processTask<{ map: MapEntity; token: unknown }>(
       `map:${mapId}`,
       async () => {
         const map = this.get(mapId);
@@ -1236,17 +1709,36 @@ export class Maps {
           };
         }
 
+        const isRenamed = label !== undefined || tokenType !== undefined;
+        const hasNewVitals =
+          hp !== undefined ||
+          hpMax !== undefined ||
+          conditions !== undefined ||
+          isAlive !== undefined;
         const updatedMap = await this._updateMapSettings(map, {
           tokens: map.tokens,
-          combat,
+          combat: pruneTimers({ tokens: map.tokens, combat }),
         });
+        const name = normalizeCharacterName(token.label ?? "");
+        const known = this._heroes.get(name);
+        if (hasNewVitals) {
+          changedHeroes = this._rememberHeroes(map, (other) => other === name);
+        } else if (isRenamed && known) {
+          // il vient de prendre le nom d'un héros que l'on suit
+          await this._updateMapSettings(
+            map,
+            withHeroVitals(map, new Map([[name, known]]))
+          );
+        }
 
         return {
           map: updatedMap,
-          token,
+          token: map.tokens.find((token) => token.id === tokenId),
         };
       }
     );
+    await this._syncHeroes(changedHeroes);
+    return result;
   }
 
   async updateManyTokens(
@@ -1263,7 +1755,8 @@ export class Maps {
       imageUrl: string | null | undefined;
     }
   ) {
-    return await this._processTask(`map:${mapId}`, async () => {
+    let changedHeroes: Array<string> = [];
+    await this._processTask(`map:${mapId}`, async () => {
       const map = this.get(mapId);
       if (!map) {
         return;
@@ -1340,7 +1833,16 @@ export class Maps {
         tokens: map.tokens,
         combat,
       });
+      if (props.isAlive !== undefined) {
+        const names = affectedTokens.map((token) =>
+          normalizeCharacterName(token.label ?? "")
+        );
+        changedHeroes = this._rememberHeroes(map, (name) =>
+          names.includes(name)
+        );
+      }
     });
+    await this._syncHeroes(changedHeroes);
   }
 
   async removeTokensById(mapId: string, tokenIds: Set<string>) {
@@ -1367,67 +1869,62 @@ export class Maps {
     });
   }
 
-  async combatStart(
-    mapId: string,
-    participants: Array<{
-      name: string;
-      faction: CombatFaction;
-      initiative: number;
-      color: string;
-      imageUrl: string | null;
-      tokenId: string | null;
-      isVisibleForPlayers: boolean;
-      hp?: number | null;
-      hpMax?: number | null;
-    }>
-  ) {
-    return await this._processTask<MapEntity>(`map:${mapId}`, async () => {
-      const map = this.get(mapId);
-      if (!map) {
-        throw new Error(`Map with id "${mapId}" not found.`);
+  async combatStart(mapId: string, participants: Array<NewParticipant>) {
+    let changedHeroes: Array<string> = [];
+    const result = await this._processTask<MapEntity>(
+      `map:${mapId}`,
+      async () => {
+        const map = this.get(mapId);
+        if (!map) {
+          throw new Error(`Map with id "${mapId}" not found.`);
+        }
+
+        const newParticipants = participants.map((participant) =>
+          createParticipant(map, participant)
+        );
+        // les points de vie saisis au lancement vont sur les tokens
+        const hitPointsByTokenId = new Map(
+          newParticipants
+            .filter((participant) => participant.hpMax !== null)
+            .map(({ tokenId, hp, hpMax }) => [tokenId, { hp, hpMax }] as const)
+        );
+        const tokens = map.tokens.map((token) => ({
+          ...token,
+          ...hitPointsByTokenId.get(token.id),
+        }));
+        const combat = startIfReady({
+          isActive: true,
+          round: 1,
+          currentParticipantId: null,
+          participants: sortByInitiative(newParticipants),
+          expirations: [],
+        });
+        const withHitPoints = { tokens, combat };
+        await this._updateMapSettings(map, withHitPoints);
+        // un héros sans token retrouve ses points de vie, s'il n'en a pas reçu
+        const missing = new Map(
+          Array.from(this._heroes).filter(
+            ([name]) => getHeroes(map).get(name)?.hpMax === null
+          )
+        );
+        if (missing.size > 0) {
+          await this._updateMapSettings(map, withHeroVitals(map, missing));
+        }
+        changedHeroes = this._rememberHeroes(
+          map,
+          (name) => getHeroes(map).get(name)?.hpMax != null
+        );
+        return map;
       }
-
-      const newParticipants: Array<CombatParticipantEntity> = participants.map(
-        (participant) => ({
-          id: randomUUID(),
-          name: participant.name,
-          faction: participant.faction,
-          initiative: participant.initiative,
-          color: participant.color,
-          imageUrl: participant.imageUrl,
-          tokenId: participant.tokenId,
-          isVisibleForPlayers: participant.isVisibleForPlayers,
-          isDown: isTokenDown(map, participant.tokenId),
-          conditions: [],
-          ...applyHitPoints(NO_HIT_POINTS, participant),
-          showHpToPlayers: false,
-        })
-      );
-
-      const combat: CombatState = {
-        isActive: true,
-        round: 1,
-        currentParticipantId: newParticipants[0]?.id ?? null,
-        participants: newParticipants,
-      };
-
-      return await this._updateMapSettings(map, { combat });
-    });
+    );
+    await this._syncHeroes(changedHeroes);
+    return result;
   }
 
   async combatAddParticipant(
     mapId: string,
-    participant: {
-      name: string;
-      faction: CombatFaction;
-      initiative: number;
-      color: string;
-      imageUrl: string | null;
-      tokenId: string | null;
-      isVisibleForPlayers: boolean;
-      hp?: number | null;
-      hpMax?: number | null;
-    }
+    participant: NewParticipant,
+    copies = 1
   ) {
     return await this._processTask<MapEntity>(`map:${mapId}`, async () => {
       const map = this.get(mapId);
@@ -1435,39 +1932,140 @@ export class Maps {
         throw new Error(`Map with id "${mapId}" not found.`);
       }
 
-      const newParticipant: CombatParticipantEntity = {
-        id: randomUUID(),
-        name: participant.name,
-        faction: participant.faction,
-        initiative: participant.initiative,
-        color: participant.color,
-        imageUrl: participant.imageUrl,
-        tokenId: participant.tokenId,
-        isVisibleForPlayers: participant.isVisibleForPlayers,
-        isDown: isTokenDown(map, participant.tokenId),
-        conditions: [],
-        ...applyHitPoints(NO_HIT_POINTS, participant),
-        showHpToPlayers: false,
-      };
+      const count = Math.min(MAX_COPIES, Math.max(1, Math.round(copies)));
+      const groupId = count > 1 ? randomUUID() : null;
+      const arrivals = numberNames(
+        participant.name,
+        count,
+        map.combat.participants.map((existing) => existing.name)
+      ).map((name) =>
+        createParticipant(map, { ...participant, name, groupId })
+      );
 
       const participants = [...map.combat.participants];
       const insertIndex = participants.findIndex(
-        (existing) => existing.initiative < newParticipant.initiative
+        (existing) =>
+          existing.isInitiativePending ||
+          existing.initiative < participant.initiative
       );
-      if (insertIndex === -1) {
-        participants.push(newParticipant);
-      } else {
-        participants.splice(insertIndex, 0, newParticipant);
-      }
+      participants.splice(
+        insertIndex === -1 ? participants.length : insertIndex,
+        0,
+        ...arrivals
+      );
 
-      const combat: CombatState = {
+      const combat = startIfReady({
         ...map.combat,
-        currentParticipantId:
-          map.combat.currentParticipantId ?? newParticipant.id,
-        participants,
-      };
+        participants: gatherGroups(participants),
+      });
+      const known = new Map(
+        arrivals.flatMap(({ name, hpMax }) => {
+          const key = normalizeCharacterName(name);
+          const vitals = this._heroes.get(key);
+          return vitals && hpMax === null ? [[key, vitals] as const] : [];
+        })
+      );
+      return await this._updateMapSettings(
+        map,
+        known.size > 0
+          ? withHeroVitals({ tokens: map.tokens, combat }, known)
+          : { combat }
+      );
+    });
+  }
 
-      return await this._updateMapSettings(map, { combat });
+  /** Le jet d'un joueur, attendu avant le premier tour. */
+  async combatSetInitiative(
+    mapId: string,
+    participantId: string,
+    initiative: number
+  ) {
+    return await this._processTask<MapEntity>(`map:${mapId}`, async () => {
+      const map = this.get(mapId);
+      if (!map) {
+        throw new Error(`Map with id "${mapId}" not found.`);
+      }
+      return await this._updateMapSettings(map, {
+        combat: startIfReady({
+          ...map.combat,
+          participants: sortByInitiative(
+            map.combat.participants.map((participant) =>
+              participant.id === participantId &&
+              participant.isInitiativePending
+                ? { ...participant, initiative, isInitiativePending: false }
+                : participant
+            )
+          ),
+        }),
+      });
+    });
+  }
+
+  /** Lance les dés pour ceux qui n'ont pas répondu, et commence. */
+  async combatFinishInitiative(mapId: string, roll: () => number) {
+    return await this._processTask<MapEntity>(`map:${mapId}`, async () => {
+      const map = this.get(mapId);
+      if (!map) {
+        throw new Error(`Map with id "${mapId}" not found.`);
+      }
+      return await this._updateMapSettings(map, {
+        combat: startIfReady({
+          ...map.combat,
+          participants: sortByInitiative(
+            map.combat.participants.map((participant) =>
+              participant.isInitiativePending
+                ? {
+                    ...participant,
+                    initiative: roll(),
+                    isInitiativePending: false,
+                  }
+                : participant
+            )
+          ),
+        }),
+      });
+    });
+  }
+
+  /** `turns` : fins de tour avant que l'état ne tombe ; null, sans limite. */
+  async combatSetConditionTimer(
+    mapId: string,
+    participantId: string,
+    conditionId: string,
+    turns: number | null
+  ) {
+    return await this._processTask<MapEntity>(`map:${mapId}`, async () => {
+      const map = this.get(mapId);
+      if (!map) {
+        throw new Error(`Map with id "${mapId}" not found.`);
+      }
+      const participants = map.combat.participants.map((participant) =>
+        participant.id === participantId &&
+        getConditionsOf(map, participant).includes(conditionId)
+          ? {
+              ...participant,
+              conditionTimers: [
+                ...participant.conditionTimers.filter(
+                  (timer) => timer.conditionId !== conditionId
+                ),
+                ...(turns === null
+                  ? []
+                  : [
+                      {
+                        conditionId,
+                        remaining: Math.min(
+                          MAX_CONDITION_TURNS,
+                          Math.max(1, Math.round(turns))
+                        ),
+                      },
+                    ]),
+              ],
+            }
+          : participant
+      );
+      return await this._updateMapSettings(map, {
+        combat: { ...map.combat, participants },
+      });
     });
   }
 
@@ -1489,17 +2087,22 @@ export class Maps {
         (participant) => participant.id !== participantId
       );
 
+      const removed = map.combat.participants[removedIndex];
       let currentParticipantId = map.combat.currentParticipantId;
       if (currentParticipantId === participantId) {
+        // le reste de son groupe finit le tour
         currentParticipantId =
-          participants[removedIndex % participants.length]?.id ?? null;
+          (
+            participants.find((other) => isSameTurn(other, removed)) ??
+            participants[removedIndex % participants.length]
+          )?.id ?? null;
       }
 
-      const combat: CombatState = {
+      const combat = startIfReady({
         ...map.combat,
         currentParticipantId,
         participants,
-      };
+      });
 
       return await this._updateMapSettings(map, { combat });
     });
@@ -1527,12 +2130,12 @@ export class Maps {
       const combat: CombatState = {
         ...map.combat,
         // un participant oublié dans la liste ne doit pas disparaître
-        participants: [
+        participants: gatherGroups([
           ...reordered,
           ...map.combat.participants.filter(
             (participant) => !orderedIds.includes(participant.id)
           ),
-        ],
+        ]),
       };
 
       return await this._updateMapSettings(map, { combat });
@@ -1544,7 +2147,7 @@ export class Maps {
    * et le joueur ont pu appuyer en même temps).
    */
   async combatNextTurn(mapId: string, expectedParticipantId?: string) {
-    return await this._processTask<MapEntity>(`map:${mapId}`, async () => {
+    return await this._changeTurn(mapId, async () => {
       const map = this.get(mapId);
       if (!map) {
         throw new Error(`Map with id "${mapId}" not found.`);
@@ -1552,6 +2155,7 @@ export class Maps {
       const { participants } = map.combat;
       if (
         participants.length === 0 ||
+        isWaitingInitiative(map.combat) ||
         (expectedParticipantId !== undefined &&
           expectedParticipantId !== map.combat.currentParticipantId)
       ) {
@@ -1565,24 +2169,82 @@ export class Maps {
       const nextIndex = next.index;
       const wrapsToStart = currentIndex !== -1 && next.wraps;
 
-      const combat: CombatState = {
-        ...map.combat,
-        round: wrapsToStart ? map.combat.round + 1 : map.combat.round,
-        currentParticipantId: participants[nextIndex].id,
-      };
+      // ceux qui finissent leur tour : leurs états à durée limitée avancent
+      const current = participants[currentIndex];
+      const expirations: Array<Expiration> = [];
+      const expiredById = new Map<string, Array<string>>();
+      const ticked = participants.map((participant) => {
+        if (!current || !isSameTurn(participant, current)) return participant;
+        const { timers, expired } = tickTimers(participant.conditionTimers);
+        expiredById.set(participant.id, expired);
+        for (const conditionId of expired) {
+          expirations.push({
+            participantId: participant.id,
+            name: participant.name,
+            conditionId,
+          });
+        }
+        return { ...participant, conditionTimers: timers };
+      });
 
-      return await this._updateMapSettings(map, { combat });
+      return await this._updateMapSettings(
+        map,
+        withConditions(
+          {
+            tokens: map.tokens,
+            combat: {
+              ...map.combat,
+              round: wrapsToStart ? map.combat.round + 1 : map.combat.round,
+              currentParticipantId: participants[nextIndex].id,
+              participants: ticked,
+              expirations,
+            },
+          },
+          (participant, conditions) => {
+            const expired = expiredById.get(participant.id) ?? [];
+            return expired.length === 0
+              ? conditions
+              : conditions.filter((id) => !expired.includes(id));
+          }
+        )
+      );
     });
   }
 
+  /** Un état qui commence ou finit suit le héros sur les autres cartes. */
+  private async _changeTurn(
+    mapId: string,
+    change: () => Promise<MapEntity>
+  ): Promise<MapEntity> {
+    let changedHeroes: Array<string> = [];
+    const result = await this._processTask<MapEntity>(
+      `map:${mapId}`,
+      async () => {
+        const before = this.get(mapId);
+        const heroes = before ? getHeroes(before) : new Map();
+        const map = await change();
+        getHeroes(map).forEach((vitals, name) => {
+          const previous = heroes.get(name);
+          if (!previous || isSameVitals(previous, vitals)) return;
+          changedHeroes.push(
+            ...this._rememberHeroes(map, (other) => other === name)
+          );
+        });
+        return map;
+      }
+    );
+    await this._syncHeroes(changedHeroes);
+    return result;
+  }
+
   async combatPreviousTurn(mapId: string) {
-    return await this._processTask<MapEntity>(`map:${mapId}`, async () => {
+    return await this._changeTurn(mapId, async () => {
       const map = this.get(mapId);
       if (!map) {
         throw new Error(`Map with id "${mapId}" not found.`);
       }
       const { participants } = map.combat;
-      if (participants.length === 0) {
+      if (participants.length === 0 || isWaitingInitiative(map.combat)) {
         return map;
       }
 
@@ -1608,13 +2270,54 @@ export class Maps {
         return map;
       }
 
-      const combat: CombatState = {
-        ...map.combat,
-        round: wrapsToEnd ? map.combat.round - 1 : map.combat.round,
-        currentParticipantId: participants[previousIndex].id,
-      };
-
-      return await this._updateMapSettings(map, { combat });
+      // ce tour n'a finalement pas eu lieu : les durées reculent aussi
+      const back = participants[previousIndex];
+      const restoredOf = (participant: CombatParticipantEntity) =>
+        isSameTurn(participant, back)
+          ? map.combat.expirations
+              .filter((other) => other.participantId === participant.id)
+              .map((other) => other.conditionId)
+          : [];
+      return await this._updateMapSettings(
+        map,
+        withConditions(
+          {
+            tokens: map.tokens,
+            combat: {
+              ...map.combat,
+              round: wrapsToEnd ? map.combat.round - 1 : map.combat.round,
+              currentParticipantId: back.id,
+              expirations: [],
+              participants: participants.map((participant) =>
+                isSameTurn(participant, back)
+                  ? {
+                      ...participant,
+                      conditionTimers: [
+                        ...participant.conditionTimers.map((timer) => ({
+                          ...timer,
+                          remaining: Math.min(
+                            MAX_CONDITION_TURNS,
+                            timer.remaining + 1
+                          ),
+                        })),
+                        ...restoredOf(participant).map((conditionId) => ({
+                          conditionId,
+                          remaining: 1,
+                        })),
+                      ],
+                    }
+                  : participant
+              ),
+            },
+          },
+          (participant, conditions) => {
+            const restored = restoredOf(participant);
+            return restored.length === 0
+              ? conditions
+              : Array.from(new Set([...conditions, ...restored]));
+          }
+        )
+      );
     });
   }
 
@@ -1631,10 +2334,12 @@ export class Maps {
       hp?: unknown;
       hpMax?: unknown;
       showHpToPlayers?: unknown;
+      /** Quitter son groupe pour jouer à part. */
+      leaveGroup?: boolean;
     }
   ) {
     const conditions = sanitizeConditions(patch.conditions);
-    return await this._processTask<MapEntity>(`map:${mapId}`, async () => {
+    return await this._changeTurn(mapId, async () => {
       const map = this.get(mapId);
       if (!map) {
         throw new Error(`Map with id "${mapId}" not found.`);
@@ -1653,10 +2358,15 @@ export class Maps {
 
       let participants = map.combat.participants.map((participant) => {
         if (participant.id !== participantId) {
-          return participant;
+          // un groupe n'a qu'une initiative
+          return patch.initiative !== undefined &&
+            isSameTurn(participant, target)
+            ? { ...participant, initiative: Math.round(patch.initiative) }
+            : participant;
         }
         return {
           ...participant,
+          ...(patch.leaveGroup ? { groupId: null } : {}),
           ...(patch.name !== undefined ? { name: patch.name } : {}),
           ...(patch.faction !== undefined ? { faction: patch.faction } : {}),
           ...(patch.isVisibleForPlayers !== undefined
@@ -1665,7 +2375,10 @@ export class Maps {
           ...(isDown !== undefined ? { isDown } : {}),
           ...(conditions !== undefined ? { conditions } : {}),
           ...(patch.initiative !== undefined
-            ? { initiative: Math.round(patch.initiative) }
+            ? {
+                initiative: Math.round(patch.initiative),
+                isInitiativePending: false,
+              }
             : {}),
           ...hitPoints,
           showHpToPlayers,
@@ -1673,12 +2386,11 @@ export class Maps {
       });
       // une initiative saisie (dés lancés sur la table) replace dans l'ordre
       if (patch.initiative !== undefined) {
-        participants = [...participants].sort(
-          (a, b) => b.initiative - a.initiative
-        );
+        participants = sortByInitiative(participants);
       }
+      if (patch.leaveGroup) participants = gatherGroups(participants);
 
-      const combat: CombatState = { ...map.combat, participants };
+      const combat = startIfReady({ ...map.combat, participants });
 
       // Keep the linked map token in sync: visibility and alive/down state
       // are mirrored between a participant and its token.
@@ -1699,7 +2411,10 @@ export class Maps {
         );
       }
 
-      return await this._updateMapSettings(map, { combat, tokens });
+      return await this._updateMapSettings(map, {
+        combat: pruneTimers({ tokens, combat }),
+        tokens,
+      });
     });
   }
 

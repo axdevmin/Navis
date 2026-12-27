@@ -15,6 +15,7 @@ import type { SplashImageState } from "../splash-image-state";
 import type { SharedTextState } from "../shared-text-state";
 import type { Maps } from "../maps";
 import type { Settings } from "../settings";
+import type { SessionRecordings } from "../session-recordings";
 
 export type PubSubConfig = MapPubSubConfig &
   UserPubSubConfig &
@@ -38,6 +39,7 @@ export type GraphQLContextType = {
   fileStoragePath: string;
   maps: Maps;
   settings: Settings;
+  sessionRecordings: SessionRecordings;
 };
 
 export const t = createTypesFactory<GraphQLContextType>();
@@ -49,6 +51,7 @@ import * as UserModule from "./modules/user";
 import * as NotesModule from "./modules/notes";
 import * as TokenImageModule from "./modules/token-image";
 import * as MapModule from "./modules/map";
+import * as SessionModule from "./modules/session";
 import * as LibraryCharacterModule from "./modules/library-character";
 import { pipe } from "fp-ts/lib/function";
 import * as E from "fp-ts/lib/Either";
@@ -90,6 +93,7 @@ const Query = t.queryType({
     ...NotesModule.queryFields,
     ...TokenImageModule.queryFields,
     ...MapModule.queryFields,
+    ...SessionModule.queryFields,
     ...LibraryCharacterModule.queryFields,
     nodeField,
   ],
@@ -112,6 +116,7 @@ const Mutation = t.mutationType({
     ...NotesModule.mutationFields,
     ...TokenImageModule.mutationFields,
     ...MapModule.mutationFields,
+    ...SessionModule.mutationFields,
     ...LibraryCharacterModule.mutationFields,
   ],
 });

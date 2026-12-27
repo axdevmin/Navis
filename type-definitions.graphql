@@ -186,6 +186,16 @@ type Query {
   map(id: ID!): Map
 
   """
+  The session being prepared or played (DM only).
+  """
+  currentSession: Session!
+
+  """
+  Closed sessions, most recent first (DM only).
+  """
+  pastSessions: [PastSession!]!
+
+  """
   All reusable character presets in the library.
   """
   libraryCharacters: [LibraryCharacter!]!
@@ -385,6 +395,16 @@ type Map {
   Sources de lumière des tokens. Les joueurs reçoivent celles des tokens qu'ils voient et des tokens « lumière » (cheminée, feu…), invisibles mais dont la lueur se voit.
   """
   lights: [MapLight!]!
+
+  """
+  When the state to go back to was saved (DM only). Null: none.
+  """
+  preparedAt: Float
+
+  """
+  Changes when the map is put back to its preparation.
+  """
+  resetRevision: Int!
 
   """
   The combat tracker state of the map.
@@ -594,6 +614,12 @@ type CombatState {
   round: Int!
   currentParticipantId: ID
   participants: [CombatParticipant!]!
+
+  """
+  Des joueurs doivent encore donner leur initiative.
+  """
+  isWaitingInitiative: Boolean!
+  expirations: [CombatExpiration!]!
 }
 
 """
@@ -621,6 +647,17 @@ type CombatParticipant {
   hp: Int
   hpMax: Int
   showHpToPlayers: Boolean!
+
+  """
+  Ceux du même groupe jouent au même tour.
+  """
+  groupId: ID
+  isInitiativePending: Boolean!
+
+  """
+  États à durée limitée (pour le MJ).
+  """
+  conditionTimers: [ConditionTimer!]!
 }
 
 """
@@ -630,6 +667,61 @@ enum CombatFaction {
   hero
   enemy
   neutral
+}
+
+type ConditionTimer {
+  conditionId: String!
+  remaining: Int!
+}
+
+"""
+Un état arrivé à terme au dernier changement de tour.
+"""
+type CombatExpiration {
+  participantId: ID!
+  name: String!
+  conditionId: String!
+}
+
+"""
+La séance que le MJ prépare ou joue.
+"""
+type Session {
+  id: ID!
+  title: String!
+  notes: String!
+  playedMapIds: [ID!]!
+}
+
+type PastSession {
+  id: ID!
+  title: String!
+  notes: String!
+  endedAt: Float!
+  scenes: [PastScene!]!
+
+  """
+  Ceux qui existent encore.
+  """
+  recordings: [PastRecording!]!
+}
+
+type PastScene {
+  mapId: ID!
+  title: String!
+  isPlayed: Boolean!
+
+  """
+  La carte telle qu'elle est aujourd'hui, si elle existe.
+  """
+  map: Map
+}
+
+type PastRecording {
+  id: ID!
+  date: String!
+  durationSeconds: Float!
+  isPublished: Boolean!
 }
 
 """
@@ -795,9 +887,46 @@ type Mutation {
   combatEnd(input: CombatEndInput!): CombatResult!
 
   """
+  Roll for the heroes who did not answer and start the first turn.
+  """
+  combatFinishInitiative(input: CombatFinishInitiativeInput!): CombatResult!
+
+  """
+  Donner l'initiative du personnage que l'on joue.
+  """
+  combatSetMyInitiative(input: CombatSetMyInitiativeInput!): CombatResult!
+
+  """
+  Limit how long a condition lasts, in turns of its bearer.
+  """
+  combatSetConditionTimer(input: CombatSetConditionTimerInput!): CombatResult!
+
+  """
+  Every hero of the map recovers, on all maps.
+  """
+  heroesRest(input: HeroesRestInput!): CombatResult!
+
+  """
+  Make the current state of the map its starting point.
+  """
+  mapSavePreparation(input: MapSavePreparationInput!): CombatResult!
+
+  """
+  Put a played map back to its preparation.
+  """
+  mapResetToPreparation(input: MapResetToPreparationInput!): CombatResult!
+
+  """
   Roll a die and broadcast the result to all map viewers.
   """
   rollDice(input: RollDiceInput!): Boolean
+  sessionUpdate(input: SessionUpdateInput!): Session!
+
+  """
+  Archive the session and open a new, empty one.
+  """
+  sessionClose(input: SessionCloseInput!): PastSession!
+  pastSessionDelete(input: PastSessionDeleteInput!): Boolean!
 
   """
   Add a new character preset to the library.
@@ -1060,6 +1189,11 @@ input MapTokenAddManyTokenInput {
   lightRadius: Float
   hp: Int
   hpMax: Int
+
+  """
+  Numbered copies, laid side by side.
+  """
+  copies: Int
 }
 
 type MapImageRequestUploadResult {
@@ -1212,6 +1346,11 @@ type CombatResult {
 input CombatStartInput {
   mapId: ID!
   participants: [CombatParticipantInput!]!
+
+  """
+  Let the players roll the initiative of their heroes.
+  """
+  waitForHeroes: Boolean
 }
 
 input CombatParticipantInput {
@@ -1223,11 +1362,17 @@ input CombatParticipantInput {
   isVisibleForPlayers: Boolean!
   hp: Int
   hpMax: Int
+
+  """
+  Same name, same turn. Only read when a combat starts.
+  """
+  group: String
 }
 
 input CombatAddParticipantInput {
   mapId: ID!
   participant: CombatParticipantInput!
+  copies: Int
 }
 
 input CombatRemoveParticipantInput {
@@ -1276,15 +1421,57 @@ input CombatUpdateParticipantInput {
   """
   hpMax: Int
   showHpToPlayers: Boolean
+  leaveGroup: Boolean
 }
 
 input CombatEndInput {
   mapId: ID!
 }
 
+input CombatFinishInitiativeInput {
+  mapId: ID!
+}
+
+input CombatSetMyInitiativeInput {
+  mapId: ID!
+  initiative: Int!
+}
+
+input CombatSetConditionTimerInput {
+  mapId: ID!
+  participantId: ID!
+  conditionId: String!
+  turns: Int
+}
+
+input HeroesRestInput {
+  mapId: ID!
+}
+
+input MapSavePreparationInput {
+  mapId: ID!
+}
+
+input MapResetToPreparationInput {
+  mapId: ID!
+}
+
 input RollDiceInput {
   mapId: ID!
   diceType: String!
+}
+
+input SessionUpdateInput {
+  title: String
+  notes: String
+}
+
+input SessionCloseInput {
+  title: String!
+}
+
+input PastSessionDeleteInput {
+  id: ID!
 }
 
 input LibraryCharacterCreateInput {

@@ -1,3 +1,4 @@
+import type { ConditionTimer, Expiration } from "../../combat-turns";
 import * as RT from "fp-ts/lib/ReaderTask";
 import { sequenceT } from "fp-ts/lib/Apply";
 import { pipe } from "fp-ts/lib/function";
@@ -20,6 +21,7 @@ import {
   WeatherType,
   getCombatWithHitPoints,
   getPlayerCombat,
+  isWaitingInitiative,
   getPlayerTokens,
 } from "../../maps";
 import { IntegerFromString } from "../../io-types/integer-from-string";
@@ -284,6 +286,24 @@ const GraphQLCombatFactionEnum = t.enumType<CombatFaction>({
   ],
 });
 
+const GraphQLConditionTimerType = t.objectType<ConditionTimer>({
+  name: "ConditionTimer",
+  fields: () => [
+    t.field({ name: "conditionId", type: t.NonNull(t.String) }),
+    t.field({ name: "remaining", type: t.NonNull(t.Int) }),
+  ],
+});
+
+const GraphQLCombatExpirationType = t.objectType<Expiration>({
+  name: "CombatExpiration",
+  description: "Un état arrivé à terme au dernier changement de tour.",
+  fields: () => [
+    t.field({ name: "participantId", type: t.NonNull(t.ID) }),
+    t.field({ name: "name", type: t.NonNull(t.String) }),
+    t.field({ name: "conditionId", type: t.NonNull(t.String) }),
+  ],
+});
+
 const GraphQLCombatParticipantType = t.objectType<CombatParticipantEntity>({
   name: "CombatParticipant",
   description: "A participant taking part in the current combat.",
@@ -318,10 +338,23 @@ const GraphQLCombatParticipantType = t.objectType<CombatParticipantEntity>({
       name: "showHpToPlayers",
       type: t.NonNull(t.Boolean),
     }),
+    t.field({
+      name: "groupId",
+      description: "Ceux du même groupe jouent au même tour.",
+      type: t.ID,
+    }),
+    t.field({ name: "isInitiativePending", type: t.NonNull(t.Boolean) }),
+    t.field({
+      name: "conditionTimers",
+      description: "États à durée limitée (pour le MJ).",
+      type: t.NonNull(t.List(t.NonNull(GraphQLConditionTimerType))),
+    }),
   ],
 });
 
-const GraphQLCombatStateType = t.objectType<CombatState>({
+const GraphQLCombatStateType = t.objectType<
+  CombatState & { isWaitingInitiative?: boolean }
+>({
   name: "CombatState",
   description: "The combat tracker state of a map.",
   fields: () => [
@@ -331,6 +364,17 @@ const GraphQLCombatStateType = t.objectType<CombatState>({
     t.field({
       name: "participants",
       type: t.NonNull(t.List(t.NonNull(GraphQLCombatParticipantType))),
+    }),
+    t.field({
+      name: "isWaitingInitiative",
+      description: "Des joueurs doivent encore donner leur initiative.",
+      type: t.NonNull(t.Boolean),
+      resolve: (combat) =>
+        combat.isWaitingInitiative ?? isWaitingInitiative(combat),
+    }),
+    t.field({
+      name: "expirations",
+      type: t.NonNull(t.List(t.NonNull(GraphQLCombatExpirationType))),
     }),
   ],
 });
@@ -346,6 +390,10 @@ const GraphQLCombatParticipantInputType = t.inputObjectType({
     isVisibleForPlayers: { type: t.NonNullInput(t.Boolean) },
     hp: { type: t.Int },
     hpMax: { type: t.Int },
+    group: {
+      type: t.String,
+      description: "Same name, same turn. Only read when a combat starts.",
+    },
   }),
 });
 
@@ -365,6 +413,10 @@ const GraphQLCombatStartInputType = t.inputObjectType({
         t.ListInput(t.NonNullInput(GraphQLCombatParticipantInputType))
       ),
     },
+    waitForHeroes: {
+      type: t.Boolean,
+      description: "Let the players roll the initiative of their heroes.",
+    },
   }),
 });
 
@@ -373,6 +425,7 @@ const GraphQLCombatAddParticipantInputType = t.inputObjectType({
   fields: () => ({
     mapId: { type: t.NonNullInput(t.ID) },
     participant: { type: t.NonNullInput(GraphQLCombatParticipantInputType) },
+    copies: { type: t.Int },
   }),
 });
 
@@ -425,6 +478,7 @@ const GraphQLCombatUpdateParticipantInputType = t.inputObjectType({
       description: "Maximum ; 0 pour ne plus suivre les points de vie.",
     },
     showHpToPlayers: { type: t.Boolean },
+    leaveGroup: { type: t.Boolean },
   }),
 });
 
@@ -554,6 +608,7 @@ const GraphQLMapTokenAddManyTokenInput = t.inputObjectType({
     lightRadius: t.arg(t.Float),
     hp: t.arg(t.Int),
     hpMax: t.arg(t.Int),
+    copies: t.arg(t.Int, "Numbered copies, laid side by side."),
   }),
 });
 
@@ -1012,7 +1067,9 @@ export const mutationFields = [
             isVisibleForPlayers: participant.isVisibleForPlayers,
             hp: participant.hp ?? null,
             hpMax: participant.hpMax ?? null,
+            group: participant.group ?? null,
           })),
+          waitForHeroes: input.waitForHeroes ?? false,
         }),
         context
       ),
@@ -1038,6 +1095,7 @@ export const mutationFields = [
             hp: input.participant.hp ?? null,
             hpMax: input.participant.hpMax ?? null,
           },
+          copies: input.copies ?? 1,
         }),
         context
       ),
@@ -1149,6 +1207,7 @@ export const mutationFields = [
             hp: input.hp ?? undefined,
             hpMax: input.hpMax === 0 ? null : input.hpMax ?? undefined,
             showHpToPlayers: input.showHpToPlayers ?? undefined,
+            leaveGroup: input.leaveGroup ?? undefined,
           },
         }),
         context
@@ -1163,6 +1222,128 @@ export const mutationFields = [
     },
     resolve: (_, { input }, context) =>
       RT.run(lib.combatEnd({ mapId: input.mapId }), context),
+  }),
+  t.field({
+    name: "combatFinishInitiative",
+    description:
+      "Roll for the heroes who did not answer and start the first turn.",
+    type: t.NonNull(GraphQLCombatResultType),
+    args: {
+      input: t.arg(
+        t.NonNullInput(
+          t.inputObjectType({
+            name: "CombatFinishInitiativeInput",
+            fields: () => ({
+              mapId: { type: t.NonNullInput(t.ID) },
+            }),
+          })
+        )
+      ),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(lib.combatFinishInitiative({ mapId: input.mapId }), context),
+  }),
+  t.field({
+    name: "combatSetMyInitiative",
+    description: "Donner l'initiative du personnage que l'on joue.",
+    type: t.NonNull(GraphQLCombatResultType),
+    args: {
+      input: t.arg(
+        t.NonNullInput(
+          t.inputObjectType({
+            name: "CombatSetMyInitiativeInput",
+            fields: () => ({
+              mapId: { type: t.NonNullInput(t.ID) },
+              initiative: { type: t.NonNullInput(t.Int) },
+            }),
+          })
+        )
+      ),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(lib.combatSetMyInitiative(input), context),
+  }),
+  t.field({
+    name: "combatSetConditionTimer",
+    description: "Limit how long a condition lasts, in turns of its bearer.",
+    type: t.NonNull(GraphQLCombatResultType),
+    args: {
+      input: t.arg(
+        t.NonNullInput(
+          t.inputObjectType({
+            name: "CombatSetConditionTimerInput",
+            fields: () => ({
+              mapId: { type: t.NonNullInput(t.ID) },
+              participantId: { type: t.NonNullInput(t.ID) },
+              conditionId: { type: t.NonNullInput(t.String) },
+              turns: { type: t.Int },
+            }),
+          })
+        )
+      ),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(
+        lib.combatSetConditionTimer({ ...input, turns: input.turns ?? null }),
+        context
+      ),
+  }),
+  t.field({
+    name: "heroesRest",
+    description: "Every hero of the map recovers, on all maps.",
+    type: t.NonNull(GraphQLCombatResultType),
+    args: {
+      input: t.arg(
+        t.NonNullInput(
+          t.inputObjectType({
+            name: "HeroesRestInput",
+            fields: () => ({
+              mapId: { type: t.NonNullInput(t.ID) },
+            }),
+          })
+        )
+      ),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(lib.restHeroes({ mapId: input.mapId }), context),
+  }),
+  t.field({
+    name: "mapSavePreparation",
+    description: "Make the current state of the map its starting point.",
+    type: t.NonNull(GraphQLCombatResultType),
+    args: {
+      input: t.arg(
+        t.NonNullInput(
+          t.inputObjectType({
+            name: "MapSavePreparationInput",
+            fields: () => ({
+              mapId: { type: t.NonNullInput(t.ID) },
+            }),
+          })
+        )
+      ),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(lib.mapSavePreparation({ mapId: input.mapId }), context),
+  }),
+  t.field({
+    name: "mapResetToPreparation",
+    description: "Put a played map back to its preparation.",
+    type: t.NonNull(GraphQLCombatResultType),
+    args: {
+      input: t.arg(
+        t.NonNullInput(
+          t.inputObjectType({
+            name: "MapResetToPreparationInput",
+            fields: () => ({
+              mapId: { type: t.NonNullInput(t.ID) },
+            }),
+          })
+        )
+      ),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(lib.mapResetToPreparation({ mapId: input.mapId }), context),
   }),
   t.field({
     name: "rollDice",
@@ -1352,7 +1533,7 @@ const GraphQLMapTokenType = t.objectType<MapTokenEntity>({
   ],
 });
 
-const GraphQLMapType = t.objectType<MapEntity>({
+export const GraphQLMapType = t.objectType<MapEntity>({
   name: "Map",
   description: "A map entity.",
   fields: () => [
@@ -1520,6 +1701,19 @@ const GraphQLMapType = t.objectType<MapEntity>({
             lightType: token.lightType as string,
             radius: token.lightRadius ?? 4,
           })),
+    }),
+    t.field({
+      name: "preparedAt",
+      description:
+        "When the state to go back to was saved (DM only). Null: none.",
+      type: t.Float,
+      resolve: (source, _, context) =>
+        context.session.role === "admin" ? source.preparedAt : null,
+    }),
+    t.field({
+      name: "resetRevision",
+      description: "Changes when the map is put back to its preparation.",
+      type: t.NonNull(t.Int),
     }),
     t.field({
       name: "combat",

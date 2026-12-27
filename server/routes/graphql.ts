@@ -24,6 +24,7 @@ import { createTokenImageUploadRegister } from "../token-image-lib";
 import type { Maps } from "../maps";
 import { createMapImageUploadRegister } from "../map-lib";
 import type { Settings } from "../settings";
+import type { SessionRecordings } from "../session-recordings";
 
 type MaybePromise<T> = Promise<T> | T;
 
@@ -36,6 +37,7 @@ type Dependencies = {
   publicUrl: string;
   maps: Maps;
   settings: Settings;
+  sessionRecordings: SessionRecordings;
   emitter: EventEmitter;
 };
 
@@ -47,6 +49,7 @@ export default ({
   publicUrl,
   maps,
   settings,
+  sessionRecordings,
   emitter,
   roleMiddleware,
 }: Dependencies) => {
@@ -151,6 +154,7 @@ export default ({
         maps,
         mapImageUploadRegister,
         settings,
+        sessionRecordings,
       };
 
       return {

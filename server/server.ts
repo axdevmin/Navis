@@ -158,6 +158,7 @@ export const bootstrapServer = async (
   app.use(authorizationMiddleware);
 
   const emitter = new EventEmitter();
+  maps.onHeroesSynced = (mapId) => emitter.emit("invalidate", `Map:${mapId}`);
 
   apiRouter.get("/auth", (req, res) => {
     return res.status(200).json({
@@ -264,6 +265,7 @@ export const bootstrapServer = async (
     publicUrl: env.PUBLIC_URL,
     maps,
     settings,
+    sessionRecordings,
     emitter,
   });
   const notesImportRouter = createNotesRouter({ db, roleMiddleware });

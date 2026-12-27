@@ -9,6 +9,7 @@ const {
   parseFileExtension,
 } = require("../util");
 const { getMediaTypeFromExtension } = require("../media-types");
+const { onMapProjected } = require("../sessions");
 
 const mapToken = (token) => {
   if (!token.reference) return token;
@@ -237,9 +238,19 @@ module.exports = ({ roleMiddleware, maps, settings, emitter }) => {
       const proceed = () => {
         maps
           .updateFogLiveImage(req.params.id, tmpFile)
-          .then((map) => {
+          .then(async (map) => {
+            const previousMapId = settings.get("currentMapId");
             settings.set("currentMapId", map.id);
+            const { isNewInSession } = await onMapProjected(
+              { settings, maps },
+              map.id,
+              previousMapId
+            );
             emitter.emit("invalidate", "Query.activeMap");
+            if (isNewInSession) {
+              emitter.emit("invalidate", "Query.currentSession");
+              emitter.emit("invalidate", `Map:${map.id}`);
+            }
             res.json({ error: null, data: mapMap(map) });
           })
           .catch(handleUnexpectedError(res));
