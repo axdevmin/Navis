@@ -12,15 +12,32 @@ const { randomUUID } = require("crypto");
  */
 const lazy = (task) => once(task);
 
+const PAGE_SIZE = 20;
+const MAX_FOLDER_LENGTH = 60;
+
+/** « Épée » se trouve en tapant « epee ». */
+const normalize = (text) =>
+  text
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+
 /**
  * @param {import("sqlite").Database} db
  **/
 const createDatabaseInterface = (db) => {
-  const transformRecord = ({ id, title, created_at: createdAt, path }) => ({
+  const transformRecord = ({
+    id,
+    title,
+    created_at: createdAt,
+    path,
+    folder,
+  }) => ({
     id,
     title,
     createdAt,
     path,
+    folder,
   });
 
   const getInsertOneStatement = lazy(() =>
@@ -44,26 +61,23 @@ const createDatabaseInterface = (db) => {
       statement.run(id, title, path, createdAt)
     );
 
-  const getSelectManyOffsetStatement = lazy(() =>
+  const getSelectAllStatement = lazy(() =>
     db.prepare(`
       SELECT
         "id",
         "title",
         "path",
-        "created_at"
+        "created_at",
+        "folder"
       FROM "file_uploads"
       ORDER BY "created_at" DESC
-      LIMIT 20 OFFSET ?
       ;
     `)
   );
 
-  /**
-   * @param {{ offset?: number }}} param0
-   */
-  const selectManyOffset = ({ offset = 0 }) =>
-    getSelectManyOffsetStatement()
-      .then((statement) => statement.all(offset))
+  const selectAll = () =>
+    getSelectAllStatement()
+      .then((statement) => statement.all())
       .then((records) => records.map(transformRecord));
 
   const getSelectPathStatement = lazy(() =>
@@ -90,7 +104,8 @@ const createDatabaseInterface = (db) => {
         "id",
         "title",
         "path",
-        "created_at"
+        "created_at",
+        "folder"
       FROM "file_uploads"
       WHERE
         "id" = ?
@@ -137,13 +152,30 @@ const createDatabaseInterface = (db) => {
       statement.run(title, id)
     );
 
+  const getUpdateFolderWhereIdStatement = lazy(() =>
+    db.prepare(`
+      UPDATE "file_uploads"
+      SET
+        "folder" = ?
+      WHERE
+        "id" = ?
+      ;
+    `)
+  );
+
+  const updateFolderWhereId = (id, folder) =>
+    getUpdateFolderWhereIdStatement().then((statement) =>
+      statement.run(folder, id)
+    );
+
   return {
     createFileUploadRecord,
-    selectManyOffset,
+    selectAll,
     selectPath,
     selectRecordById,
     deleteRecordById,
     updateTitleWhereId,
+    updateFolderWhereId,
   };
 };
 
@@ -185,9 +217,23 @@ class FileStorage {
     return record;
   }
 
-  async list(offset) {
-    const records = await this._db.selectManyOffset({ offset });
-    return records;
+  /**
+   * Une page d'images, les plus récentes d'abord, et tous les dossiers.
+   *
+   * @param {{ offset?: number; search?: string; folder?: string | null }} [params]
+   */
+  async list({ offset = 0, search = "", folder = null } = {}) {
+    const records = await this._db.selectAll();
+    const needle = normalize(search.trim());
+    const matches = records.filter(
+      (record) =>
+        (folder === null || record.folder === folder) &&
+        normalize(record.title).includes(needle)
+    );
+    const folders = Array.from(
+      new Set(records.map((record) => record.folder).filter(Boolean))
+    ).sort((a, b) => a.localeCompare(b, "fr"));
+    return { list: matches.slice(offset, offset + PAGE_SIZE), folders };
   }
 
   async getById(id) {
@@ -208,9 +254,19 @@ class FileStorage {
     await this._db.deleteRecordById(id);
   }
 
-  async updateById(id, { title }) {
+  /**
+   * @param {string} id
+   * @param {{ title?: string; folder?: string | null }} changes
+   */
+  async updateById(id, { title, folder }) {
     if (title !== undefined) {
       await this._db.updateTitleWhereId(id, title);
+    }
+    if (folder !== undefined) {
+      const name = String(folder ?? "")
+        .trim()
+        .slice(0, MAX_FOLDER_LENGTH);
+      await this._db.updateFolderWhereId(id, name || null);
     }
     const record = await this.getById(id);
     return record;

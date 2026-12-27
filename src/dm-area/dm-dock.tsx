@@ -9,6 +9,7 @@ import { ChatToggleContext } from "../authenticated-app-shell";
 import { usePropertiesPanel, useSelectedItems } from "../shared-token-state";
 import { CombatTracker } from "./combat/combat-tracker";
 import { MapNotesPanel } from "./map-notes";
+import { LibraryPanel, LibraryShelf } from "./library/library-panel";
 import { TokenPanel } from "./token-panel";
 import {
   OPEN_WIKI_SPACE_EVENT,
@@ -17,7 +18,13 @@ import {
 } from "./wiki/wiki-panel";
 import { dmDock_MapFragment$key } from "./__generated__/dmDock_MapFragment.graphql";
 
-export type DockTab = "token" | "combat" | "notes" | "wiki" | "chat";
+export type DockTab =
+  | "token"
+  | "combat"
+  | "library"
+  | "notes"
+  | "wiki"
+  | "chat";
 
 export type DockState = {
   /** Onglet choisi par le MJ ; `null` : panneau fermé. */
@@ -26,7 +33,7 @@ export type DockState = {
   isTokenForced: boolean;
 };
 
-export const DOCK_WIDTH = 340;
+export const DOCK_WIDTH = 360;
 
 const DmDockMapFragment = graphql`
   fragment dmDock_MapFragment on Map {
@@ -44,10 +51,18 @@ const DmDockMapFragment = graphql`
 const TABS: ReadonlyArray<{
   id: DockTab;
   label: string;
+  /** Nom entier, quand le libellé est abrégé faute de place. */
+  fullLabel?: string;
   icon: typeof Icon.Book;
 }> = [
   { id: "token", label: "Token", icon: Icon.Users },
   { id: "combat", label: "Combat", icon: Icon.Swords },
+  {
+    id: "library",
+    label: "Biblio",
+    fullLabel: "Bibliothèque",
+    icon: Icon.Image,
+  },
   { id: "notes", label: "Notes", icon: Icon.FileText },
   { id: "wiki", label: "Wiki", icon: Icon.Book },
   { id: "chat", label: "Chat", icon: Icon.MessageCircle },
@@ -69,6 +84,8 @@ export const DmDock = (props: {
   state: DockState;
   setState: React.Dispatch<React.SetStateAction<DockState>>;
   getDropPoint: () => [number, number];
+  libraryShelf: LibraryShelf;
+  setLibraryShelf: (shelf: LibraryShelf) => void;
   expandedParticipantId: string | null;
   setExpandedParticipantId: (participantId: string | null) => void;
 }): React.ReactElement => {
@@ -119,10 +136,10 @@ export const DmDock = (props: {
   const hasBadge = (tab: DockTab) =>
     (tab === "chat" && chat.hasUnreadMessages) ||
     (tab === "notes" && map.description.trim() !== "");
-  const getLabel = (tab: { id: DockTab; label: string }) =>
+  const getLabel = (tab: typeof TABS[number]) =>
     tab.id === "chat" && chat.hasUnreadMessages
       ? "Chat, nouveaux messages"
-      : tab.label;
+      : tab.fullLabel ?? tab.label;
 
   if (activeTab === null) {
     return (
@@ -134,6 +151,7 @@ export const DmDock = (props: {
             role="tab"
             aria-selected={false}
             aria-label={getLabel(tab)}
+            title={tab.fullLabel}
             hasBadge={hasBadge(tab.id)}
             isUnread={tab.id === "chat"}
             onClick={() => open(tab.id)}
@@ -156,6 +174,7 @@ export const DmDock = (props: {
             role="tab"
             aria-selected={tab.id === activeTab}
             aria-label={getLabel(tab)}
+            title={tab.fullLabel}
             hasBadge={hasBadge(tab.id) && tab.id !== activeTab}
             isUnread={tab.id === "chat"}
             onClick={() => open(tab.id)}
@@ -180,6 +199,13 @@ export const DmDock = (props: {
             map={map}
             expandedId={props.expandedParticipantId}
             setExpandedId={props.setExpandedParticipantId}
+          />
+        ) : activeTab === "library" ? (
+          <LibraryPanel
+            mapId={map.id}
+            shelf={props.libraryShelf}
+            setShelf={props.setLibraryShelf}
+            getDropPoint={props.getDropPoint}
           />
         ) : activeTab === "notes" ? (
           <MapNotesPanel map={map} />
@@ -237,10 +263,11 @@ const Tabs = styled.div`
 
 const Tab = styled.button<{ hasBadge: boolean; isUnread: boolean }>`
   display: flex;
-  flex: 1;
+  /* chacun selon son texte : six onglets doivent tenir */
+  flex: 1 1 auto;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 5px;
   min-width: 0;
   padding: 0;
   border: none;
@@ -309,7 +336,8 @@ const ClosedTab = styled.button<{ hasBadge: boolean; isUnread: boolean }>`
     left: calc(50% + 11px);
   }
 
-  @media (max-width: 720px), (max-height: 700px) {
+  /* plus tôt que la barre de gauche : l'écran des joueurs est juste dessous */
+  @media (max-width: 720px), (max-height: 780px) {
     width: 38px;
     height: 38px;
     font-size: 0;

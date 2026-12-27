@@ -14,7 +14,6 @@ import { useQuery, useRelayEnvironment } from "relay-hooks";
 import graphql from "babel-plugin-relay/macro";
 import { SelectMapModal } from "./select-map-modal";
 import { ImportFileModal } from "./import-file-modal";
-import { MediaLibrary } from "./media-library";
 import { useSocket } from "../socket";
 import { buildApiUrl } from "../public-url";
 import { AuthenticationScreen } from "../authentication-screen";
@@ -86,10 +85,6 @@ type Mode =
     }
   | {
       title: "EDIT_MAP";
-    }
-  | {
-      title: "MEDIA_LIBRARY";
-      tab: "characters" | "images";
     };
 
 const createInitialMode = (): Mode => ({
@@ -351,16 +346,9 @@ const Content = ({
           // thanks relay :D
           // so we wanna show the map library if the data is loaded aka data is not undefined but data.map is undefined :D
           dmAreaResponse.data &&
-          !dmAreaResponse.data.map &&
-          // l'onglet personnages / images peut s'ouvrir sans carte chargée
-          mode.title !== "MEDIA_LIBRARY") ||
+          !dmAreaResponse.data.map) ||
         mode.title === "SHOW_MAP_LIBRARY" ? (
           <SelectMapModal
-            onSelectTab={(tab) => {
-              if (tab !== "maps") {
-                setMode({ title: "MEDIA_LIBRARY", tab });
-              }
-            }}
             canClose={dmAreaResponse.data?.map !== null}
             loadedMapId={loadedMapId}
             liveMapId={dmAreaResponse.data?.activeMap?.id ?? null}
@@ -378,28 +366,6 @@ const Content = ({
             </HeadingLoose>
             <TextLoose>{dmAreaResponse.error.message}</TextLoose>
           </CenterLoose>
-        ) : null}
-        {mode.title === "MEDIA_LIBRARY" ? (
-          <MediaLibrary
-            // la clé rouvre la fenêtre sur le bon onglet
-            key={mode.tab}
-            initialTab={mode.tab}
-            onSelectMaps={() => setMode({ title: "SHOW_MAP_LIBRARY" })}
-            getDropPoint={() => {
-              // au centre de ce que le MJ regarde, pas dans un coin de l'image
-              const context = controlRef.current?.getContext();
-              if (!context) return [0, 0];
-              const [x, y] = context.helper.coordinates.screenToImage([
-                window.innerWidth / 2,
-                window.innerHeight / 2,
-              ]);
-              return [Math.round(x), Math.round(y)];
-            }}
-            mapId={dmAreaResponse.data?.map?.id ?? null}
-            onClose={() => {
-              setMode({ title: "EDIT_MAP" });
-            }}
-          />
         ) : null}
         {dmAreaResponse.data?.map != null ? (
           <LoadedMapDiv
@@ -630,9 +596,6 @@ const Content = ({
                 loadMap={loadMap}
                 launched={launched}
                 onLaunched={onLaunched}
-                openMediaLibrary={(tab) => {
-                  setMode({ title: "MEDIA_LIBRARY", tab });
-                }}
                 updateToken={updateToken}
                 onLogout={onLogout}
               />

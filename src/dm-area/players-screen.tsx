@@ -12,6 +12,8 @@ import { usePersistedState } from "../hooks/use-persisted-state";
 import { useWindowDimensions } from "../hooks/use-window-dimensions";
 import { DOCK_WIDTH } from "./dm-dock";
 import { PlayerConnection } from "./player-connection";
+import type { SharedWithPlayers } from "../splash-share-image";
+import { WikiText } from "../wiki-text";
 import { playersScreen_ActiveMapQuery } from "./__generated__/playersScreen_ActiveMapQuery.graphql";
 
 const ActiveMapQuery = graphql`
@@ -41,6 +43,23 @@ const LivePlayersMap = () => {
   );
 };
 
+/** Ce que le MJ montre par-dessus la carte, en réduction. */
+const SharedOverlay = (props: {
+  shared: SharedWithPlayers;
+  isLarge?: boolean;
+}) => (
+  <Overlay>
+    {props.shared.imageUrl ? (
+      <img src={props.shared.imageUrl} alt="" />
+    ) : (
+      <OverlayText isLarge={props.isLarge === true}>
+        <strong>{props.shared.title}</strong>
+        <WikiText markdown={props.shared.text ?? ""} />
+      </OverlayText>
+    )}
+  </Overlay>
+);
+
 /**
  * Comment le brouillard arrive chez les joueurs :
  *  - "direct" : chaque modification est envoyée aussitôt (si la carte est
@@ -52,6 +71,8 @@ export type SyncMode = "direct" | "manual";
 
 /** En dessous de cette place, l'aperçu mangerait la carte. */
 const MIN_WIDTH_FOR_PREVIEW = 900;
+/** En dessous, il toucherait les onglets du panneau de droite. */
+const MIN_HEIGHT_FOR_PREVIEW = 700;
 
 const usePreviewState = () =>
   usePersistedState<"show" | "hidden">("dmPlayersPreview", {
@@ -68,6 +89,8 @@ export const PlayersScreen = (props: {
   /** null : inconnu, la page vient de s'ouvrir. */
   hasUnsentFog: boolean | null;
   isSending: boolean;
+  /** Image ou texte montré par-dessus la carte. */
+  shared: SharedWithPlayers | null;
   syncMode: SyncMode;
   changeSyncMode: (mode: SyncMode) => void;
   send: () => void;
@@ -75,10 +98,12 @@ export const PlayersScreen = (props: {
 }): React.ReactElement => {
   const [previewState, setPreviewState] = usePreviewState();
   const [isEnlarged, setIsEnlarged] = React.useState(false);
-  const { width } = useWindowDimensions();
+  const { shared } = props;
+  const { width, height } = useWindowDimensions();
   const canPreview =
     width - (props.isDockOpen ? DOCK_WIDTH : 0) >= MIN_WIDTH_FOR_PREVIEW &&
-    props.shown !== "none";
+    height >= MIN_HEIGHT_FOR_PREVIEW &&
+    (props.shown !== "none" || shared !== null);
   const isPreviewShown = canPreview && previewState === "show";
 
   const isUpToDate =
@@ -135,23 +160,43 @@ export const PlayersScreen = (props: {
               <LivePlayersMap />
             </PlayerConnection>
           )}
+          {shared ? <SharedOverlay shared={shared} /> : null}
         </Preview>
       ) : null}
       <Footer>
-        <Status role="status">
-          <Dot
-            tone={
-              props.shown === "none"
-                ? "off"
-                : isUpToDate
-                ? "live"
-                : props.shown === "other" || props.hasUnsentFog
-                ? "warning"
-                : "live"
-            }
-          />
-          {status}
-        </Status>
+        {shared ? (
+          <SharedRow role="status">
+            {isPreviewShown ? null : shared.imageUrl ? (
+              <img src={shared.imageUrl} alt="" />
+            ) : (
+              <Icon.FileText boxSize="16px" />
+            )}
+            <div>
+              <strong>{shared.title}</strong>
+              <span>Par-dessus la carte des joueurs</span>
+            </div>
+            <button type="button" onClick={shared.dismiss}>
+              Retirer
+            </button>
+          </SharedRow>
+        ) : null}
+        {/* « ils voient cette carte » serait faux : elle est recouverte */}
+        {shared && props.shown === "this" && !props.hasUnsentFog ? null : (
+          <Status role="status">
+            <Dot
+              tone={
+                props.shown === "none"
+                  ? "off"
+                  : isUpToDate
+                  ? "live"
+                  : props.shown === "other" || props.hasUnsentFog
+                  ? "warning"
+                  : "live"
+              }
+            />
+            {status}
+          </Status>
+        )}
         {isUpToDate ? null : (
           <SendButton
             type="button"
@@ -212,6 +257,7 @@ export const PlayersScreen = (props: {
           <PlayerConnection password={props.password}>
             <LivePlayersMap />
           </PlayerConnection>
+          {shared ? <SharedOverlay shared={shared} isLarge /> : null}
         </Enlarged>
       ) : null}
     </Card>
@@ -283,11 +329,96 @@ const IconButton = styled.button`
 `;
 
 const Preview = styled.div`
+  position: relative;
   aspect-ratio: 16 / 9;
   background: #000;
   /* on regarde, on ne touche pas */
   pointer-events: none;
   --animation-toggle-visibility: hidden;
+`;
+
+const Overlay = styled.div`
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3%;
+  /* la carte se devine derrière, comme chez les joueurs */
+  background: rgba(0, 0, 0, 0.7);
+
+  > img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    border-radius: ${ds.radii.sm};
+  }
+`;
+
+const OverlayText = styled.div<{ isLarge: boolean }>`
+  width: ${(p) => (p.isLarge ? "min(900px, 100%)" : "100%")};
+  max-height: 100%;
+  overflow: hidden;
+  padding: 4%;
+  border-radius: ${ds.radii.md};
+  background: ${ds.colors.surface};
+  color: ${ds.colors.textPrimary};
+  font-size: ${(p) => (p.isLarge ? "20px" : "11px")};
+  line-height: 1.45;
+
+  > strong {
+    display: block;
+    margin-bottom: 0.4em;
+    color: ${ds.colors.accent};
+    font-size: 1.2em;
+    font-weight: 600;
+  }
+`;
+
+const SharedRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 10px;
+
+  > img {
+    flex-shrink: 0;
+    width: 48px;
+    height: 34px;
+    object-fit: cover;
+    border-radius: ${ds.radii.sm};
+  }
+
+  > div {
+    flex: 1;
+    min-width: 0;
+  }
+
+  strong,
+  span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  strong {
+    color: ${ds.colors.accent};
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  span {
+    color: ${ds.colors.textSecondary};
+    font-size: 12px;
+  }
+
+  > button {
+    ${controlBase}
+    flex-shrink: 0;
+    height: 30px;
+    background: ${ds.colors.hover};
+    color: ${ds.colors.textPrimary};
+  }
 `;
 
 const Footer = styled.div`
@@ -397,6 +528,7 @@ const CloseButton = styled.button`
 `;
 
 const EnlargedBody = styled.div`
+  position: relative;
   flex: 1;
   min-height: 0;
   pointer-events: none;

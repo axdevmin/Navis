@@ -7,6 +7,7 @@ import * as Button from "../button";
 import { Modal } from "../modal";
 import { useAsyncTask } from "../hooks/use-async-task";
 import { sendRequest, ISendRequestTask } from "../http-request";
+import { LIBRARY_IMAGES_CHANGED_EVENT } from "./library/image-shelf";
 import { buildApiUrl } from "../public-url";
 import { useAccessToken } from "../hooks/use-access-token";
 import { LoadingSpinner } from "../loading-spinner";
@@ -279,9 +280,10 @@ const ImageImportModal: React.FC<{
         setUploadState(null);
         if (result.type === "abort") return;
         if (result.type !== "success") {
-          setErrorMessage("L'import dans la médiathèque a échoué.");
+          setErrorMessage("L'import dans la bibliothèque a échoué.");
           return;
         }
+        window.dispatchEvent(new Event(LIBRARY_IMAGES_CHANGED_EVENT));
         close();
       }, [file, close, accessToken])
     );
@@ -354,7 +356,7 @@ const ImageImportModal: React.FC<{
               <Modal.ActionGroup>
                 <div>
                   <Button.Primary onClick={onClickImportMediaLibraryItem}>
-                    Importer dans la médiathèque
+                    Ajouter à la bibliothèque
                   </Button.Primary>
                 </div>
                 <OrSeperator>ou</OrSeperator>

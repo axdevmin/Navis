@@ -159,7 +159,12 @@ import type { WeatherType } from "../weather-types";
 import { ds } from "../design-system";
 import { APP_VERSION } from "../version";
 import { dmMap_WeatherButton_MapFragment$key } from "./__generated__/dmMap_WeatherButton_MapFragment.graphql";
+import type { LibraryShelf } from "./library/library-panel";
 import { TokenLibrary } from "./token-library";
+import {
+  SharedWithPlayersCard,
+  useSharedWithPlayers,
+} from "../splash-share-image";
 import { ErrorBoundary } from "../error-boundary";
 import { UpdateTokenContext } from "../update-token-context";
 import { IsDungeonMasterContext } from "../is-dungeon-master-context";
@@ -1250,7 +1255,6 @@ export const DmMap = (props: {
   hideMap: () => void;
   showMapModal: () => void;
   loadMap: (mapId: string) => void;
-  openMediaLibrary: (tab: "characters" | "images") => void;
   sendLiveMap: (image: HTMLCanvasElement) => Promise<SendLiveMapResult>;
   launched: { mapId: string } | null;
   onLaunched: (mapId: string) => void;
@@ -1890,6 +1894,7 @@ export const DmMap = (props: {
     return () => window.removeEventListener(OPEN_COMMAND_PALETTE_EVENT, open);
   }, []);
 
+  const shared = useSharedWithPlayers();
   const [isCombatSetupOpen, setIsCombatSetupOpen] = React.useState(false);
   const [isPreparing, setIsPreparing] = React.useState(false);
   // ouvrir ou lancer une carte ramène à la carte
@@ -1902,7 +1907,17 @@ export const DmMap = (props: {
     tab: null,
     isTokenForced: false,
   });
-  const openDock = (tab: DockTab) => setDock({ tab, isTokenForced: false });
+  const openDock = (tab: DockTab) => {
+    // l'écran de préparation cache le panneau
+    setIsPreparing(false);
+    setDock({ tab, isTokenForced: false });
+  };
+  const [libraryShelf, setLibraryShelf] =
+    React.useState<LibraryShelf>("characters");
+  const openLibrary = (shelf: LibraryShelf) => {
+    setLibraryShelf(shelf);
+    openDock("library");
+  };
   const isDockOpen = getActiveDockTab(dock, map.combat.isActive) !== null;
   const [expandedParticipantId, setExpandedParticipantId] = React.useState<
     string | null
@@ -2188,7 +2203,7 @@ export const DmMap = (props: {
     },
     {
       id: "maps",
-      title: "Bibliothèque : cartes",
+      title: "Cartes",
       group: "Ouvrir",
       icon: <Icon.Map boxSize="16px" />,
       keywords: "changer carte plan",
@@ -2200,7 +2215,7 @@ export const DmMap = (props: {
       group: "Ouvrir",
       icon: <Icon.Users boxSize="16px" />,
       keywords: "tokens pions modeles ajouter",
-      run: () => props.openMediaLibrary("characters"),
+      run: () => openLibrary("characters"),
     },
     {
       id: "images",
@@ -2208,7 +2223,7 @@ export const DmMap = (props: {
       group: "Ouvrir",
       icon: <Icon.Image boxSize="16px" />,
       keywords: "medias montrer projeter",
-      run: () => props.openMediaLibrary("images"),
+      run: () => openLibrary("images"),
     },
     {
       id: "notes",
@@ -2470,6 +2485,7 @@ export const DmMap = (props: {
                 }
                 hasUnsentFog={hasUnsentFog}
                 isSending={isSending}
+                shared={shared}
                 syncMode={syncMode}
                 changeSyncMode={changeSyncMode}
                 send={sendToPlayers}
@@ -2480,11 +2496,16 @@ export const DmMap = (props: {
                 state={dock}
                 setState={setDock}
                 getDropPoint={getDropPoint}
+                libraryShelf={libraryShelf}
+                setLibraryShelf={setLibraryShelf}
                 expandedParticipantId={expandedParticipantId}
                 setExpandedParticipantId={setExpandedParticipantId}
               />
             </>
           )}
+          {shared && (isPreparing || isConfiguringGridOverride) ? (
+            <SharedWithPlayersCard shared={shared} />
+          ) : null}
         </Stage>
 
         {isConfiguringGridOverride ? null : (
@@ -2599,7 +2620,7 @@ export const DmMap = (props: {
                   <WeatherButton map={map} />
                   <DiceButton mapId={map.id} />
                   <TokenLibraryButton
-                    openLibrary={() => props.openMediaLibrary("characters")}
+                    openLibrary={() => openLibrary("characters")}
                   />
                   <Toolbar.Spacer />
                   <GridSettingButton

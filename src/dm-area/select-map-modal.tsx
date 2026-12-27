@@ -3,7 +3,7 @@ import graphql from "babel-plugin-relay/macro";
 import { useFragment, useMutation, usePagination, useQuery } from "relay-hooks";
 import { ConnectionHandler } from "relay-runtime";
 import { Modal, ModalDialogSize } from "../modal";
-import { LibraryHeader, LibraryTab } from "./library/library-tabs";
+import { WindowHeader } from "./library/library-ui";
 import * as Icon from "../feather-icons";
 import { Input, InputGroup } from "../input";
 import * as Button from "../button";
@@ -81,8 +81,6 @@ type ModalStates =
     };
 
 type SelectMapModalProps = {
-  /** Passer à un autre rayon de la bibliothèque (personnages, images). */
-  onSelectTab: (tab: LibraryTab) => void;
   closeModal: () => void;
   setLoadedMapId: (id: string) => void;
   onLaunched: (id: string) => void;
@@ -439,7 +437,6 @@ export const SelectMapModal = ({
   liveMapId,
   loadedMapId,
   canClose,
-  onSelectTab,
 }: SelectMapModalProps): React.ReactElement => {
   const [activeMapId, setActiveMapId] = React.useState(loadedMapId);
   const [modalState, setModalState] = React.useState<ModalStates | null>(null);
@@ -536,11 +533,8 @@ export const SelectMapModal = ({
     <>
       <Modal onClickOutside={closeIfPossible} onPressEscape={closeIfPossible}>
         <Modal.Dialog>
-          <LibraryHeader
-            activeTab="maps"
-            onSelectTab={(tab) => {
-              if (tab !== "maps") onSelectTab(tab);
-            }}
+          <WindowHeader
+            title="Cartes"
             onClose={canClose ? closeModal : undefined}
           />
           <Modal.Body style={{ display: "flex", height: "80vh" }} noPadding>

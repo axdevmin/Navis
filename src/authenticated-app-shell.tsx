@@ -243,8 +243,13 @@ const AuthenticatedAppShellRenderer: React.FC<{
             {children}
           </ChatToggleContext.Provider>
         </div>
-        <SplashShareImage />
-        <SplashShareText />
+        {/* le MJ, lui, en voit un rappel dans « Écran des joueurs » */}
+        {isDM ? null : (
+          <>
+            <SplashShareImage />
+            <SplashShareText />
+          </>
+        )}
         {isMapOnly === false && isDM === false ? (
           <React.Fragment>
             <animated.div

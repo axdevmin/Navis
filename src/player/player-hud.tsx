@@ -16,6 +16,7 @@ import { CombatStrip, Portrait } from "../combat-strip";
 import { DicePicker } from "../dice-picker";
 import { HitPointsBar } from "../hit-points";
 import { useOnClickOutside } from "../hooks/use-on-click-outside";
+import { usePersistedState } from "../hooks/use-persisted-state";
 import type { MapControlInterface } from "../map-view";
 import { getTurnMessage, isSameCharacter } from "./character";
 import { JoinScreen } from "./join-screen";
@@ -271,6 +272,36 @@ const Unread = styled.span`
   background: ${ds.colors.accent};
 `;
 
+/** Au même endroit, barre affichée ou non : un geste pour l'un et l'autre. */
+const BarToggle = styled.button`
+  ${floatingSurface}
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64px;
+  height: 32px;
+  margin: 0 auto 6px;
+  padding: 0;
+  border-radius: 999px;
+  color: ${ds.colors.textSecondary};
+  cursor: pointer;
+
+  &:hover {
+    color: ${ds.colors.textPrimary};
+  }
+
+  /* barre masquée : rien d'autre dessous */
+  &:last-child {
+    height: 40px;
+    margin-bottom: 0;
+
+    @media (max-width: 560px) {
+      margin-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    }
+  }
+`;
+
 const Popup = styled.div`
   ${floatingSurface}
   position: absolute;
@@ -320,6 +351,13 @@ const useWikiAddress = (fetch: typeof window.fetch) => {
   return address;
 };
 
+/** Chaque joueur choisit pour son propre écran. */
+const useIsBarHidden = () =>
+  usePersistedState<boolean>("playerBarHidden", {
+    encode: (value) => String(value),
+    decode: (value) => value === "true",
+  });
+
 /** Zoom minimal quand on demande où est son personnage. */
 const FIND_ME_SCALE = 2;
 
@@ -337,6 +375,7 @@ export const PlayerHud = (props: {
   const [user, setUser] = React.useState(userSession.getUser);
   const [popup, setPopup] = React.useState<"dice" | "menu" | null>(null);
   const [isChoosing, setIsChoosing] = React.useState(false);
+  const [isBarHidden, setIsBarHidden] = useIsBarHidden();
   const chat = React.useContext(ChatToggleContext);
   const changeName = useChangeNameMutation();
   const changeCharacter = useChangeCharacterMutation();
@@ -394,6 +433,13 @@ export const PlayerHud = (props: {
       scale: [scale, scale, 1],
       position: [-x * scale, -y * scale, 0],
     });
+  };
+
+  const toggleBar = () => {
+    setPopup(null);
+    // sans la barre, plus rien ne dirait que le pointeur est armé
+    if (!isBarHidden) props.setIsPointing(false);
+    setIsBarHidden(!isBarHidden);
   };
 
   const menuAction = (action: () => void) => () => {
@@ -486,113 +532,145 @@ export const PlayerHud = (props: {
             </MenuItem>
           </Popup>
         ) : null}
-        <Surface>
-          {isMyTurn && map ? (
-            <MyTurn role="status">
-              À toi de jouer
-              <button
-                type="button"
-                disabled={isEndingTurn}
-                onClick={() =>
-                  endMyTurn({
-                    variables: { input: { mapId: map.id } },
-                  }).catch(() => {
-                    showToast({
-                      title: "Ton tour n'a pas pu se terminer. Réessaie.",
-                      status: "error",
-                      duration: 4000,
-                      isClosable: true,
-                      position: "top",
-                    });
-                  })
-                }
-              >
-                J'ai fini
-              </button>
-            </MyTurn>
-          ) : turnMessage ? (
-            <Waiting role="status">{turnMessage}</Waiting>
-          ) : null}
-          {token || participant ? (
-            <Me>
-              <Portrait
-                color={token?.color ?? participant?.color ?? "#888"}
-                diameter={42}
-              >
-                {imageUrl ? (
-                  <img src={imageUrl} alt="" />
-                ) : (
-                  characterName?.charAt(0).toUpperCase()
-                )}
-              </Portrait>
-              <MeText>
-                <div>
-                  <span>{characterName}</span>
-                  {hp !== null && hpMax !== null ? (
-                    <span>
-                      {hp} <small>/ {hpMax} PV</small>
-                    </span>
-                  ) : null}
-                </div>
-                {hp !== null && hpMax !== null ? (
-                  <HitPointsBar hp={hp} hpMax={hpMax} height={7} />
+        <BarToggle
+          type="button"
+          title={isBarHidden ? "Afficher la barre" : "Masquer la barre"}
+          aria-label={
+            isBarHidden && chat.hasUnreadMessages
+              ? "Afficher la barre, nouveaux messages"
+              : isBarHidden
+              ? "Afficher la barre"
+              : "Masquer la barre"
+          }
+          aria-expanded={!isBarHidden}
+          onClick={toggleBar}
+        >
+          {isBarHidden ? (
+            <Icon.ChevronUp boxSize="20px" />
+          ) : (
+            <Icon.ChevronDown boxSize="20px" />
+          )}
+          {isBarHidden && chat.hasUnreadMessages ? <Unread /> : null}
+        </BarToggle>
+        {/* masquée, il ne reste que « À toi de jouer » quand c'est le tour */}
+        {isBarHidden && !isMyTurn ? null : (
+          <Surface>
+            {isMyTurn && map ? (
+              <MyTurn role="status">
+                À toi de jouer
+                <button
+                  type="button"
+                  disabled={isEndingTurn}
+                  onClick={() =>
+                    endMyTurn({
+                      variables: { input: { mapId: map.id } },
+                    }).catch(() => {
+                      showToast({
+                        title: "Ton tour n'a pas pu se terminer. Réessaie.",
+                        status: "error",
+                        duration: 4000,
+                        isClosable: true,
+                        position: "top",
+                      });
+                    })
+                  }
+                >
+                  J'ai fini
+                </button>
+              </MyTurn>
+            ) : turnMessage ? (
+              <Waiting role="status">{turnMessage}</Waiting>
+            ) : null}
+            {isBarHidden ? null : (
+              <>
+                {token || participant ? (
+                  <Me>
+                    <Portrait
+                      color={token?.color ?? participant?.color ?? "#888"}
+                      diameter={42}
+                    >
+                      {imageUrl ? (
+                        <img src={imageUrl} alt="" />
+                      ) : (
+                        characterName?.charAt(0).toUpperCase()
+                      )}
+                    </Portrait>
+                    <MeText>
+                      <div>
+                        <span>{characterName}</span>
+                        {hp !== null && hpMax !== null ? (
+                          <span>
+                            {hp} <small>/ {hpMax} PV</small>
+                          </span>
+                        ) : null}
+                      </div>
+                      {hp !== null && hpMax !== null ? (
+                        <HitPointsBar hp={hp} hpMax={hpMax} height={7} />
+                      ) : null}
+                    </MeText>
+                  </Me>
+                ) : characterName === null && map ? (
+                  <ChooseCharacter
+                    type="button"
+                    onClick={() => setIsChoosing(true)}
+                  >
+                    Choisir mon personnage
+                  </ChooseCharacter>
                 ) : null}
-              </MeText>
-            </Me>
-          ) : characterName === null && map ? (
-            <ChooseCharacter type="button" onClick={() => setIsChoosing(true)}>
-              Choisir mon personnage
-            </ChooseCharacter>
-          ) : null}
-          <Actions>
-            <Action
-              type="button"
-              disabled={!map}
-              isActive={popup === "dice"}
-              aria-expanded={popup === "dice"}
-              onClick={() => setPopup(popup === "dice" ? null : "dice")}
-            >
-              <Icon.Dice boxSize="20px" />
-              Dés
-            </Action>
-            <Action
-              type="button"
-              disabled={!map}
-              isActive={props.isPointing}
-              aria-pressed={props.isPointing}
-              title="Puis touchez l'endroit à montrer à tous"
-              onClick={() => props.setIsPointing(!props.isPointing)}
-            >
-              <Icon.Crosshair boxSize="20px" />
-              {props.isPointing ? "Touche" : "Pointer"}
-            </Action>
-            <Action type="button" disabled={!token} onClick={findMe}>
-              <Icon.Target boxSize="20px" />
-              Me trouver
-            </Action>
-            <Action
-              type="button"
-              isActive={chat.isOpen}
-              aria-label={
-                chat.hasUnreadMessages ? "Chat, nouveaux messages" : "Chat"
-              }
-              onClick={chat.toggle}
-            >
-              <Icon.MessageCircle boxSize="20px" />
-              Chat
-              {chat.hasUnreadMessages ? <Unread /> : null}
-            </Action>
-            <Action
-              type="button"
-              isActive={popup === "menu"}
-              aria-expanded={popup === "menu"}
-              onClick={() => setPopup(popup === "menu" ? null : "menu")}
-            >
-              <Icon.MoreHorizontal boxSize="20px" />
-              Plus
-            </Action>
-          </Actions>
-        </Surface>
+                <Actions>
+                  <Action
+                    type="button"
+                    disabled={!map}
+                    isActive={popup === "dice"}
+                    aria-expanded={popup === "dice"}
+                    onClick={() => setPopup(popup === "dice" ? null : "dice")}
+                  >
+                    <Icon.Dice boxSize="20px" />
+                    Dés
+                  </Action>
+                  <Action
+                    type="button"
+                    disabled={!map}
+                    isActive={props.isPointing}
+                    aria-pressed={props.isPointing}
+                    title="Puis touchez l'endroit à montrer à tous"
+                    onClick={() => props.setIsPointing(!props.isPointing)}
+                  >
+                    <Icon.Crosshair boxSize="20px" />
+                    {props.isPointing ? "Touche" : "Pointer"}
+                  </Action>
+                  <Action type="button" disabled={!token} onClick={findMe}>
+                    <Icon.Target boxSize="20px" />
+                    Me trouver
+                  </Action>
+                  <Action
+                    type="button"
+                    isActive={chat.isOpen}
+                    aria-label={
+                      chat.hasUnreadMessages
+                        ? "Chat, nouveaux messages"
+                        : "Chat"
+                    }
+                    onClick={chat.toggle}
+                  >
+                    <Icon.MessageCircle boxSize="20px" />
+                    Chat
+                    {chat.hasUnreadMessages ? <Unread /> : null}
+                  </Action>
+                  <Action
+                    type="button"
+                    isActive={popup === "menu"}
+                    aria-expanded={popup === "menu"}
+                    onClick={() => setPopup(popup === "menu" ? null : "menu")}
+                  >
+                    <Icon.MoreHorizontal boxSize="20px" />
+                    Plus
+                  </Action>
+                </Actions>
+              </>
+            )}
+          </Surface>
+        )}
       </Sheet>
       {isChoosing ? (
         <JoinCover>

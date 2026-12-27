@@ -6,7 +6,6 @@ import type { splashShareImageSharedSplashImageQuery } from "./__generated__/spl
 import { StyledModalBackdrop } from "./modal";
 import styled from "@emotion/styled/macro";
 import { buildApiUrl } from "./public-url";
-import { useViewerRole } from "./authenticated-app-shell";
 import { ds } from "./design-system";
 import { controlBase, floatingSurface } from "./ui";
 import { useShareTextAction } from "./hooks/use-share-text-action";
@@ -38,39 +37,83 @@ const LightBoxImage = styled.img`
   border-radius: ${ds.radii.md};
 `;
 
+/** Une image du wiki projetée seule : elle occupe tout l'écran. */
+const LONE_IMAGE = /^!\[\]\((\/outline\/images\/[^)\s]+)\)$/;
+
+export type SharedWithPlayers = {
+  title: string;
+  /** L'un ou l'autre : une image, ou un texte (Markdown). */
+  imageUrl: string | null;
+  text: string | null;
+  dismiss: () => void;
+};
+
 /**
- * Média montré aux joueurs en plein écran.
- *  - Joueurs : l'image recouvre la carte jusqu'à ce que le MJ la retire.
- *  - MJ : une simple vignette rappelle ce qui est montré, sans lui masquer
- *    la carte, avec un bouton pour la retirer.
+ * Ce que le MJ montre aux joueurs par-dessus leur carte. À appeler d'un seul
+ * endroit qui reste monté : la requête en direct se perdrait sinon quand son
+ * affichage change de place.
  */
+export const useSharedWithPlayers = (): SharedWithPlayers | null => {
+  const image = useQuery<splashShareImageSharedSplashImageQuery>(
+    SplashShareImage_SplashShareImageQuery
+  ).data?.sharedSplashImage;
+  const text =
+    useQuery<splashShareImageSharedTextQuery>(SharedTextQuery).data?.sharedText;
+  const splashShareImage = useSplashShareImageAction();
+  const shareText = useShareTextAction();
+
+  if (image) {
+    return {
+      title: "Image",
+      imageUrl: buildApiUrl(image.url),
+      text: null,
+      dismiss: () => splashShareImage(null),
+    };
+  }
+  if (text) {
+    const imagePath = LONE_IMAGE.exec(text.content)?.[1];
+    return {
+      title: text.title || (imagePath ? "Image du wiki" : "Passage du wiki"),
+      imageUrl: imagePath ? buildApiUrl(imagePath) : null,
+      text: imagePath ? null : text.content,
+      dismiss: () => shareText(null),
+    };
+  }
+  return null;
+};
+
+/**
+ * Rappel pour le MJ, là où « Écran des joueurs » n'est pas affiché
+ * (préparation, réglage de la grille).
+ */
+export const SharedWithPlayersCard = ({
+  shared,
+}: {
+  shared: SharedWithPlayers;
+}): React.ReactElement => {
+  return (
+    <SharedCard role="status">
+      {shared.imageUrl ? (
+        <SharedThumbnail src={shared.imageUrl} alt="" />
+      ) : null}
+      <SharedText style={{ paddingLeft: 8, minWidth: 0 }}>
+        <strong>Montré aux joueurs</strong>
+        <span>{shared.title}</span>
+      </SharedText>
+      <SharedDismiss onClick={shared.dismiss}>Retirer</SharedDismiss>
+    </SharedCard>
+  );
+};
+
+/** Média montré par le MJ : il recouvre la carte jusqu'à ce qu'il le retire. */
 export const SplashShareImage = (): React.ReactElement | null => {
-  const data = useQuery<splashShareImageSharedSplashImageQuery>(
+  const { data } = useQuery<splashShareImageSharedSplashImageQuery>(
     SplashShareImage_SplashShareImageQuery
   );
-  const splashShareImage = useSplashShareImageAction();
-  const role = useViewerRole();
-
-  const image = data.data?.sharedSplashImage;
+  const image = data?.sharedSplashImage;
   if (!image) {
     return null;
   }
-
-  if (role === "DM") {
-    return (
-      <SharedCard role="status">
-        <SharedThumbnail src={buildApiUrl(image.url)} alt="" />
-        <SharedText>
-          <strong>Montré aux joueurs</strong>
-          <span>Ce média recouvre leur carte.</span>
-        </SharedText>
-        <SharedDismiss onClick={() => splashShareImage(null)}>
-          Retirer
-        </SharedDismiss>
-      </SharedCard>
-    );
-  }
-
   return (
     <StyledModalBackdrop>
       <LightBoxImage src={buildApiUrl(image.url)} />
@@ -78,38 +121,15 @@ export const SplashShareImage = (): React.ReactElement | null => {
   );
 };
 
-/** Une image du wiki projetée seule : elle occupe tout l'écran. */
-const LONE_IMAGE = /^!\[\]\((\/outline\/images\/[^)\s]+)\)$/;
-
 /** Passage du wiki projeté par le MJ, par-dessus la carte des joueurs. */
 export const SplashShareText = (): React.ReactElement | null => {
-  const data = useQuery<splashShareImageSharedTextQuery>(SharedTextQuery);
-  const shareText = useShareTextAction();
-  const role = useViewerRole();
-
-  const text = data.data?.sharedText;
+  const { data } = useQuery<splashShareImageSharedTextQuery>(SharedTextQuery);
+  const text = data?.sharedText;
   if (!text) {
     return null;
   }
 
   const imagePath = LONE_IMAGE.exec(text.content)?.[1];
-
-  if (role === "DM") {
-    return (
-      <SharedCard role="status">
-        {imagePath ? (
-          <SharedThumbnail src={buildApiUrl(imagePath)} alt="" />
-        ) : null}
-        <SharedText style={{ paddingLeft: 8, minWidth: 0 }}>
-          <strong>Projeté aux joueurs</strong>
-          <span>
-            {text.title || (imagePath ? "Image du wiki" : "Passage du wiki")}
-          </span>
-        </SharedText>
-        <SharedDismiss onClick={() => shareText(null)}>Retirer</SharedDismiss>
-      </SharedCard>
-    );
-  }
 
   if (imagePath) {
     return (
