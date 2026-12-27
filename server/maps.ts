@@ -47,8 +47,55 @@ const prepareToken = (token: { [key: string]: unknown }) => {
   if (typeof token.visionMemory !== "boolean") {
     token.visionMemory = true;
   }
+  const { hp, hpMax } = applyHitPoints(NO_HIT_POINTS, {
+    hp: token.hp,
+    hpMax: token.hpMax,
+  });
+  token.hp = hp;
+  token.hpMax = hpMax;
+  token.showHpToPlayers = token.showHpToPlayers === true;
 
   return token;
+};
+
+/** Points de vie ; les deux à null quand on ne les suit pas. */
+export type HitPoints = { hp: number | null; hpMax: number | null };
+
+export const NO_HIT_POINTS: HitPoints = { hp: null, hpMax: null };
+
+const MAX_HIT_POINTS = 9999;
+
+const sanitizeHitPoints = (value: unknown, min: number): number | undefined =>
+  typeof value === "number" && Number.isFinite(value)
+    ? Math.min(MAX_HIT_POINTS, Math.max(min, Math.round(value)))
+    : undefined;
+
+/**
+ * Applique un changement de points de vie. Fixer un maximum sur un token qui
+ * n'en avait pas le met en pleine forme ; retirer le maximum arrête le suivi.
+ */
+export const applyHitPoints = (
+  current: HitPoints,
+  patch: { hp?: unknown; hpMax?: unknown }
+): HitPoints => {
+  if (patch.hpMax === null) return NO_HIT_POINTS;
+  const hpMax = sanitizeHitPoints(patch.hpMax, 1) ?? current.hpMax;
+  if (hpMax === null) return NO_HIT_POINTS;
+  const hp = sanitizeHitPoints(patch.hp, 0) ?? current.hp ?? hpMax;
+  return { hp: Math.min(hp, hpMax), hpMax };
+};
+
+/**
+ * Passer à zéro met à terre, en remonter relève. Hors de ces deux moments
+ * l'état choisi par le MJ n'est pas touché.
+ */
+export const getDownFromHitPoints = (
+  before: HitPoints,
+  after: HitPoints
+): boolean | undefined => {
+  if (after.hp === null) return undefined;
+  if (after.hp === 0) return before.hp === 0 ? undefined : true;
+  return before.hp === 0 ? false : undefined;
 };
 
 /**
@@ -142,7 +189,9 @@ export type MapTokenEntity = {
     id: string;
   };
   tokenImageId: string | null;
-};
+  /** Montrer ces points de vie aux joueurs (ceux des héros le sont toujours). */
+  showHpToPlayers: boolean;
+} & HitPoints;
 
 const prepareGrid = (
   grid: null | undefined | { [key: string]: unknown },
@@ -324,7 +373,13 @@ export type CombatParticipantEntity = {
    * carte. Un participant lié à un token utilise les états du token.
    */
   conditions: string[];
-};
+  /** Montrer ses points de vie aux joueurs, même s'il n'est pas un héros. */
+  showHpToPlayers: boolean;
+  /**
+   * Points de vie d'un participant sans token. Lié à un token, il utilise
+   * ceux du token (voir getCombatWithHitPoints).
+   */
+} & HitPoints;
 
 export type CombatState = {
   isActive: boolean;
@@ -383,6 +438,11 @@ const prepareCombat = (
               ? participant.isDown
               : false,
           conditions: sanitizeConditions(participant.conditions) ?? [],
+          ...applyHitPoints(NO_HIT_POINTS, {
+            hp: participant.hp,
+            hpMax: participant.hpMax,
+          }),
+          showHpToPlayers: participant.showHpToPlayers === true,
         })
       )
     : [];
@@ -396,6 +456,149 @@ const prepareCombat = (
         : null,
     participants,
   };
+};
+
+/** Le combat, avec les points de vie des tokens liés aux participants. */
+export const getCombatWithHitPoints = (map: {
+  tokens: Array<any>;
+  combat: CombatState;
+}): CombatState => ({
+  ...map.combat,
+  participants: map.combat.participants.map((participant) => {
+    const token = participant.tokenId
+      ? (map.tokens ?? []).find((token) => token.id === participant.tokenId)
+      : undefined;
+    return token
+      ? {
+          ...participant,
+          hp: token.hp ?? null,
+          hpMax: token.hpMax ?? null,
+          showHpToPlayers: token.showHpToPlayers === true,
+        }
+      : participant;
+  }),
+});
+
+/**
+ * Les joueurs voient les points de vie des héros ; ceux des autres seulement
+ * si le MJ a choisi de les montrer. Sinon ils ne leur sont pas envoyés.
+ */
+const hideParticipantHitPoints = (
+  participant: CombatParticipantEntity
+): CombatParticipantEntity =>
+  participant.faction === "hero" || participant.showHpToPlayers
+    ? participant
+    : { ...participant, ...NO_HIT_POINTS };
+
+const hideTokenHitPoints = <
+  T extends { id: string; tokenType: TokenType; showHpToPlayers?: boolean }
+>(
+  map: { combat: CombatState },
+  token: T
+): T => {
+  // en combat, c'est le camp qui dit s'il est un héros
+  const participant = map.combat.participants.find(
+    (participant) => participant.tokenId === token.id
+  );
+  const isHero = participant
+    ? participant.faction === "hero"
+    : token.tokenType === "character";
+  return isHero || token.showHpToPlayers
+    ? token
+    : { ...token, ...NO_HIT_POINTS };
+};
+
+/**
+ * Un ennemi à terre ne joue plus ; un héros à terre garde son tour (jets de
+ * sauvegarde contre la mort).
+ */
+const isSkipped = (participant: CombatParticipantEntity) =>
+  participant.isDown && participant.faction !== "hero";
+
+/** Le participant suivant (ou précédent) qui peut jouer. */
+export const findTurn = (
+  participants: Array<CombatParticipantEntity>,
+  currentIndex: number,
+  direction: 1 | -1
+): { index: number; wraps: boolean } => {
+  const count = participants.length;
+  // tout le monde est à terre : on avance quand même d'un cran
+  const canSkip = participants.some((participant) => !isSkipped(participant));
+  let index = currentIndex;
+  let wraps = false;
+  for (let step = 0; step < count; step++) {
+    index += direction;
+    if (index >= count || index < 0) {
+      index = (index + count) % count;
+      wraps = true;
+    }
+    if (!canSkip || !isSkipped(participants[index])) break;
+  }
+  return { index, wraps };
+};
+
+/** Les tokens tels que les joueurs les reçoivent. */
+export const getPlayerTokens = (map: {
+  tokens: Array<any>;
+  combat: CombatState;
+}): Array<any> =>
+  map.tokens
+    .filter((token) => token.isVisibleForPlayers)
+    .map((token) => hideTokenHitPoints(map, token));
+
+/** Le combat tel que les joueurs le reçoivent. */
+export const getPlayerCombat = (map: {
+  tokens: Array<any>;
+  combat: CombatState;
+}): CombatState => {
+  const combat = getCombatWithHitPoints(map);
+  const participants = combat.participants
+    .filter((participant) => participant.isVisibleForPlayers)
+    .map(hideParticipantHitPoints);
+  return {
+    ...combat,
+    participants,
+    // le tour d'un participant caché : les joueurs savent seulement que ce
+    // n'est pas le leur
+    currentParticipantId: participants.some(
+      (participant) => participant.id === combat.currentParticipantId
+    )
+      ? combat.currentParticipantId
+      : null,
+  };
+};
+
+const isTokenDown = (map: { tokens: Array<any> }, tokenId: string | null) =>
+  tokenId !== null &&
+  (map.tokens ?? []).some(
+    (token) => token.id === tokenId && token.isAlive === false
+  );
+
+/** « Élya » et « elya » désignent le même personnage d'une carte à l'autre. */
+export const normalizeCharacterName = (name: string) =>
+  name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+
+/** Ce participant est-il le personnage que joue cette personne ? */
+export const isPlayedBy = (
+  map: { tokens: Array<any> },
+  participant: CombatParticipantEntity,
+  characterName: string
+): boolean => {
+  if (participant.faction !== "hero") return false;
+  const wanted = normalizeCharacterName(characterName);
+  if (wanted === "") return false;
+  const token = participant.tokenId
+    ? (map.tokens ?? []).find((token) => token.id === participant.tokenId)
+    : undefined;
+  return (
+    normalizeCharacterName(participant.name) === wanted ||
+    (typeof token?.label === "string" &&
+      normalizeCharacterName(token.label) === wanted)
+  );
 };
 
 export type MapEntity = {
@@ -663,6 +866,30 @@ export class Maps {
     });
   }
 
+  /** Montre aux joueurs le brouillard tel que le MJ l'a enregistré. */
+  async publishSavedFog(id: string) {
+    return await this._processTask<MapEntity>(`map:${id}`, async () => {
+      const map = this._maps.find((map) => map.id === id);
+      if (!map) {
+        throw new Error(`Map with id "${id}" not found.`);
+      }
+      const folder = this._buildMapFolderPath(map.id);
+      const livePath = path.join(folder, "fog.live.png");
+      if (!map.fogProgressPath) {
+        await fs.remove(livePath);
+        return await this._updateMapSettings(map, {
+          fogLivePath: null,
+          fogLiveRevision: randomUUID(),
+        });
+      }
+      await fs.copy(path.join(folder, map.fogProgressPath), livePath);
+      return await this._updateMapSettings(map, {
+        fogLivePath: "fog.live.png",
+        fogLiveRevision: randomUUID(),
+      });
+    });
+  }
+
   async updateFogLiveImage(id: string, filePath: string) {
     return await this._processTask<MapEntity>(`map:${id}`, async () => {
       const map = this._maps.find((map) => map.id === id);
@@ -760,6 +987,8 @@ export class Maps {
       imageUrl?: string | null;
       lightType?: string | null;
       lightRadius?: number | null;
+      hp?: number | null;
+      hpMax?: number | null;
     }>
   ) {
     return await this._processTask<{ tokens: Array<any> }>(
@@ -793,6 +1022,8 @@ export class Maps {
             lightRadius: sanitizeLightRadius(props.lightRadius) ?? 4,
             visionRadius: 0,
             visionMemory: true,
+            ...applyHitPoints(NO_HIT_POINTS, props),
+            showHpToPlayers: false,
           };
 
           newTokens.push(token);
@@ -836,6 +1067,9 @@ export class Maps {
       lightRadius,
       visionRadius,
       visionMemory,
+      hp,
+      hpMax,
+      showHpToPlayers,
     }: {
       type?: string;
       x?: number;
@@ -865,6 +1099,9 @@ export class Maps {
       lightRadius?: unknown;
       visionRadius?: unknown;
       visionMemory?: unknown;
+      hp?: unknown;
+      hpMax?: unknown;
+      showHpToPlayers?: unknown;
     }
   ) {
     return await this._processTask<{ map: MapEntity; token: unknown }>(
@@ -933,6 +1170,20 @@ export class Maps {
         }
         if (tokenType !== undefined) {
           token.tokenType = tokenType;
+        }
+        const previousHitPoints: HitPoints = {
+          hp: token.hp ?? null,
+          hpMax: token.hpMax ?? null,
+        };
+        const hitPoints = applyHitPoints(previousHitPoints, { hp, hpMax });
+        token.hp = hitPoints.hp;
+        token.hpMax = hitPoints.hpMax;
+        if (typeof showHpToPlayers === "boolean") {
+          token.showHpToPlayers = showHpToPlayers;
+        }
+        if (isAlive === undefined) {
+          const isDown = getDownFromHitPoints(previousHitPoints, hitPoints);
+          if (isDown !== undefined) isAlive = !isDown;
         }
         if (isAlive !== undefined) {
           token.isAlive = isAlive;
@@ -1100,7 +1351,17 @@ export class Maps {
       const tokens = (map.tokens || []).filter(
         (token) => tokenIds.has(token.id) === false
       );
-      await this._updateMapSettings(map, { tokens });
+      // sans son token, un participant garde ses points de vie
+      const combat: CombatState = {
+        ...map.combat,
+        participants: getCombatWithHitPoints(map).participants.map(
+          (participant) =>
+            participant.tokenId !== null && tokenIds.has(participant.tokenId)
+              ? { ...participant, tokenId: null }
+              : participant
+        ),
+      };
+      await this._updateMapSettings(map, { tokens, combat });
       return tokenIds;
     });
   }
@@ -1115,6 +1376,8 @@ export class Maps {
       imageUrl: string | null;
       tokenId: string | null;
       isVisibleForPlayers: boolean;
+      hp?: number | null;
+      hpMax?: number | null;
     }>
   ) {
     return await this._processTask<MapEntity>(`map:${mapId}`, async () => {
@@ -1133,8 +1396,10 @@ export class Maps {
           imageUrl: participant.imageUrl,
           tokenId: participant.tokenId,
           isVisibleForPlayers: participant.isVisibleForPlayers,
-          isDown: false,
+          isDown: isTokenDown(map, participant.tokenId),
           conditions: [],
+          ...applyHitPoints(NO_HIT_POINTS, participant),
+          showHpToPlayers: false,
         })
       );
 
@@ -1159,6 +1424,8 @@ export class Maps {
       imageUrl: string | null;
       tokenId: string | null;
       isVisibleForPlayers: boolean;
+      hp?: number | null;
+      hpMax?: number | null;
     }
   ) {
     return await this._processTask<MapEntity>(`map:${mapId}`, async () => {
@@ -1176,8 +1443,10 @@ export class Maps {
         imageUrl: participant.imageUrl,
         tokenId: participant.tokenId,
         isVisibleForPlayers: participant.isVisibleForPlayers,
-        isDown: false,
+        isDown: isTokenDown(map, participant.tokenId),
         conditions: [],
+        ...applyHitPoints(NO_HIT_POINTS, participant),
+        showHpToPlayers: false,
       };
 
       const participants = [...map.combat.participants];
@@ -1256,30 +1525,44 @@ export class Maps {
 
       const combat: CombatState = {
         ...map.combat,
-        participants: reordered,
+        // un participant oublié dans la liste ne doit pas disparaître
+        participants: [
+          ...reordered,
+          ...map.combat.participants.filter(
+            (participant) => !orderedIds.includes(participant.id)
+          ),
+        ],
       };
 
       return await this._updateMapSettings(map, { combat });
     });
   }
 
-  async combatNextTurn(mapId: string) {
+  /**
+   * `expectedParticipantId` : ne rien faire si ce n'est plus son tour (le MJ
+   * et le joueur ont pu appuyer en même temps).
+   */
+  async combatNextTurn(mapId: string, expectedParticipantId?: string) {
     return await this._processTask<MapEntity>(`map:${mapId}`, async () => {
       const map = this.get(mapId);
       if (!map) {
         throw new Error(`Map with id "${mapId}" not found.`);
       }
       const { participants } = map.combat;
-      if (participants.length === 0) {
+      if (
+        participants.length === 0 ||
+        (expectedParticipantId !== undefined &&
+          expectedParticipantId !== map.combat.currentParticipantId)
+      ) {
         return map;
       }
 
       const currentIndex = participants.findIndex(
         (participant) => participant.id === map.combat.currentParticipantId
       );
-      const nextIndex =
-        currentIndex === -1 ? 0 : (currentIndex + 1) % participants.length;
-      const wrapsToStart = currentIndex !== -1 && nextIndex === 0;
+      const next = findTurn(participants, currentIndex, 1);
+      const nextIndex = next.index;
+      const wrapsToStart = currentIndex !== -1 && next.wraps;
 
       const combat: CombatState = {
         ...map.combat,
@@ -1314,15 +1597,15 @@ export class Maps {
         return await this._updateMapSettings(map, { combat });
       }
 
+      const { index: previousIndex, wraps: wrapsToEnd } = findTurn(
+        participants,
+        currentIndex,
+        -1
+      );
       // already at the very first turn of the very first round: nothing before that
-      if (map.combat.round === 1 && currentIndex === 0) {
+      if (map.combat.round === 1 && wrapsToEnd) {
         return map;
       }
-
-      const wrapsToEnd = currentIndex === 0;
-      const previousIndex = wrapsToEnd
-        ? participants.length - 1
-        : currentIndex - 1;
 
       const combat: CombatState = {
         ...map.combat,
@@ -1343,6 +1626,10 @@ export class Maps {
       isVisibleForPlayers?: boolean;
       isDown?: boolean;
       conditions?: unknown;
+      initiative?: number;
+      hp?: unknown;
+      hpMax?: unknown;
+      showHpToPlayers?: unknown;
     }
   ) {
     const conditions = sanitizeConditions(patch.conditions);
@@ -1352,7 +1639,18 @@ export class Maps {
         throw new Error(`Map with id "${mapId}" not found.`);
       }
 
-      const participants = map.combat.participants.map((participant) => {
+      const target = getCombatWithHitPoints(map).participants.find(
+        (participant) => participant.id === participantId
+      );
+      if (!target) return map;
+      const hitPoints = applyHitPoints(target, patch);
+      const showHpToPlayers =
+        typeof patch.showHpToPlayers === "boolean"
+          ? patch.showHpToPlayers
+          : target.showHpToPlayers;
+      const isDown = patch.isDown ?? getDownFromHitPoints(target, hitPoints);
+
+      let participants = map.combat.participants.map((participant) => {
         if (participant.id !== participantId) {
           return participant;
         }
@@ -1363,23 +1661,28 @@ export class Maps {
           ...(patch.isVisibleForPlayers !== undefined
             ? { isVisibleForPlayers: patch.isVisibleForPlayers }
             : {}),
-          ...(patch.isDown !== undefined ? { isDown: patch.isDown } : {}),
+          ...(isDown !== undefined ? { isDown } : {}),
           ...(conditions !== undefined ? { conditions } : {}),
+          ...(patch.initiative !== undefined
+            ? { initiative: Math.round(patch.initiative) }
+            : {}),
+          ...hitPoints,
+          showHpToPlayers,
         };
       });
+      // une initiative saisie (dés lancés sur la table) replace dans l'ordre
+      if (patch.initiative !== undefined) {
+        participants = [...participants].sort(
+          (a, b) => b.initiative - a.initiative
+        );
+      }
 
       const combat: CombatState = { ...map.combat, participants };
 
       // Keep the linked map token in sync: visibility and alive/down state
       // are mirrored between a participant and its token.
-      const target = map.combat.participants.find(
-        (participant) => participant.id === participantId
-      );
       let tokens = map.tokens;
-      if (
-        target?.tokenId &&
-        (patch.isVisibleForPlayers !== undefined || patch.isDown !== undefined)
-      ) {
+      if (target.tokenId) {
         tokens = (map.tokens || []).map((token) =>
           token.id === target.tokenId
             ? {
@@ -1387,9 +1690,9 @@ export class Maps {
                 ...(patch.isVisibleForPlayers !== undefined
                   ? { isVisibleForPlayers: patch.isVisibleForPlayers }
                   : {}),
-                ...(patch.isDown !== undefined
-                  ? { isAlive: !patch.isDown }
-                  : {}),
+                ...(isDown !== undefined ? { isAlive: !isDown } : {}),
+                ...hitPoints,
+                showHpToPlayers,
               }
             : token
         );

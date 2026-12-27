@@ -12,7 +12,8 @@ import type {
   WeatherSettings,
   MapRoom,
 } from "./maps";
-import { normalizeWeatherSettings } from "./maps";
+import { isPlayedBy, normalizeWeatherSettings } from "./maps";
+import type { UserRecord } from "./user";
 import * as auth from "./auth";
 import type { Settings } from "./settings";
 import { invalidateResourcesRT } from "./live-query-store";
@@ -30,6 +31,10 @@ type MapsDependency = {
 
 type SettingsDependency = {
   settings: Settings;
+};
+
+type UserDependency = auth.SessionDependency & {
+  user: { get: (id: string) => UserRecord | null };
 };
 
 export const updateManyMapToken = (params: {
@@ -96,6 +101,8 @@ export const addManyMapToken = (params: {
     tokenImageId?: null | string;
     lightType?: string | null;
     lightRadius?: number | null;
+    hp?: number | null;
+    hpMax?: number | null;
   }>;
 }) =>
   pipe(
@@ -485,6 +492,8 @@ type CombatParticipantInput = {
   imageUrl: string | null;
   tokenId: string | null;
   isVisibleForPlayers: boolean;
+  hp?: number | null;
+  hpMax?: number | null;
 };
 
 export const combatStart = (params: {
@@ -584,6 +593,89 @@ export const combatNextTurn = (params: { mapId: string }) =>
     RT.map((updatedMap): CombatResult => ({ updatedMap }))
   );
 
+/** « J'ai fini » : un joueur passe la main, seulement si c'est son tour. */
+export const combatEndMyTurn = (params: { mapId: string }) =>
+  pipe(
+    auth.requireAuth(),
+    RT.chainW(() => RT.ask<MapsDependency & UserDependency>()),
+    RT.chain((deps) => () => async () => {
+      const map = deps.maps.get(params.mapId);
+      const characterName =
+        deps.user.get(deps.session.id)?.characterName ?? null;
+      const current = map?.combat.participants.find(
+        (participant) => participant.id === map.combat.currentParticipantId
+      );
+      if (
+        !map ||
+        !current ||
+        characterName === null ||
+        !isPlayedBy(map, current, characterName)
+      ) {
+        throw new Error("Ce n'est pas votre tour.");
+      }
+      return deps.maps.combatNextTurn(params.mapId, current.id);
+    }),
+    RT.chainW((map) =>
+      pipe(
+        invalidateResourcesRT([`Map:${map.id}`]),
+        RT.map(() => map)
+      )
+    ),
+    RT.map((updatedMap): CombatResult => ({ updatedMap }))
+  );
+
+/**
+ * Lance une carte sans attendre que l'écran du MJ l'ait dessinée : c'est le
+ * brouillard enregistré qui part, jamais une carte à découvert par erreur.
+ */
+export const launchMap = (params: { mapId: string }) =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.ask<MapsDependency & SettingsDependency>()),
+    RT.chainW((deps) => () => async () => {
+      const map = await deps.maps.publishSavedFog(params.mapId);
+      deps.settings.set("currentMapId", map.id);
+      return map;
+    }),
+    RT.chainW((map) =>
+      pipe(
+        invalidateResourcesRT([`Map:${map.id}`, "Query.activeMap"]),
+        RT.map(() => map)
+      )
+    )
+  );
+
+/** Cartes préparées pour la séance, dans l'ordre choisi par le MJ. */
+export const getSessionScenes = () =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.ask<MapsDependency & SettingsDependency>()),
+    RT.map((deps) =>
+      deps.settings
+        .get("sessionSceneIds")
+        .map((id) => deps.maps.get(id))
+        .filter((map): map is MapEntity => map !== null)
+    )
+  );
+
+export const updateSessionScenes = (params: {
+  mapIds: ReadonlyArray<string>;
+}) =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.ask<MapsDependency & SettingsDependency>()),
+    RT.chainW((deps) => () => async () => {
+      deps.settings.set(
+        "sessionSceneIds",
+        Array.from(new Set(params.mapIds)).filter(
+          (id) => deps.maps.get(id) !== null
+        )
+      );
+    }),
+    RT.chainW(() => invalidateResourcesRT(["Query.sessionScenes"])),
+    RT.chainW(() => getSessionScenes())
+  );
+
 export const combatPreviousTurn = (params: { mapId: string }) =>
   pipe(
     auth.requireAdmin(),
@@ -607,6 +699,10 @@ export const combatUpdateParticipant = (params: {
     isVisibleForPlayers?: boolean;
     isDown?: boolean;
     conditions?: ReadonlyArray<string>;
+    initiative?: number;
+    hp?: number;
+    hpMax?: number | null;
+    showHpToPlayers?: boolean;
   };
 }) =>
   pipe(

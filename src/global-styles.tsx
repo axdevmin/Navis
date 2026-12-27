@@ -41,6 +41,12 @@ export const globalStyles = css`
     touch-action: none;
   }
 
+  /* plateau au repos (voir BoardOverlay) */
+  .navis-hide-cursor,
+  .navis-hide-cursor * {
+    cursor: none !important;
+  }
+
   .user-select-disabled {
     * {
       user-select: none !important;
@@ -161,7 +167,7 @@ export const globalStyles = css`
 
   .chakra-input::placeholder,
   .chakra-textarea::placeholder {
-    color: rgba(255, 255, 255, 0.25) !important;
+    color: ${ds.colors.textMuted} !important;
   }
 
   .chakra-switch__track[data-checked] {

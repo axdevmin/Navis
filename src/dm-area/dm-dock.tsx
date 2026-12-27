@@ -1,0 +1,307 @@
+import * as React from "react";
+import graphql from "babel-plugin-relay/macro";
+import { useFragment } from "relay-hooks";
+import styled from "@emotion/styled/macro";
+import { ds } from "../design-system";
+import { controlBase, floatingSurface } from "../ui";
+import * as Icon from "../feather-icons";
+import { ChatToggleContext } from "../authenticated-app-shell";
+import { usePropertiesPanel, useSelectedItems } from "../shared-token-state";
+import { CombatTracker } from "./combat/combat-tracker";
+import { MapNotesPanel } from "./map-notes";
+import { TokenPanel } from "./token-panel";
+import {
+  OPEN_WIKI_SPACE_EVENT,
+  useWikiState,
+  WikiPanel,
+} from "./wiki/wiki-panel";
+import { dmDock_MapFragment$key } from "./__generated__/dmDock_MapFragment.graphql";
+
+export type DockTab = "token" | "combat" | "notes" | "wiki" | "chat";
+
+export type DockState = {
+  /** Onglet choisi par le MJ ; `null` : panneau fermé. */
+  tab: DockTab | null;
+  /** Un token est sélectionné : ses réglages passent devant cet onglet. */
+  isTokenForced: boolean;
+};
+
+export const DOCK_WIDTH = 340;
+
+const DmDockMapFragment = graphql`
+  fragment dmDock_MapFragment on Map {
+    id
+    description
+    combat {
+      isActive
+    }
+    ...tokenPanel_MapFragment
+    ...combatTracker_MapFragment
+    ...mapNotes_MapFragment
+  }
+`;
+
+const TABS: ReadonlyArray<{
+  id: DockTab;
+  label: string;
+  icon: typeof Icon.Book;
+}> = [
+  { id: "token", label: "Token", icon: Icon.Users },
+  { id: "combat", label: "Combat", icon: Icon.Swords },
+  { id: "notes", label: "Notes", icon: Icon.FileText },
+  { id: "wiki", label: "Wiki", icon: Icon.Book },
+  { id: "chat", label: "Chat", icon: Icon.MessageCircle },
+];
+
+export const getActiveDockTab = (
+  state: DockState,
+  isCombatActive: boolean
+): DockTab | null =>
+  state.isTokenForced
+    ? "token"
+    : state.tab === "combat" && !isCombatActive
+    ? null
+    : state.tab;
+
+/** Panneau de droite du MJ : fermé, il ne reste que ses onglets. */
+export const DmDock = (props: {
+  map: dmDock_MapFragment$key;
+  state: DockState;
+  setState: React.Dispatch<React.SetStateAction<DockState>>;
+  getDropPoint: () => [number, number];
+  expandedParticipantId: string | null;
+  setExpandedParticipantId: (participantId: string | null) => void;
+}): React.ReactElement => {
+  const { state, setState } = props;
+  const map = useFragment(DmDockMapFragment, props.map);
+  const chat = React.useContext(ChatToggleContext);
+  const wikiState = useWikiState();
+  const [selectedItems] = useSelectedItems();
+  const [arePropertiesHidden] = usePropertiesPanel();
+
+  const activeTab = getActiveDockTab(state, map.combat.isActive);
+  const open = (tab: DockTab | null) => setState({ tab, isTokenForced: false });
+
+  const isTokenForced = selectedItems.size > 0 && !arePropertiesHidden;
+  React.useEffect(() => {
+    setState((state) => ({ ...state, isTokenForced }));
+    // chaque nouvelle sélection ramène le token devant
+  }, [selectedItems, isTokenForced, setState]);
+
+  // le chat ne compte plus ses messages comme non lus quand il est affiché
+  const isChatShown = activeTab === "chat";
+  React.useEffect(() => {
+    if (chat.isOpen !== isChatShown) chat.toggle();
+  }, [chat, isChatShown]);
+
+  const { showSpace } = wikiState;
+  React.useEffect(() => {
+    const listener = () => {
+      showSpace();
+      setState({ tab: "wiki", isTokenForced: false });
+    };
+    window.addEventListener(OPEN_WIKI_SPACE_EVENT, listener);
+    return () => window.removeEventListener(OPEN_WIKI_SPACE_EVENT, listener);
+  }, [showSpace, setState]);
+
+  const tabs = TABS.filter((tab) => tab.id !== "combat" || map.combat.isActive);
+  const hasBadge = (tab: DockTab) =>
+    (tab === "chat" && chat.hasUnreadMessages) ||
+    (tab === "notes" && map.description.trim() !== "");
+  const getLabel = (tab: { id: DockTab; label: string }) =>
+    tab.id === "chat" && chat.hasUnreadMessages
+      ? "Chat, nouveaux messages"
+      : tab.label;
+
+  if (activeTab === null) {
+    return (
+      <Closed role="tablist" aria-label="Panneau du MJ">
+        {tabs.map((tab) => (
+          <ClosedTab
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={false}
+            aria-label={getLabel(tab)}
+            hasBadge={hasBadge(tab.id)}
+            isUnread={tab.id === "chat"}
+            onClick={() => open(tab.id)}
+          >
+            <tab.icon boxSize="18px" />
+            {tab.label}
+          </ClosedTab>
+        ))}
+      </Closed>
+    );
+  }
+
+  return (
+    <Panel>
+      <Tabs role="tablist" aria-label="Panneau du MJ">
+        {tabs.map((tab) => (
+          <Tab
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={tab.id === activeTab}
+            aria-label={getLabel(tab)}
+            hasBadge={hasBadge(tab.id) && tab.id !== activeTab}
+            isUnread={tab.id === "chat"}
+            onClick={() => open(tab.id)}
+          >
+            {tab.label}
+          </Tab>
+        ))}
+        <Close
+          type="button"
+          title="Fermer le panneau"
+          aria-label="Fermer le panneau"
+          onClick={() => open(null)}
+        >
+          <Icon.X boxSize="16px" />
+        </Close>
+      </Tabs>
+      <Body role="tabpanel">
+        {activeTab === "token" ? (
+          <TokenPanel map={map} />
+        ) : activeTab === "combat" ? (
+          <CombatTracker
+            map={map}
+            expandedId={props.expandedParticipantId}
+            setExpandedId={props.setExpandedParticipantId}
+          />
+        ) : activeTab === "notes" ? (
+          <MapNotesPanel map={map} />
+        ) : activeTab === "wiki" ? (
+          <WikiPanel
+            mapId={map.id}
+            getDropPoint={props.getDropPoint}
+            close={() => open(null)}
+            state={wikiState}
+          />
+        ) : (
+          chat.renderChat()
+        )}
+      </Body>
+    </Panel>
+  );
+};
+
+const badge = (p: { hasBadge: boolean; isUnread: boolean }) =>
+  p.hasBadge
+    ? `
+    &::after {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: ${p.isUnread ? ds.colors.accent : ds.colors.textMuted};
+    }`
+    : "";
+
+const Panel = styled.div`
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: ${ds.zIndex.aside + 2};
+  display: flex;
+  flex-direction: column;
+  width: ${DOCK_WIDTH}px;
+  max-width: 100%;
+  border-left: 1px solid ${ds.colors.border};
+  background: ${ds.colors.surface};
+  color: ${ds.colors.textPrimary};
+  font-family: ${ds.font.sans};
+`;
+
+const Tabs = styled.div`
+  display: flex;
+  flex-shrink: 0;
+  align-items: stretch;
+  height: 48px;
+  padding: 0 6px 0 8px;
+  border-bottom: 1px solid ${ds.colors.border};
+`;
+
+const Tab = styled.button<{ hasBadge: boolean; isUnread: boolean }>`
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: ${ds.colors.textSecondary};
+  font-family: ${ds.font.sans};
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+
+  &:hover {
+    color: ${ds.colors.textPrimary};
+  }
+
+  &[aria-selected="true"] {
+    border-bottom-color: ${ds.colors.accent};
+    color: ${ds.colors.textPrimary};
+    font-weight: 600;
+  }
+
+  ${badge}
+`;
+
+const Close = styled.button`
+  ${controlBase}
+  align-self: center;
+  justify-content: center;
+  width: 32px;
+  padding: 0;
+`;
+
+const Body = styled.div`
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+`;
+
+const Closed = styled.div`
+  ${floatingSurface}
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: ${ds.zIndex.aside};
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px;
+`;
+
+const ClosedTab = styled.button<{ hasBadge: boolean; isUnread: boolean }>`
+  ${controlBase}
+  position: relative;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  width: 52px;
+  height: 50px;
+  padding: 0;
+  font-size: 11px;
+
+  ${badge}
+  &::after {
+    position: absolute;
+    top: 7px;
+    left: calc(50% + 11px);
+  }
+
+  @media (max-width: 720px), (max-height: 700px) {
+    width: 38px;
+    height: 38px;
+    font-size: 0;
+    gap: 0;
+  }
+`;

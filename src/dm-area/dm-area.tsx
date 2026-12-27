@@ -137,6 +137,20 @@ const Content = ({
   onLogout: () => void;
 }): React.ReactElement => {
   const [loadedMapId, setLoadedMapId] = useLoadedMapId();
+  /** Carte lancée en direct : son brouillard vient de partir en entier. */
+  const [launched, setLaunched] = React.useState<{ mapId: string } | null>(
+    null
+  );
+  const loadMap = (mapId: string) => {
+    setLaunched(null);
+    setMode({ title: "EDIT_MAP" });
+    setLoadedMapId(mapId);
+  };
+  const onLaunched = (mapId: string) => {
+    setLaunched({ mapId });
+    setMode({ title: "EDIT_MAP" });
+    setLoadedMapId(mapId);
+  };
   const randomBackground = useRandomBackground();
 
   const dmAreaResponse = useQuery<dmArea_MapQuery>(
@@ -344,14 +358,12 @@ const Content = ({
             }}
             canClose={dmAreaResponse.data?.map !== null}
             loadedMapId={loadedMapId}
-            liveMapId={dmAreaResponse.data?.map?.id ?? null}
+            liveMapId={dmAreaResponse.data?.activeMap?.id ?? null}
             closeModal={() => {
               setMode({ title: "EDIT_MAP" });
             }}
-            setLoadedMapId={(loadedMapId) => {
-              setMode({ title: "EDIT_MAP" });
-              setLoadedMapId(loadedMapId);
-            }}
+            setLoadedMapId={loadMap}
+            onLaunched={onLaunched}
           />
         ) : null}
         {dmAreaResponse.error ? (
@@ -610,7 +622,9 @@ const Content = ({
                 saveFogProgress={saveFogProgress}
                 hideMap={hideMap}
                 showMapModal={showMapModal}
-                loadMap={setLoadedMapId}
+                loadMap={loadMap}
+                launched={launched}
+                onLaunched={onLaunched}
                 openMediaLibrary={(tab) => {
                   setMode({ title: "MEDIA_LIBRARY", tab });
                 }}

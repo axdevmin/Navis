@@ -7,6 +7,7 @@ import { LibraryHeader, LibraryTab } from "./library/library-tabs";
 import * as Icon from "../feather-icons";
 import { Input, InputGroup } from "../input";
 import * as Button from "../button";
+import { LaunchMap } from "./launch-map";
 import * as ScrollableList from "./components/scrollable-list";
 import { generateSHA256FileHash } from "../crypto";
 import { useSelectFileDialog } from "../hooks/use-select-file-dialog";
@@ -84,6 +85,7 @@ type SelectMapModalProps = {
   onSelectTab: (tab: LibraryTab) => void;
   closeModal: () => void;
   setLoadedMapId: (id: string) => void;
+  onLaunched: (id: string) => void;
   liveMapId: null | string;
   loadedMapId: null | string;
   canClose: boolean;
@@ -258,6 +260,8 @@ const ActiveMap = (props: {
   activeMap: selectMapModal_ActiveMap_MapFragment$key;
   setModalState: React.Dispatch<React.SetStateAction<ModalStates | null>>;
   setLoadedMapId: (loadedMapId: string) => void;
+  isLive: boolean;
+  onLaunched: (mapId: string) => void;
   updateDescription: (mapId: string, description: string) => void;
 }): React.ReactElement => {
   const activeMap = useFragment(
@@ -296,6 +300,8 @@ const ActiveMap = (props: {
         <Button.Tertiary
           iconOnly
           small
+          title="Renommer la carte"
+          aria-label="Renommer la carte"
           onClick={() => {
             props.setModalState({
               type: ModalType.EDIT_TITLE,
@@ -389,16 +395,29 @@ const ActiveMap = (props: {
             <span>Supprimer</span>
           </Button.Tertiary>
         </div>
-        <div style={{ marginLeft: "auto" }}>
-          <Button.Primary
+        <div
+          style={{
+            marginLeft: "auto",
+            display: "flex",
+            flexWrap: "wrap",
+            justifyContent: "flex-end",
+            alignItems: "center",
+            gap: 14,
+          }}
+        >
+          <Button.Secondary
+            big
             tabIndex={1}
+            title="Ouvrir la carte sans la montrer aux joueurs"
             onClick={() => {
               props.setLoadedMapId(activeMap.id);
             }}
           >
-            <Icon.Check boxSize="20px" />
-            <span>Charger la carte</span>
-          </Button.Primary>
+            {props.isLive ? "Ouvrir" : "Ouvrir sans projeter"}
+          </Button.Secondary>
+          {props.isLive ? null : (
+            <LaunchMap mapId={activeMap.id} onLaunched={props.onLaunched} />
+          )}
         </div>
       </div>
     </Modal.Content>
@@ -416,6 +435,7 @@ const SelectMapModal_ActiveMapQuery = graphql`
 export const SelectMapModal = ({
   closeModal,
   setLoadedMapId,
+  onLaunched,
   liveMapId,
   loadedMapId,
   canClose,
@@ -586,6 +606,8 @@ export const SelectMapModal = ({
               <ActiveMap
                 activeMap={activeMapResponse.data.map}
                 setLoadedMapId={setLoadedMapId}
+                isLive={activeMapId === liveMapId}
+                onLaunched={onLaunched}
                 setModalState={setModalState}
                 updateDescription={(mapId, description) =>
                   mapUpdateDescription({

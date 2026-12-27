@@ -33,6 +33,21 @@ const mapMap = (map) => {
   };
 };
 
+/**
+ * Ce qu'un joueur a le droit de recevoir : ni les tokens cachés, ni les points
+ * de vie des créatures, ni le détail du combat.
+ */
+const mapForRole = (map, role) => {
+  if (role === "DM" || !map) return mapMap(map);
+  const { combat, description, rooms, ...rest } = map;
+  return mapMap({
+    ...rest,
+    tokens: (map.tokens || [])
+      .filter((token) => token.isVisibleForPlayers)
+      .map(({ hp, hpMax, ...token }) => token),
+  });
+};
+
 module.exports = ({ roleMiddleware, maps, settings, emitter }) => {
   const router = express.Router();
 
@@ -245,7 +260,7 @@ module.exports = ({ roleMiddleware, maps, settings, emitter }) => {
       error: null,
       data: {
         currentMapId: settings.get("currentMapId"),
-        maps: maps.getAll().map(mapMap),
+        maps: maps.getAll().map((map) => mapForRole(map, req.role)),
       },
     });
   });
@@ -370,6 +385,9 @@ module.exports = ({ roleMiddleware, maps, settings, emitter }) => {
         lightRadius: req.body.lightRadius,
         visionRadius: req.body.visionRadius,
         visionMemory: req.body.visionMemory,
+        hp: req.body.hp,
+        hpMax: req.body.hpMax,
+        showHpToPlayers: req.body.showHpToPlayers,
       };
     }
 
@@ -379,7 +397,7 @@ module.exports = ({ roleMiddleware, maps, settings, emitter }) => {
         res.json({
           error: null,
           data: {
-            map: mapMap(map),
+            map: mapForRole(map, req.role),
           },
         });
         emitter.emit("invalidate", `Map:${map.id}`);

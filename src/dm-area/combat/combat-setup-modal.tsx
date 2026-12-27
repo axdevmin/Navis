@@ -47,6 +47,12 @@ const CombatSetupModalMapFragment = graphql`
       color
       imageUrl
       isVisibleForPlayers
+      hp
+      hpMax
+      tokenImage {
+        id
+        url
+      }
     }
   }
 `;
@@ -56,22 +62,8 @@ const CombatStartMutation = graphql`
     combatStart(input: $input) {
       updatedMap {
         id
-        combat {
-          isActive
-          round
-          currentParticipantId
-          participants {
-            id
-            name
-            faction
-            initiative
-            color
-            imageUrl
-            isVisibleForPlayers
-            isDown
-            conditions
-          }
-        }
+        ...combatBar_MapFragment
+        ...combatTracker_MapFragment
       }
     }
   }
@@ -86,6 +78,22 @@ type DraftParticipant = {
   tokenId: string | null;
   isVisibleForPlayers: boolean;
   included: boolean;
+  /** Saisie libre ; vide : points de vie non suivis. */
+  hpMax: string;
+  /** Points de vie actuels du token, s'ils sont déjà suivis. */
+  current: { hp: number; hpMax: number } | null;
+};
+
+const withoutHitPoints = { hpMax: "", current: null };
+
+/** Un maximum inchangé garde les blessures déjà notées sur le token. */
+const getHitPoints = (draft: DraftParticipant) => {
+  const hpMax = parseInt(draft.hpMax, 10);
+  if (Number.isNaN(hpMax) || hpMax <= 0) return {};
+  return {
+    hpMax,
+    hp: draft.current?.hpMax === hpMax ? draft.current.hp : hpMax,
+  };
 };
 
 let draftKeyCounter = 0;
@@ -147,12 +155,36 @@ const NameInput = styled.input`
   }
 `;
 
+const HitPointsInput = styled.input`
+  width: 52px;
+  height: 26px;
+  border: 1px solid ${ds.colors.border};
+  border-radius: ${ds.radii.sm};
+  outline: none;
+  background: transparent;
+  color: ${ds.colors.textPrimary};
+  font-family: ${ds.font.sans};
+  font-size: 13px;
+  text-align: center;
+
+  &::placeholder {
+    color: ${ds.colors.textMuted};
+  }
+
+  &:focus {
+    border-color: ${ds.colors.accentBorder};
+  }
+`;
+
 const FactionButtons = styled.div`
   display: flex;
   gap: 2px;
 `;
 
-const FactionButton = styled.button<{ isActive: boolean; factionColor: string }>`
+const FactionButton = styled.button<{
+  isActive: boolean;
+  factionColor: string;
+}>`
   display: flex;
   align-items: center;
   justify-content: center;
@@ -161,8 +193,7 @@ const FactionButton = styled.button<{ isActive: boolean; factionColor: string }>
   border-radius: ${ds.radii.sm};
   cursor: pointer;
   font-size: 12px;
-  border: 1px solid
-    ${(p) => (p.isActive ? p.factionColor : ds.colors.border)};
+  border: 1px solid ${(p) => (p.isActive ? p.factionColor : ds.colors.border)};
   background: ${(p) => (p.isActive ? `${p.factionColor}33` : "transparent")};
 
   &:hover {
@@ -282,9 +313,8 @@ export const CombatSetupModal = (props: {
   onClose: () => void;
 }): React.ReactElement => {
   const map = useFragment(CombatSetupModalMapFragment, props.map);
-  const [startCombat] = useMutation<combatSetupModal_StartMutation>(
-    CombatStartMutation
-  );
+  const [startCombat] =
+    useMutation<combatSetupModal_StartMutation>(CombatStartMutation);
   const { data: libraryData } =
     useQuery<combatSetupModal_LibraryCharactersQuery>(LibraryCharactersQuery);
 
@@ -298,10 +328,16 @@ export const CombatSetupModal = (props: {
         name: token.label || "Sans nom",
         faction: defaultFactionForTokenType(token.tokenType),
         color: token.color,
-        imageUrl: token.imageUrl,
+        imageUrl: token.tokenImage?.url ?? token.imageUrl,
         tokenId: token.id,
         isVisibleForPlayers: token.isVisibleForPlayers,
-        included: token.tokenType === "character" || token.tokenType === "creature",
+        included:
+          token.tokenType === "character" || token.tokenType === "creature",
+        hpMax: token.hpMax != null ? String(token.hpMax) : "",
+        current:
+          token.hp != null && token.hpMax != null
+            ? { hp: token.hp, hpMax: token.hpMax }
+            : null,
       }))
   );
 
@@ -325,6 +361,7 @@ export const CombatSetupModal = (props: {
       tokenId: null,
       isVisibleForPlayers: true,
       included: true,
+      ...withoutHitPoints,
     });
     setManualName("");
   };
@@ -339,8 +376,8 @@ export const CombatSetupModal = (props: {
         </Modal.Header>
         <Modal.Body style={{ maxHeight: "70vh", overflowY: "auto" }}>
           <HelpText>
-            Cochez les participants ci-dessous, ajustez leur camp, ou ajoutez
-            un personnage de la bibliothèque ou un nom manuellement.
+            Cochez les participants ci-dessous, ajustez leur camp, ou ajoutez un
+            personnage de la bibliothèque ou un nom manuellement.
           </HelpText>
           {libraryData && libraryData.libraryCharacters.length > 0 ? (
             <LibrarySection>
@@ -362,6 +399,7 @@ export const CombatSetupModal = (props: {
                           tokenId: null,
                           isVisibleForPlayers: true,
                           included: true,
+                          ...withoutHitPoints,
                         })
                       }
                     >
@@ -406,6 +444,7 @@ export const CombatSetupModal = (props: {
                   tokenId: null,
                   isVisibleForPlayers: true,
                   included: true,
+                  ...withoutHitPoints,
                 });
                 return;
               }
@@ -422,6 +461,7 @@ export const CombatSetupModal = (props: {
                 tokenId: null,
                 isVisibleForPlayers: true,
                 included: true,
+                ...withoutHitPoints,
               });
             }}
           >
@@ -459,6 +499,23 @@ export const CombatSetupModal = (props: {
                         )
                       )
                     }
+                  />
+                  <HitPointsInput
+                    value={participant.hpMax}
+                    inputMode="numeric"
+                    placeholder="PV"
+                    title="Points de vie maximum (facultatif)"
+                    aria-label={`Points de vie de ${participant.name}`}
+                    onChange={(ev) => {
+                      const hpMax = ev.target.value
+                        .replace(/\D/g, "")
+                        .slice(0, 4);
+                      setParticipants((current) =>
+                        current.map((p) =>
+                          p.key === participant.key ? { ...p, hpMax } : p
+                        )
+                      );
+                    }}
                   />
                   <FactionButtons>
                     {FACTION_ORDER.map((faction) => (
@@ -535,6 +592,7 @@ export const CombatSetupModal = (props: {
                             imageUrl: p.imageUrl,
                             tokenId: p.tokenId,
                             isVisibleForPlayers: p.isVisibleForPlayers,
+                            ...getHitPoints(p),
                           })),
                         },
                       },

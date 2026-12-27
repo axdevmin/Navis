@@ -100,7 +100,6 @@ import {
   SharedTokenStateStoreContext,
 } from "../shared-token-state";
 import { BackupsModal } from "./backups-modal";
-import { SharedTokenMenu } from "../shared-token-menu";
 import { dmMap_DMMapFragment$key } from "./__generated__/dmMap_DMMapFragment.graphql";
 import { dmMap_ShowGridSettingsPopupMapFragment$key } from "./__generated__/dmMap_ShowGridSettingsPopupMapFragment.graphql";
 import { dmMap_ShowGridSettingsPopupGridFragment$key } from "./__generated__/dmMap_ShowGridSettingsPopupGridFragment.graphql";
@@ -109,7 +108,7 @@ import { dmMap_VisionFragment$key } from "./__generated__/dmMap_VisionFragment.g
 import { dmMap_mapUpdateGridMutation } from "./__generated__/dmMap_mapUpdateGridMutation.graphql";
 import { dmMap_GridConfigurator_MapFragment$key } from "./__generated__/dmMap_GridConfigurator_MapFragment.graphql";
 import { dmMap_MapPingMutation } from "./__generated__/dmMap_MapPingMutation.graphql";
-import { dmMap_RollDiceMutation } from "./__generated__/dmMap_RollDiceMutation.graphql";
+import { dmMap_CombatEndMutation } from "./__generated__/dmMap_CombatEndMutation.graphql";
 import {
   WeatherControls,
   WEATHER_OPTIONS,
@@ -123,9 +122,19 @@ import {
   PaletteCommand,
   OPEN_COMMAND_PALETTE_EVENT,
 } from "./command-palette";
-import { Kbd, hasModKey, controlBase, floatingSurface } from "../ui";
-import { MapNotesButton } from "./map-notes";
-import { WikiButton } from "./wiki/wiki-panel";
+import { Kbd, MOD_KEY, hasModKey, controlBase, floatingSurface } from "../ui";
+import {
+  DmDock,
+  DockState,
+  DockTab,
+  DOCK_WIDTH,
+  getActiveDockTab,
+} from "./dm-dock";
+import { DmPresence } from "./dm-presence";
+import { ToggleRow } from "../token-inspector";
+import { PlayersScreen, SyncMode } from "./players-screen";
+import { Preparation } from "./preparation";
+import { DicePicker, DICE_TYPES, useRollDice } from "../dice-picker";
 import {
   CAPTURE_SESSION_EVENT,
   OPEN_SESSION_RECORDER_EVENT,
@@ -155,13 +164,11 @@ import { ErrorBoundary } from "../error-boundary";
 import { UpdateTokenContext } from "../update-token-context";
 import { IsDungeonMasterContext } from "../is-dungeon-master-context";
 import { LazyLoadedMapView } from "../lazy-loaded-map-view";
-import { CombatTracker } from "./combat/combat-tracker";
+import { CombatBar } from "./combat/combat-bar";
 import { CombatSetupModal } from "./combat/combat-setup-modal";
-import { dmMap_CombatButton_MapFragment$key } from "./__generated__/dmMap_CombatButton_MapFragment.graphql";
+import { dmMap_CombatSetup_MapFragment$key } from "./__generated__/dmMap_CombatSetup_MapFragment.graphql";
 
 type ToolMapRecord = {
-  /** Le panneau de l'outil reste ouvert tant que l'outil est actif. */
-  keepMenuOpen?: boolean;
   name: string;
   icon: React.ReactElement;
   tool: MapTool;
@@ -170,133 +177,179 @@ type ToolMapRecord = {
 
 const BrushSettings = (): React.ReactElement => {
   const { state, setState } = React.useContext(BrushToolContext);
-
-  const store = useCreateStore();
-  useControls(
-    () => ({
-      brushSize: {
-        type: LevaInputs.NUMBER,
-        label: "Taille du pinceau",
-        value: state.brushSize.get(),
-        onChange: (value, _, { initial }) => {
-          if (initial) {
-            return;
-          }
-          state.brushSize.set(value);
-        },
-        min: 1,
-        max: 300,
-        step: 1,
-      },
-      brushShape: levaPluginIconPicker({
-        label: "Forme du pinceau",
-        value: state.brushShape,
-        options: [
-          {
-            value: BrushShape.square,
-            icon: <Icon.Square boxSize="16px" />,
-            label: "Carré",
-          },
-          {
-            value: BrushShape.circle,
-            icon: <Icon.Circle boxSize="16px" />,
-            label: "Cercle",
-          },
-        ],
-        onChange: (brushShape, _, { initial }) => {
-          if (initial) {
-            return;
-          }
-          setState((state) => ({
-            ...state,
-            brushShape,
-          }));
-        },
-      }),
-    }),
-    { store },
-    [state.brushShape]
-  );
+  const [size, setSize] = React.useState(() => state.brushSize.get());
 
   return (
-    <div
-      onKeyDown={(ev) => {
-        ev.stopPropagation();
-      }}
-    >
-      <ThemedLevaPanel
-        fill={true}
-        titleBar={false}
-        store={store}
-        oneLineLabels
-        hideCopyButton
-      />
-    </div>
+    <>
+      <FogRange>
+        Taille
+        <input
+          type="range"
+          aria-label="Taille du pinceau"
+          min={1}
+          max={300}
+          value={size}
+          onChange={(ev) => {
+            const value = parseInt(ev.target.value, 10);
+            setSize(value);
+            state.brushSize.set(value);
+          }}
+        />
+        <span>{Math.round(size)}</span>
+      </FogRange>
+      <FogSwitch role="radiogroup" aria-label="Forme du pinceau">
+        {(
+          [
+            [BrushShape.square, "Carré", Icon.Square],
+            [BrushShape.circle, "Cercle", Icon.Circle],
+          ] as const
+        ).map(([brushShape, label, ShapeIcon]) => (
+          <FogOption
+            key={brushShape}
+            type="button"
+            role="radio"
+            aria-checked={state.brushShape === brushShape}
+            onClick={() => setState((state) => ({ ...state, brushShape }))}
+          >
+            <ShapeIcon boxSize="16px" />
+            {label}
+          </FogOption>
+        ))}
+      </FogSwitch>
+    </>
   );
 };
 
 const AreaSelectSettings = (): React.ReactElement => {
   const { state, setState } = React.useContext(AreaSelectContext);
-
-  const store = useCreateStore();
-  useControls(
-    () => ({
-      snapToGrid: {
-        type: LevaInputs.BOOLEAN,
-        label: "Aligner sur la grille",
-        value: state.snapToGrid,
-        onChange: (value) =>
-          setState((state) => ({ ...state, snapToGrid: value })),
-      },
-    }),
-    { store },
-    [state.snapToGrid]
-  );
-
   return (
-    <div
-      onKeyDown={(ev) => {
-        ev.stopPropagation();
-      }}
-    >
-      <ThemedLevaPanel
-        fill={true}
-        titleBar={false}
-        store={store}
-        oneLineLabels
-        hideCopyButton
-      />
-    </div>
+    <ToggleRow
+      label="Aligner sur la grille"
+      checked={state.snapToGrid}
+      onChange={(snapToGrid) => setState((state) => ({ ...state, snapToGrid }))}
+    />
   );
 };
 
-const ShroudRevealSettings = (): React.ReactElement => {
+const FogRange = styled.label`
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 4px;
+  font-size: 13px;
+  color: ${ds.colors.textSecondary};
+
+  > input {
+    flex: 1;
+    min-width: 0;
+    accent-color: ${ds.colors.accent};
+  }
+
+  > span {
+    width: 26px;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    color: ${ds.colors.textPrimary};
+  }
+`;
+
+/** Panneau « Brouillard » : que faire, avec quoi, et les deux raccourcis. */
+const FogSettings = (props: {
+  activeTool: MapTool;
+  setActiveToolId: (
+    id: typeof BrushMapTool.id | typeof AreaSelectMapTool.id
+  ) => void;
+  fillFog: (mode: FogMode) => void;
+}): React.ReactElement => {
   const { state, setState } = React.useContext(BrushToolContext);
+  const setFogMode = (fogMode: FogMode) =>
+    setState((state) => ({ ...state, fogMode }));
+  const isBrush = props.activeTool === BrushMapTool;
   return (
-    <>
-      <Toolbar.Item isActive={state.fogMode === FogMode.clear}>
-        <Toolbar.Button
-          onClick={() =>
-            setState((state) => ({ ...state, fogMode: FogMode.clear }))
-          }
+    <FogPanel>
+      <FogSwitch role="radiogroup" aria-label="Effet sur le brouillard">
+        <FogOption
+          type="button"
+          role="radio"
+          aria-checked={state.fogMode === FogMode.clear}
+          onClick={() => setFogMode(FogMode.clear)}
         >
           <Icon.Eye boxSize="16px" />
-          <Icon.Label>Révéler</Icon.Label>
-        </Toolbar.Button>
-      </Toolbar.Item>
-      <Toolbar.Item isActive={state.fogMode === FogMode.shroud}>
-        <Toolbar.Button
-          onClick={() =>
-            setState((state) => ({ ...state, fogMode: FogMode.shroud }))
-          }
+          Révéler
+        </FogOption>
+        <FogOption
+          type="button"
+          role="radio"
+          aria-checked={state.fogMode === FogMode.shroud}
+          onClick={() => setFogMode(FogMode.shroud)}
         >
           <Icon.EyeOff boxSize="16px" />
-          <Icon.Label>Masquer</Icon.Label>
-        </Toolbar.Button>
-      </Toolbar.Item>
-    </>
+          Masquer
+        </FogOption>
+      </FogSwitch>
+      <FogSwitch role="radiogroup" aria-label="Outil du brouillard">
+        <FogOption
+          type="button"
+          role="radio"
+          aria-checked={isBrush}
+          onClick={() => props.setActiveToolId(BrushMapTool.id)}
+        >
+          <Icon.Pen boxSize="16px" />
+          Pinceau
+          <Kbd keys={["2"]} />
+        </FogOption>
+        <FogOption
+          type="button"
+          role="radio"
+          aria-checked={!isBrush}
+          onClick={() => props.setActiveToolId(AreaSelectMapTool.id)}
+        >
+          <Icon.Crop boxSize="16px" />
+          Zone
+          <Kbd keys={["3"]} />
+        </FogOption>
+      </FogSwitch>
+      {isBrush ? <BrushSettings /> : <AreaSelectSettings />}
+      <FogSwitch>
+        <FogOption type="button" onClick={() => props.fillFog(FogMode.clear)}>
+          Tout révéler
+        </FogOption>
+        <FogOption type="button" onClick={() => props.fillFog(FogMode.shroud)}>
+          Tout masquer
+        </FogOption>
+      </FogSwitch>
+    </FogPanel>
   );
 };
+
+const FogPanel = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 268px;
+  padding: 10px;
+`;
+
+const FogSwitch = styled.div`
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: ${ds.radii.md};
+  background: rgba(255, 255, 255, 0.05);
+`;
+
+const FogOption = styled.button`
+  ${controlBase}
+  flex: 1;
+  justify-content: center;
+  border-radius: ${ds.radii.sm};
+
+  &[aria-checked="true"] {
+    background: ${ds.colors.selected};
+    color: ${ds.colors.textPrimary};
+  }
+`;
 
 const ShowGridSettingsPopupMapFragment = graphql`
   fragment dmMap_ShowGridSettingsPopupMapFragment on Map {
@@ -465,7 +518,7 @@ const GridSettingButton = (props: {
           }
         }}
       >
-        <Icon.Grid boxSize="16px" />
+        <Icon.Grid boxSize="18px" />
         <Icon.Label>Grille</Icon.Label>
       </Toolbar.Button>
       {showMenu && map.grid ? (
@@ -590,16 +643,9 @@ const TokenMarkerSettings = (): React.ReactElement => {
   );
 };
 
-/** Ancre un panneau flottant au-dessus d'un bouton du dock. */
-const DockPopover = styled.div`
-  position: absolute;
-  bottom: calc(100% + 12px);
-  left: -6px;
-  z-index: 100;
-  text-align: left;
-`;
-
-const TokenLibraryButton = (): React.ReactElement => {
+const TokenLibraryButton = (props: {
+  openLibrary: () => void;
+}): React.ReactElement => {
   const [isOpen, setIsOpen] = React.useState(false);
   const ref = React.useRef<HTMLLIElement>(null);
   useOnClickOutside(ref, () => setIsOpen(false));
@@ -607,13 +653,18 @@ const TokenLibraryButton = (): React.ReactElement => {
   return (
     <Toolbar.Item isOpen={isOpen} ref={ref}>
       <Toolbar.Button onClick={() => setIsOpen((v) => !v)}>
-        <Icon.Users boxSize="16px" />
-        <Icon.Label>Tokens</Icon.Label>
+        <Icon.Plus boxSize="18px" />
+        <Icon.Label>Ajouter</Icon.Label>
       </Toolbar.Button>
       {isOpen ? (
-        <DockPopover>
-          <TokenLibrary />
-        </DockPopover>
+        <Toolbar.Popup>
+          <TokenLibrary
+            openLibrary={() => {
+              setIsOpen(false);
+              props.openLibrary();
+            }}
+          />
+        </Toolbar.Popup>
       ) : null}
     </Toolbar.Item>
   );
@@ -662,137 +713,43 @@ const WeatherButton = (props: {
       ref={ref}
     >
       <Toolbar.Button onClick={() => setIsOpen((v) => !v)}>
-        <WeatherIcon boxSize="16px" />
-        <Icon.Label>Météo</Icon.Label>
+        <WeatherIcon boxSize="18px" />
+        <Icon.Label>Ambiance</Icon.Label>
       </Toolbar.Button>
       {isOpen ? <WeatherControls map={map} /> : null}
     </Toolbar.Item>
   );
 };
 
-const CombatButtonMapFragment = graphql`
-  fragment dmMap_CombatButton_MapFragment on Map {
-    combat {
-      isActive
-    }
+const CombatSetupFragment = graphql`
+  fragment dmMap_CombatSetup_MapFragment on Map {
     ...combatSetupModal_MapFragment
   }
 `;
 
-const CombatButton = (props: {
-  map: dmMap_CombatButton_MapFragment$key;
-  isSetupOpen: boolean;
-  setIsSetupOpen: (isOpen: boolean) => void;
+const CombatSetup = (props: {
+  map: dmMap_CombatSetup_MapFragment$key;
+  close: () => void;
 }): React.ReactElement => {
-  const map = useFragment(CombatButtonMapFragment, props.map);
-  const isActive = map.combat.isActive;
-
-  return (
-    <>
-      <Toolbar.Item hasIndicator={isActive} isOpen={props.isSetupOpen}>
-        <Toolbar.Button
-          title={
-            isActive
-              ? "Combat en cours — gérez-le depuis le panneau Combat"
-              : "Préparer un combat"
-          }
-          onClick={() => {
-            if (!isActive) {
-              props.setIsSetupOpen(true);
-            }
-          }}
-        >
-          <Icon.Swords boxSize="16px" />
-          <Icon.Label>Combat</Icon.Label>
-        </Toolbar.Button>
-      </Toolbar.Item>
-      {props.isSetupOpen ? (
-        <CombatSetupModal
-          map={map}
-          onClose={() => props.setIsSetupOpen(false)}
-        />
-      ) : null}
-    </>
-  );
+  const map = useFragment(CombatSetupFragment, props.map);
+  return <CombatSetupModal map={map} onClose={props.close} />;
 };
-
-const RollDiceMutation = graphql`
-  mutation dmMap_RollDiceMutation($input: RollDiceInput!) {
-    rollDice(input: $input)
-  }
-`;
-
-const DICE_TYPES = ["d4", "d6", "d8", "d10", "d12", "d20", "d100"] as const;
-
-const DICE_BUTTON_COLORS: Record<string, string> = {
-  d4: "#22c55e",
-  d6: "#3b82f6",
-  d8: "#a855f7",
-  d10: "#f97316",
-  d12: "#ec4899",
-  d20: "#ef4444",
-  d100: "#6366f1",
-};
-
-const DiceGrid = styled.div`
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
-  padding: 8px;
-`;
-
-const DieButton = styled.button<{ dieColor: string }>`
-  ${controlBase}
-  justify-content: center;
-  min-width: 62px;
-  color: ${ds.colors.textPrimary};
-  background: ${ds.colors.hover};
-  font-variant-numeric: tabular-nums;
-
-  /* la couleur rappelle celle du dé lancé sur la carte */
-  &::before {
-    content: "";
-    width: 7px;
-    height: 7px;
-    border-radius: 2px;
-    transform: rotate(45deg);
-    background: ${(p) => p.dieColor};
-  }
-
-  &:hover {
-    background: ${ds.colors.selected};
-  }
-`;
 
 const DiceButton = ({ mapId }: { mapId: string }): React.ReactElement => {
   const [isOpen, setIsOpen] = React.useState(false);
   const ref = React.useRef<HTMLLIElement>(null);
   useOnClickOutside(ref, () => setIsOpen(false));
-  const [rollDice] = useMutation<dmMap_RollDiceMutation>(RollDiceMutation);
 
   return (
     <Toolbar.Item isOpen={isOpen} ref={ref}>
       <Toolbar.Button onClick={() => setIsOpen((v) => !v)}>
-        <Icon.Dice boxSize="16px" />
+        <Icon.Dice boxSize="18px" />
         <Icon.Label>Dés</Icon.Label>
       </Toolbar.Button>
       {isOpen ? (
         <Toolbar.Popup>
           <PopupTitle>Lancer un dé, visible par les joueurs</PopupTitle>
-          <DiceGrid>
-            {DICE_TYPES.map((diceType) => (
-              <DieButton
-                key={diceType}
-                dieColor={DICE_BUTTON_COLORS[diceType]}
-                onClick={() => {
-                  rollDice({ variables: { input: { mapId, diceType } } });
-                  setIsOpen(false);
-                }}
-              >
-                {diceType.toUpperCase()}
-              </DieButton>
-            ))}
-          </DiceGrid>
+          <DicePicker mapId={mapId} onRoll={() => setIsOpen(false)} />
         </Toolbar.Popup>
       ) : null}
     </Toolbar.Item>
@@ -1126,13 +1083,13 @@ const dmNavigationTools: Array<ToolMapRecord> = [
     name: "Pinceau",
     icon: <Icon.Pen boxSize="16px" />,
     tool: BrushMapTool,
-    MenuComponent: BrushSettings,
+    MenuComponent: null,
   },
   {
     name: "Zone",
     icon: <Icon.Crop boxSize="16px" />,
     tool: AreaSelectMapTool,
-    MenuComponent: AreaSelectSettings,
+    MenuComponent: null,
   },
   {
     // tracer une pièce une fois, puis la révéler d'un clic
@@ -1140,7 +1097,6 @@ const dmNavigationTools: Array<ToolMapRecord> = [
     icon: <Icon.Box boxSize="16px" />,
     tool: RoomMapTool,
     MenuComponent: RoomSettings,
-    keepMenuOpen: true,
   },
   {
     // un clic sur la carte fait apparaître un signal chez les joueurs
@@ -1150,6 +1106,8 @@ const dmNavigationTools: Array<ToolMapRecord> = [
     MenuComponent: null,
   },
 ];
+
+const [dragTool, , , roomTool, pointTool] = dmNavigationTools;
 
 // Outils pas encore prêts : conservés ici, mais plus affichés grisés dans
 // l'interface (ils n'apportaient que du bruit). Les remettre dans
@@ -1192,6 +1150,19 @@ const activeDmMapToolIdModel: PersistedStateModel<
       }, identity)
     ),
 };
+
+const CombatEndMutation = graphql`
+  mutation dmMap_CombatEndMutation($input: CombatEndInput!) {
+    combatEnd(input: $input) {
+      updatedMap {
+        id
+        combat {
+          isActive
+        }
+      }
+    }
+  }
+`;
 
 const MapPingMutation = graphql`
   mutation dmMap_MapPingMutation($input: MapPingInput!) {
@@ -1237,9 +1208,9 @@ const DMMapFragment = graphql`
     ...dmMap_GridSettingButton_MapFragment
     ...dmMap_GridConfigurator_MapFragment
     ...dmMap_WeatherButton_MapFragment
-    ...dmMap_CombatButton_MapFragment
-    ...combatTracker_MapFragment
-    ...mapNotes_MapFragment
+    ...dmMap_CombatSetup_MapFragment
+    ...combatBar_MapFragment
+    ...dmDock_MapFragment
     rooms {
       id
       name
@@ -1265,15 +1236,6 @@ const DMMapFragment = graphql`
  */
 export type SendLiveMapResult = "success" | "aborted" | "error";
 
-/**
- * Comment le brouillard arrive chez les joueurs :
- *  - "direct" : chaque modification est envoyée aussitôt (si la carte est
- *    projetée) ;
- *  - "manual" : rien ne part tant que le MJ n'a pas cliqué sur « Envoyer ».
- * Tokens visibles, météo, combat et dés sont toujours en direct.
- */
-type SyncMode = "direct" | "manual";
-
 const syncModeModel: PersistedStateModel<SyncMode> = {
   encode: identity,
   decode: (value) => (value === "direct" ? "direct" : "manual"),
@@ -1288,6 +1250,8 @@ export const DmMap = (props: {
   loadMap: (mapId: string) => void;
   openMediaLibrary: (tab: "characters" | "images") => void;
   sendLiveMap: (image: HTMLCanvasElement) => Promise<SendLiveMapResult>;
+  launched: { mapId: string } | null;
+  onLaunched: (mapId: string) => void;
   saveFogProgress: (image: HTMLCanvasElement) => void;
   updateToken: (
     id: string,
@@ -1371,6 +1335,11 @@ export const DmMap = (props: {
     undoHistory.clear();
     lastFogSnapshotRef.current = null;
   }, [map.id]);
+  const { launched } = props;
+  React.useEffect(() => {
+    // lancée en direct : les joueurs ont exactement ce brouillard
+    if (launched?.mapId === map.id) setHasUnsentFog(false);
+  }, [map.id, launched]);
 
   const [isSending, setIsSending] = React.useState(false);
   const sendToPlayers = async () => {
@@ -1669,6 +1638,10 @@ export const DmMap = (props: {
               ? "Taille du token"
               : keys.length === 1 && keys[0] === "conditions"
               ? "États du token"
+              : keys.some((key) =>
+                  ["hp", "hpMax", "showHpToPlayers"].includes(key)
+                )
+              ? "Points de vie"
               : "Modification du token",
             mergeKey: `token:${id}:${keys.join(",")}`,
             undo: () => rawUpdateTokenRef.current(id, before),
@@ -1847,17 +1820,21 @@ export const DmMap = (props: {
       if (isConfiguringGridRef.current) {
         return;
       }
+      if (hasModKey(ev) && ev.key.toLowerCase() === "k") {
+        ev.preventDefault();
+        setIsPaletteOpen((isOpen) => !isOpen);
+        return;
+      }
+      // la carte est derrière l'écran de préparation
+      if (isPreparingRef.current) {
+        return;
+      }
       const isSaveShortcut =
         ev.key === "s" &&
         (window.navigator.platform.match("Mac") ? ev.metaKey : ev.ctrlKey);
       if (isSaveShortcut) {
         ev.preventDefault();
         sendToPlayersRef.current();
-        return;
-      }
-      if (hasModKey(ev) && ev.key.toLowerCase() === "k") {
-        ev.preventDefault();
-        setIsPaletteOpen((isOpen) => !isOpen);
         return;
       }
       // Ne pas changer d'outil pendant la saisie dans un champ
@@ -1906,14 +1883,24 @@ export const DmMap = (props: {
   }, []);
 
   const [isCombatSetupOpen, setIsCombatSetupOpen] = React.useState(false);
-  const [isNotesOpen, setIsNotesOpen] = React.useState(false);
-  const [isWikiOpen, setIsWikiOpen] = React.useState(false);
-  // les deux panneaux occupent la même place
-  const toggleWiki = (isOpen: boolean) => {
-    setIsWikiOpen(isOpen);
-    if (isOpen) setIsNotesOpen(false);
-  };
-  const [rollDice] = useMutation<dmMap_RollDiceMutation>(RollDiceMutation);
+  const [isPreparing, setIsPreparing] = React.useState(false);
+  // ouvrir ou lancer une carte ramène à la carte
+  React.useEffect(() => setIsPreparing(false), [map.id, launched]);
+  const isPreparingRef = React.useRef(isPreparing);
+  React.useEffect(() => {
+    isPreparingRef.current = isPreparing;
+  });
+  const [dock, setDock] = React.useState<DockState>({
+    tab: null,
+    isTokenForced: false,
+  });
+  const openDock = (tab: DockTab) => setDock({ tab, isTokenForced: false });
+  const isDockOpen = getActiveDockTab(dock, map.combat.isActive) !== null;
+  const [expandedParticipantId, setExpandedParticipantId] = React.useState<
+    string | null
+  >(null);
+  const rollDice = useRollDice(map.id);
+  const [endCombat] = useMutation<dmMap_CombatEndMutation>(CombatEndMutation);
   const [updateWeather] = useMutation<weatherControls_mapUpdateWeatherMutation>(
     MapUpdateWeatherMutation
   );
@@ -2007,7 +1994,7 @@ export const DmMap = (props: {
       group: "Session",
       icon: <Icon.Book boxSize="16px" />,
       keywords: "outline resume seance projeter texte pnj lieu",
-      run: () => toggleWiki(true),
+      run: () => openDock("wiki"),
     },
     {
       id: "recorder",
@@ -2143,11 +2130,20 @@ export const DmMap = (props: {
       icon: <Icon.Dice boxSize="16px" />,
       keywords: "de des jet roll",
       run: () => {
-        rollDice({ variables: { input: { mapId: map.id, diceType } } });
+        rollDice(diceType);
       },
     })),
     ...(map.combat.isActive
-      ? []
+      ? [
+          {
+            id: "combat",
+            title: "Ordre du tour",
+            group: "Ouvrir",
+            icon: <Icon.Swords boxSize="16px" />,
+            keywords: "combat initiative participants pv",
+            run: () => openDock("combat"),
+          },
+        ]
       : [
           {
             id: "combat",
@@ -2158,6 +2154,30 @@ export const DmMap = (props: {
             run: () => setIsCombatSetupOpen(true),
           },
         ]),
+    {
+      id: "launch",
+      title: "Lancer une carte en direct",
+      group: "Projection",
+      icon: <Icon.Play boxSize="16px" />,
+      keywords: "live jouer projeter enregistrer audio",
+      run: props.showMapModal,
+    },
+    {
+      id: "prepare",
+      title: "Préparer la séance",
+      group: "Ouvrir",
+      icon: <Icon.List boxSize="16px" />,
+      keywords: "scenes ordre cartes avant",
+      run: () => setIsPreparing(true),
+    },
+    {
+      id: "chat",
+      title: "Chat",
+      group: "Ouvrir",
+      icon: <Icon.MessageCircle boxSize="16px" />,
+      keywords: "message joueurs ecrire",
+      run: () => openDock("chat"),
+    },
     {
       id: "maps",
       title: "Bibliothèque : cartes",
@@ -2188,7 +2208,7 @@ export const DmMap = (props: {
       group: "Ouvrir",
       icon: <Icon.FileText boxSize="16px" />,
       keywords: "texte description memo",
-      run: () => setIsNotesOpen(true),
+      run: () => openDock("notes"),
     },
     {
       id: "grid",
@@ -2220,6 +2240,40 @@ export const DmMap = (props: {
       run: props.onLogout,
     },
   ];
+
+  const isConfiguringGridOverride = toolOverride === ConfigureGridMapTool;
+  const isExploring = !isPreparing && !map.combat.isActive;
+  const changeMode = (mode: SessionMode) => {
+    if (mode === "prepare") {
+      setIsPreparing(true);
+      return;
+    }
+    setIsPreparing(false);
+    if (mode === "combat" && !map.combat.isActive) {
+      setIsCombatSetupOpen(true);
+    } else if (mode === "explore" && !isPreparing && map.combat.isActive) {
+      showDialog({
+        header: "Revenir à l'exploration",
+        body: "Le combat sera terminé : l'ordre d'initiative et la manche en cours seront perdus.",
+        confirmButtonText: "Terminer le combat",
+        onConfirm: () => endCombat({ variables: { input: { mapId: map.id } } }),
+      });
+    }
+  };
+
+  /** Au centre de ce que le MJ voit de la carte, hors du panneau de droite. */
+  const getDropPoint = (): [number, number] => {
+    const context = controlRef.current?.getContext();
+    if (!context) return [0, 0];
+    const [x, y] = context.helper.coordinates.screenToImage([
+      (window.innerWidth - (isDockOpen ? DOCK_WIDTH : 0)) / 2,
+      window.innerHeight / 2,
+    ]);
+    return [Math.round(x), Math.round(y)];
+  };
+
+  const isFogToolActive =
+    userSelectedTool === BrushMapTool || userSelectedTool === AreaSelectMapTool;
 
   const [configureGridMapToolState, setConfigureGridMapToolState] =
     useResetState<ConfigureMapToolState>(
@@ -2325,336 +2379,425 @@ export const DmMap = (props: {
         >,
       ]}
     >
-      <React.Suspense fallback={null}>
-        <ErrorBoundary>
-          <LazyLoadedMapView
-            map={map}
-            activeTool={activeTool}
-            controlRef={controlRef}
-            sharedContexts={[
-              MarkAreaToolContext,
-              BrushToolContext,
-              ConfigureGridMapToolContext,
-              AreaSelectContext,
-              TokenMarkerContext,
-              RoomToolContext,
-              ReactRelayContext,
-              UpdateTokenContext,
-              IsDungeonMasterContext,
-              ContextMenuStoreContext,
-              SharedTokenStateStoreContext,
-            ]}
-            fogOpacity={0.5}
-          />
-        </ErrorBoundary>
-      </React.Suspense>
+      <Screen
+        data-dock={isDockOpen ? "open" : undefined}
+        data-fullscreen={isConfiguringGridOverride ? "" : undefined}
+      >
+        <Stage>
+          <React.Suspense fallback={null}>
+            <ErrorBoundary>
+              <LazyLoadedMapView
+                map={map}
+                activeTool={activeTool}
+                controlRef={controlRef}
+                sharedContexts={[
+                  MarkAreaToolContext,
+                  BrushToolContext,
+                  ConfigureGridMapToolContext,
+                  AreaSelectContext,
+                  TokenMarkerContext,
+                  RoomToolContext,
+                  ReactRelayContext,
+                  UpdateTokenContext,
+                  IsDungeonMasterContext,
+                  ContextMenuStoreContext,
+                  SharedTokenStateStoreContext,
+                ]}
+                fogOpacity={0.5}
+              />
+            </ErrorBoundary>
+          </React.Suspense>
 
-      <CombatTracker map={map} isEditable={true} />
+          {isConfiguringGridOverride ? (
+            <GridConfigurator
+              map={map}
+              onAbort={() => {
+                setToolOverride(null);
+              }}
+              onConfirm={() => {
+                setToolOverride(null);
+              }}
+            />
+          ) : isPreparing ? null : (
+            <>
+              <StripContainer>
+                <CombatBar
+                  map={map}
+                  onSelectParticipant={(participantId) => {
+                    setExpandedParticipantId(participantId);
+                    openDock("combat");
+                  }}
+                />
+              </StripContainer>
+              {undoState.undoLabel !== null || undoState.redoLabel !== null ? (
+                <UndoBar>
+                  {undoState.undoLabel !== null ? (
+                    <BarButton
+                      type="button"
+                      onClick={() => undoHistory.undo()}
+                      title="Annuler"
+                    >
+                      <Icon.RotateCCW boxSize="16px" />
+                      Annuler : {undoState.undoLabel}
+                    </BarButton>
+                  ) : null}
+                  {undoState.redoLabel !== null ? (
+                    <BarButton
+                      type="button"
+                      onClick={() => undoHistory.redo()}
+                      title={`Rétablir : ${undoState.redoLabel}`}
+                      aria-label={`Rétablir : ${undoState.redoLabel}`}
+                    >
+                      <Icon.RotateCW boxSize="16px" />
+                      {undoState.undoLabel === null ? "Rétablir" : null}
+                    </BarButton>
+                  ) : null}
+                </UndoBar>
+              ) : null}
+              <PlayersScreen
+                password={props.password}
+                shown={
+                  isCurrentMapLive ? "this" : isOtherMapLive ? "other" : "none"
+                }
+                hasUnsentFog={hasUnsentFog}
+                isSending={isSending}
+                syncMode={syncMode}
+                changeSyncMode={changeSyncMode}
+                send={sendToPlayers}
+                stop={props.hideMap}
+              />
+              <DmDock
+                map={map}
+                state={dock}
+                setState={setDock}
+                getDropPoint={getDropPoint}
+                expandedParticipantId={expandedParticipantId}
+                setExpandedParticipantId={setExpandedParticipantId}
+              />
+            </>
+          )}
+        </Stage>
+
+        {isConfiguringGridOverride ? null : (
+          <>
+            <TopBar>
+              <TopBarSide>
+                <MapTitleButton
+                  onClick={props.showMapModal}
+                  title="Changer de carte"
+                >
+                  <BrandMark>N</BrandMark>
+                  <MapTitleText>{map.title}</MapTitleText>
+                  <Icon.ChevronDown boxSize="14px" />
+                </MapTitleButton>
+                <LaunchButton
+                  type="button"
+                  onClick={props.showMapModal}
+                  title="Choisir une carte et la jouer tout de suite, avec ou sans enregistrement"
+                  aria-label="Lancer une carte"
+                >
+                  <Icon.Play boxSize="14px" />
+                  <span>Lancer une carte</span>
+                </LaunchButton>
+              </TopBarSide>
+              <Modes role="radiogroup" aria-label="Moment de la partie">
+                {(
+                  [
+                    ["prepare", "Préparer", isPreparing],
+                    ["explore", "Explorer", isExploring],
+                    ["combat", "Combat", !isPreparing && !isExploring],
+                  ] as const
+                ).map(([mode, label, isCurrent]) => (
+                  <ModeButton
+                    key={mode}
+                    type="button"
+                    role="radio"
+                    aria-checked={isCurrent}
+                    onClick={() => changeMode(mode)}
+                  >
+                    {label}
+                  </ModeButton>
+                ))}
+              </Modes>
+              <TopBarSide isEnd>
+                <DmPresence />
+                <SessionRecorderControls />
+                <SessionMenu
+                  onCopy={asyncClipBoardApi ? copyMapToClipboard : null}
+                  onLogout={props.onLogout}
+                />
+              </TopBarSide>
+            </TopBar>
+
+            {isPreparing ? (
+              <PreparationArea>
+                <Preparation
+                  loadedMapId={map.id}
+                  liveMapId={props.liveMapId}
+                  openScene={(mapId) => {
+                    setIsPreparing(false);
+                    props.loadMap(mapId);
+                  }}
+                  onLaunched={props.onLaunched}
+                  showLibrary={props.showMapModal}
+                />
+              </PreparationArea>
+            ) : (
+              <Rail>
+                <Toolbar as="ul">
+                  <ToolButton
+                    record={dragTool}
+                    isActive={userSelectedTool === DragPanZoomMapTool}
+                    shortcut="1"
+                    setActiveTool={() => setActiveToolId(DragPanZoomMapTool.id)}
+                  />
+                  <Toolbar.Item isActive={isFogToolActive}>
+                    <Toolbar.Button
+                      title="Brouillard (2 : pinceau, 3 : zone)"
+                      onClick={() =>
+                        setActiveToolId(
+                          isFogToolActive
+                            ? DragPanZoomMapTool.id
+                            : BrushMapTool.id
+                        )
+                      }
+                    >
+                      <Icon.CloudFog boxSize="18px" />
+                      <Icon.Label>Brouillard</Icon.Label>
+                    </Toolbar.Button>
+                    {isFogToolActive ? (
+                      <Toolbar.Popup>
+                        <FogSettings
+                          activeTool={userSelectedTool}
+                          setActiveToolId={setActiveToolId}
+                          fillFog={askFillFog}
+                        />
+                      </Toolbar.Popup>
+                    ) : null}
+                  </Toolbar.Item>
+                  <ToolButton
+                    record={roomTool}
+                    isActive={userSelectedTool === RoomMapTool}
+                    shortcut="4"
+                    setActiveTool={() => setActiveToolId(RoomMapTool.id)}
+                  />
+                  <ToolButton
+                    record={pointTool}
+                    isActive={userSelectedTool === MarkAreaMapTool}
+                    shortcut="5"
+                    setActiveTool={() => setActiveToolId(MarkAreaMapTool.id)}
+                  />
+                  <WeatherButton map={map} />
+                  <DiceButton mapId={map.id} />
+                  <TokenLibraryButton
+                    openLibrary={() => props.openMediaLibrary("characters")}
+                  />
+                  <Toolbar.Spacer />
+                  <GridSettingButton
+                    map={map}
+                    enterConfigureGridMode={() => {
+                      setToolOverride(ConfigureGridMapTool);
+                    }}
+                  />
+                  <Toolbar.Item isOpen={isPaletteOpen}>
+                    <Toolbar.Button
+                      onClick={() => setIsPaletteOpen(true)}
+                      title={`Chercher une action ou une carte (${MOD_KEY} K)`}
+                    >
+                      <Icon.Search boxSize="18px" />
+                      <Icon.Label>Chercher</Icon.Label>
+                    </Toolbar.Button>
+                  </Toolbar.Item>
+                </Toolbar>
+              </Rail>
+            )}
+          </>
+        )}
+      </Screen>
 
       {isPaletteOpen ? (
         <CommandPalette
           commands={paletteCommands}
           currentMapId={map.id}
-          onLoadMap={props.loadMap}
+          onLoadMap={(mapId) => {
+            setIsPreparing(false);
+            props.loadMap(mapId);
+          }}
           close={() => setIsPaletteOpen(false)}
         />
       ) : null}
-
-      {toolOverride !== ConfigureGridMapTool ? (
-        <>
-          <TopBarContainer>
-            <SessionBar>
-              <MapTitleButton
-                onClick={props.showMapModal}
-                title="Changer de carte"
-              >
-                <BrandMark>N</BrandMark>
-                <MapTitleText>{map.title}</MapTitleText>
-                <Icon.ChevronDown boxSize="14px" />
-              </MapTitleButton>
-              <BarDivider />
-              <LiveStatus
-                tone={
-                  isCurrentMapLive ? "live" : isOtherMapLive ? "other" : "off"
-                }
-                title={
-                  isCurrentMapLive
-                    ? "Les joueurs voient cette carte"
-                    : isOtherMapLive
-                    ? "Les joueurs voient une autre carte que celle-ci"
-                    : "Les joueurs ne voient aucune carte"
-                }
-              >
-                <LiveDot />
-                <span>
-                  {isCurrentMapLive
-                    ? "Projetée"
-                    : isOtherMapLive
-                    ? "Autre carte projetée"
-                    : "Non projetée"}
-                </span>
-              </LiveStatus>
-              {isOtherMapLive ? (
-                <BarButton
-                  onClick={props.hideMap}
-                  title="Arrêter la projection : les joueurs ne voient plus de carte"
-                >
-                  <Icon.Pause boxSize="16px" />
-                  <span>Arrêter</span>
-                </BarButton>
-              ) : null}
-              <BarDivider />
-              <SyncModeSwitch
-                role="radiogroup"
-                aria-label="Envoi du brouillard"
-              >
-                <SyncModeOption
-                  role="radio"
-                  aria-checked={syncMode === "direct"}
-                  isSelected={syncMode === "direct"}
-                  onClick={() => changeSyncMode("direct")}
-                  title="Direct : chaque modification du brouillard est envoyée aussitôt aux joueurs"
-                >
-                  <Icon.Radio boxSize="14px" />
-                  <span>Direct</span>
-                </SyncModeOption>
-                <SyncModeOption
-                  role="radio"
-                  aria-checked={syncMode === "manual"}
-                  isSelected={syncMode === "manual"}
-                  onClick={() => changeSyncMode("manual")}
-                  title="Manuel : le brouillard n'est envoyé aux joueurs que lorsque vous cliquez sur Envoyer"
-                >
-                  <Icon.Send boxSize="14px" />
-                  <span>Manuel</span>
-                </SyncModeOption>
-              </SyncModeSwitch>
-              {!isCurrentMapLive ? (
-                <SendButton
-                  onClick={sendToPlayers}
-                  disabled={isSending}
-                  title="Montrer cette carte aux joueurs"
-                >
-                  <Icon.Send boxSize="16px" />
-                  <span>{isSending ? "Envoi…" : "Projeter"}</span>
-                  <Kbd keys={["mod", "S"]} onAccent />
-                </SendButton>
-              ) : syncMode === "direct" && hasUnsentFog !== true ? (
-                <SyncState title="Chaque modification du brouillard est envoyée aussitôt aux joueurs">
-                  <Icon.Check boxSize="14px" />
-                  <span>Synchro auto</span>
-                </SyncState>
-              ) : hasUnsentFog === false ? (
-                <SyncState title="Les joueurs voient le brouillard tel que vous le voyez">
-                  <Icon.Check boxSize="14px" />
-                  <span>À jour</span>
-                </SyncState>
-              ) : hasUnsentFog === true ? (
-                <SendButton
-                  onClick={sendToPlayers}
-                  disabled={isSending}
-                  title="Des modifications du brouillard n'ont pas encore été envoyées aux joueurs"
-                >
-                  <Icon.Send boxSize="16px" />
-                  <span>{isSending ? "Envoi…" : "Envoyer"}</span>
-                  <Kbd keys={["mod", "S"]} onAccent />
-                </SendButton>
-              ) : (
-                <BarButton
-                  onClick={sendToPlayers}
-                  disabled={isSending}
-                  title="Renvoyer le brouillard aux joueurs"
-                >
-                  <Icon.Send boxSize="16px" />
-                  <span>{isSending ? "Envoi…" : "Envoyer"}</span>
-                </BarButton>
-              )}
-              <BarDivider />
-              <SessionRecorderControls />
-              <SessionMenu
-                onCopy={asyncClipBoardApi ? copyMapToClipboard : null}
-                onLogout={props.onLogout}
-              />
-            </SessionBar>
-          </TopBarContainer>
-          <LeftToolbarContainer>
-            <Toolbar transparent>
-              <Toolbar.Group divider>
-                {dmNavigationTools.map((record, index) => (
-                  <MenuItemRenderer
-                    key={record.tool.id}
-                    record={record}
-                    shortcut={String(index + 1)}
-                    isActive={record.tool === userSelectedTool}
-                    setActiveTool={() => {
-                      setActiveToolId(record.tool.id);
-                    }}
-                  />
-                ))}
-              </Toolbar.Group>
-              {userSelectedTool === BrushMapTool ||
-              userSelectedTool === AreaSelectMapTool ? (
-                // le mode du brouillard ne concerne que le pinceau et la zone
-                <Toolbar.Group divider>
-                  <ShroudRevealSettings />
-                </Toolbar.Group>
-              ) : null}
-              <Toolbar.Group divider>
-                <Toolbar.Item>
-                  <Toolbar.Button
-                    onClick={() => undoHistory.undo()}
-                    disabled={undoState.undoLabel === null}
-                    aria-label="Annuler"
-                  >
-                    <Icon.RotateCCW boxSize="16px" />
-                    <Icon.Label>
-                      {undoState.undoLabel === null
-                        ? "Rien à annuler"
-                        : `Annuler : ${undoState.undoLabel}`}
-                      <Kbd keys={["mod", "Z"]} />
-                    </Icon.Label>
-                  </Toolbar.Button>
-                </Toolbar.Item>
-                <Toolbar.Item>
-                  <Toolbar.Button
-                    onClick={() => undoHistory.redo()}
-                    disabled={undoState.redoLabel === null}
-                    aria-label="Rétablir"
-                  >
-                    <Icon.RotateCW boxSize="16px" />
-                    <Icon.Label>
-                      {undoState.redoLabel === null
-                        ? "Rien à rétablir"
-                        : `Rétablir : ${undoState.redoLabel}`}
-                      <Kbd keys={["mod", "⇧", "Z"]} />
-                    </Icon.Label>
-                  </Toolbar.Button>
-                </Toolbar.Item>
-              </Toolbar.Group>
-              <Toolbar.Group divider>
-                <Toolbar.Item>
-                  <Toolbar.Button onClick={() => askFillFog(FogMode.shroud)}>
-                    <Icon.MapShroud boxSize="16px" />
-                    <Icon.Label>Tout masquer</Icon.Label>
-                  </Toolbar.Button>
-                </Toolbar.Item>
-                <Toolbar.Item>
-                  <Toolbar.Button onClick={() => askFillFog(FogMode.clear)}>
-                    <Icon.MapReveal boxSize="16px" />
-                    <Icon.Label>Tout révéler</Icon.Label>
-                  </Toolbar.Button>
-                </Toolbar.Item>
-              </Toolbar.Group>
-              <Toolbar.Group>
-                {/* réglage de préparation, rarement touché en partie */}
-                <GridSettingButton
-                  map={map}
-                  enterConfigureGridMode={() => {
-                    setToolOverride(ConfigureGridMapTool);
-                  }}
-                />
-              </Toolbar.Group>
-            </Toolbar>
-          </LeftToolbarContainer>
-          <BottomToolbarContainer>
-            <Toolbar horizontal transparent>
-              <Toolbar.Group divider>
-                <Toolbar.Item isOpen={isPaletteOpen}>
-                  <Toolbar.Button
-                    onClick={() => setIsPaletteOpen(true)}
-                    title="Chercher une action ou une carte"
-                  >
-                    <Icon.Search boxSize="16px" />
-                    <Icon.Label>Actions</Icon.Label>
-                    <Kbd keys={["mod", "K"]} />
-                  </Toolbar.Button>
-                </Toolbar.Item>
-              </Toolbar.Group>
-              <Toolbar.Group divider>
-                <WeatherButton map={map} />
-                <CombatButton
-                  map={map}
-                  isSetupOpen={isCombatSetupOpen}
-                  setIsSetupOpen={setIsCombatSetupOpen}
-                />
-                <DiceButton mapId={map.id} />
-                <TokenLibraryButton />
-              </Toolbar.Group>
-              <Toolbar.Group>
-                <Toolbar.Item>
-                  <Toolbar.Button
-                    onClick={props.showMapModal}
-                    title="Cartes, personnages et images"
-                  >
-                    <Icon.BookOpen boxSize="16px" />
-                    <Icon.Label>Bibliothèque</Icon.Label>
-                  </Toolbar.Button>
-                </Toolbar.Item>
-                <MapNotesButton
-                  map={map}
-                  isOpen={isNotesOpen}
-                  setIsOpen={(isOpen) => {
-                    setIsNotesOpen(isOpen);
-                    if (isOpen) setIsWikiOpen(false);
-                  }}
-                />
-                <WikiButton
-                  mapId={map.id}
-                  isOpen={isWikiOpen}
-                  setIsOpen={toggleWiki}
-                  getDropPoint={() => {
-                    // à gauche du panneau, pour que le MJ voie le token arriver
-                    const context = controlRef.current?.getContext();
-                    if (!context) return [0, 0];
-                    const [x, y] = context.helper.coordinates.screenToImage([
-                      window.innerWidth * 0.36,
-                      window.innerHeight / 2,
-                    ]);
-                    return [Math.round(x), Math.round(y)];
-                  }}
-                />
-              </Toolbar.Group>
-            </Toolbar>
-          </BottomToolbarContainer>
-        </>
-      ) : (
-        <GridConfigurator
-          map={map}
-          onAbort={() => {
-            setToolOverride(null);
-          }}
-          onConfirm={() => {
-            setToolOverride(null);
-          }}
-        />
-      )}
+      {isCombatSetupOpen ? (
+        <CombatSetup map={map} close={() => setIsCombatSetupOpen(false)} />
+      ) : null}
       {confirmDialogNode}
-      <SharedTokenMenu currentMapId={map.id} />
       <ContextMenuRenderer map={map} />
     </FlatContextProvider>
   );
 };
 
-const TopBarContainer = styled.div`
+type SessionMode = "prepare" | "explore" | "combat";
+
+const TOP_BAR_HEIGHT = 56;
+
+const Screen = styled.div`
+  --rail-width: 84px;
+  --dock-width: 0px;
+  /* la bande du combat évite les onglets du panneau fermé */
+  --strip-end: 88px;
+  position: absolute;
+  inset: 0;
+  background: ${ds.colors.bg};
+  font-family: ${ds.font.sans};
+
+  &[data-dock] {
+    --dock-width: ${DOCK_WIDTH}px;
+    --strip-end: ${DOCK_WIDTH + 12}px;
+  }
+
+  @media (max-width: 720px), (max-height: 700px) {
+    --rail-width: 52px;
+    --strip-end: 72px;
+  }
+`;
+
+const Stage = styled.div`
+  position: absolute;
+  top: ${TOP_BAR_HEIGHT}px;
+  left: var(--rail-width);
+  right: 0;
+  bottom: 0;
+  overflow: hidden;
+  /* le bouton des cartes animées, au-dessus de « Annuler » */
+  --animation-toggle-inset: auto auto 68px 12px;
+
+  [data-fullscreen] > & {
+    top: 0;
+    left: 0;
+  }
+`;
+
+const Rail = styled.div`
+  position: absolute;
+  top: ${TOP_BAR_HEIGHT}px;
+  left: 0;
+  bottom: 0;
+  z-index: ${ds.zIndex.aside + 3};
+  width: var(--rail-width);
+  border-right: 1px solid ${ds.colors.border};
+  background: ${ds.colors.surface};
+
+  > ul {
+    margin: 0;
+  }
+`;
+
+const PreparationArea = styled.div`
+  position: absolute;
+  top: ${TOP_BAR_HEIGHT}px;
+  left: 0;
+  right: 0;
+  bottom: 0;
+`;
+
+const StripContainer = styled.div`
   position: absolute;
   top: 12px;
   left: 12px;
-  /* laisse la place aux boutons recherche / chat en haut à droite */
-  right: 60px;
+  right: var(--strip-end);
+  z-index: ${ds.zIndex.toolbar};
   display: flex;
+  justify-content: center;
   pointer-events: none;
-  /* ses menus s'ouvrent par-dessus le panneau de combat */
-  z-index: ${ds.zIndex.aside + 1};
 `;
 
-const SessionBar = styled.div`
+const UndoBar = styled.div`
   ${floatingSurface}
-  pointer-events: all;
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  z-index: ${ds.zIndex.toolbar};
+  display: flex;
+  max-width: calc(100% - 24px);
+  padding: 5px;
+`;
+
+const BarButton = styled.button`
+  ${controlBase}
+`;
+
+const TopBar = styled.div`
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  /* ses menus s'ouvrent par-dessus la carte et le panneau */
+  z-index: ${ds.zIndex.overlay};
   display: flex;
   align-items: center;
+  gap: 12px;
+  height: ${TOP_BAR_HEIGHT}px;
+  padding: 0 12px;
+  border-bottom: 1px solid ${ds.colors.border};
+  background: ${ds.colors.surface};
+  color: ${ds.colors.textPrimary};
+
+  @media (max-width: 720px) {
+    gap: 4px;
+    padding: 0 6px;
+  }
+`;
+
+const TopBarSide = styled.div<{ isEnd?: boolean }>`
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: ${(p) => (p.isEnd ? "flex-end" : "flex-start")};
   gap: 4px;
   min-width: 0;
-  padding: 5px;
+`;
+
+const LaunchButton = styled.button`
+  ${controlBase}
+  flex-shrink: 0;
+  background: ${ds.colors.hover};
+
+  &:hover {
+    background: ${ds.colors.selected};
+  }
+
+  @media (max-width: 1100px) {
+    > span {
+      display: none;
+    }
+  }
+`;
+
+const Modes = styled.div`
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+  padding: 3px;
+  border-radius: ${ds.radii.md};
+  background: rgba(255, 255, 255, 0.05);
+`;
+
+const ModeButton = styled.button`
+  ${controlBase}
+  height: 34px;
+  padding: 0 16px;
+  border-radius: ${ds.radii.sm};
+  font-size: 14px;
+
+  &[aria-checked="true"] {
+    background: ${ds.colors.selected};
+    color: ${ds.colors.textPrimary};
+    font-weight: 600;
+  }
+
+  @media (max-width: 720px) {
+    padding: 0 7px;
+    font-size: 12px;
+  }
 `;
 
 const BrandMark = styled.span`
@@ -2675,10 +2818,20 @@ const BrandMark = styled.span`
 
 const MapTitleButton = styled.button`
   ${controlBase}
+  && {
+    flex-shrink: 1;
+  }
   min-width: 110px;
   padding: 0 8px 0 5px;
   color: ${ds.colors.textPrimary};
   font-weight: 600;
+
+  @media (max-width: 480px) {
+    flex: 1 1 50px;
+    min-width: 50px;
+    gap: 4px;
+    padding: 0 4px 0 5px;
+  }
 
   > svg {
     flex-shrink: 0;
@@ -2687,148 +2840,13 @@ const MapTitleButton = styled.button`
 `;
 
 const MapTitleText = styled.span`
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 240px;
 
   @media (max-width: 720px) {
     max-width: 88px;
-  }
-`;
-
-const BarDivider = styled.div`
-  flex-shrink: 0;
-  width: 1px;
-  height: 18px;
-  margin: 0 4px;
-  background: ${ds.colors.border};
-`;
-
-const LiveDot = styled.span`
-  flex-shrink: 0;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: currentColor;
-`;
-
-const LiveStatus = styled.div<{ tone: "live" | "other" | "off" }>`
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 0 8px 0 6px;
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-  color: ${(p) =>
-    p.tone === "live"
-      ? ds.colors.success
-      : p.tone === "other"
-      ? ds.colors.warning
-      : ds.colors.textMuted};
-
-  /* le point porte la couleur, le texte reste lisible */
-  > span:last-of-type {
-    color: ${(p) =>
-      p.tone === "off" ? ds.colors.textMuted : ds.colors.textPrimary};
-  }
-
-  @media (max-width: 960px) {
-    padding: 0 4px;
-    > span:last-of-type {
-      display: none;
-    }
-  }
-`;
-
-const BarButton = styled.button`
-  ${controlBase}
-
-  @media (max-width: 960px) {
-    padding: 0 9px;
-    > span {
-      display: none;
-    }
-  }
-`;
-
-const SendButton = styled.button`
-  ${controlBase}
-  padding: 0 6px 0 10px;
-  background: ${ds.colors.accent};
-  color: ${ds.colors.onAccent};
-  font-weight: 600;
-
-  &:hover {
-    background: ${ds.colors.accentHover};
-    color: ${ds.colors.onAccent};
-  }
-
-  &:disabled {
-    opacity: 0.6;
-    cursor: progress;
-  }
-
-  @media (max-width: 960px) {
-    padding: 0 10px;
-    > span:last-of-type {
-      display: none;
-    }
-  }
-`;
-
-/** Sélecteur à deux positions : Direct / Manuel. */
-const SyncModeSwitch = styled.div`
-  display: inline-flex;
-  flex-shrink: 0;
-  padding: 2px;
-  gap: 2px;
-  border-radius: ${ds.radii.md};
-  background: rgba(255, 255, 255, 0.05);
-`;
-
-const SyncModeOption = styled.button<{ isSelected: boolean }>`
-  ${controlBase}
-  height: 28px;
-  padding: 0 9px;
-  gap: 6px;
-  border-radius: ${ds.radii.sm};
-  color: ${(p) => (p.isSelected ? ds.colors.textPrimary : ds.colors.textMuted)};
-  background: ${(p) => (p.isSelected ? ds.colors.selected : "transparent")};
-  box-shadow: ${(p) =>
-    p.isSelected ? "inset 0 1px 0 rgba(255, 255, 255, 0.08)" : "none"};
-
-  &:hover {
-    background: ${(p) => (p.isSelected ? ds.colors.selected : "transparent")};
-  }
-
-  @media (max-width: 900px) {
-    > span {
-      display: none;
-    }
-  }
-`;
-
-/** État passif : rien à faire, tout est déjà chez les joueurs. */
-const SyncState = styled.div`
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 10px 0 8px;
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-  color: ${ds.colors.textSecondary};
-
-  > svg {
-    color: ${ds.colors.success};
-  }
-
-  @media (max-width: 960px) {
-    > span {
-      display: none;
-    }
   }
 `;
 
@@ -2869,58 +2887,27 @@ const SessionMenuFooter = styled.div`
   font-variant-numeric: tabular-nums;
 `;
 
-const LeftToolbarContainer = styled.div`
-  position: absolute;
-  top: 68px;
-  left: 12px;
-  pointer-events: none;
-`;
-
-const BottomToolbarContainer = styled.div`
-  display: flex;
-  justify-content: center;
-  width: 100%;
-  position: absolute;
-  bottom: 12px;
-  pointer-events: none;
-`;
-
-const MenuItemRenderer = (props: {
+const ToolButton = (props: {
   record: ToolMapRecord;
   shortcut: string;
   setActiveTool: () => void;
   isActive: boolean;
-}): React.ReactElement => {
-  const [showMenu, setShowMenu] = React.useState(false);
-  const ref = React.useRef<null | HTMLLIElement>(null);
-  useOnClickOutside<HTMLLIElement>(ref, () => {
-    setShowMenu(false);
-  });
-
-  return (
-    <Toolbar.Item isActive={props.isActive} ref={ref}>
-      <Toolbar.Button
-        onClick={() => {
-          props.setActiveTool();
-          setShowMenu((showMenu) => !showMenu);
-        }}
-      >
-        {props.record.icon}
-        <Icon.Label>
-          {props.record.name}
-          <Kbd keys={[props.shortcut]} />
-        </Icon.Label>
-      </Toolbar.Button>
-      {props.record.MenuComponent &&
-      props.isActive &&
-      (showMenu || props.record.keepMenuOpen) ? (
-        <Toolbar.Popup>
-          <props.record.MenuComponent />
-        </Toolbar.Popup>
-      ) : null}
-    </Toolbar.Item>
-  );
-};
+}): React.ReactElement => (
+  <Toolbar.Item isActive={props.isActive}>
+    <Toolbar.Button
+      onClick={props.setActiveTool}
+      title={`${props.record.name} (${props.shortcut})`}
+    >
+      {React.cloneElement(props.record.icon, { boxSize: "18px" })}
+      <Icon.Label>{props.record.name}</Icon.Label>
+    </Toolbar.Button>
+    {props.record.MenuComponent && props.isActive ? (
+      <Toolbar.Popup>
+        <props.record.MenuComponent />
+      </Toolbar.Popup>
+    ) : null}
+  </Toolbar.Item>
+);
 
 const GridConfigurator_MapFragment = graphql`
   fragment dmMap_GridConfigurator_MapFragment on Map {

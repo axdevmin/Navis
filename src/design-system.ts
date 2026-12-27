@@ -28,7 +28,7 @@ export const ds = {
 
     textPrimary: "#f2f2f2",
     textSecondary: "#a0a0a5",
-    textMuted: "#6c6c72",
+    textMuted: "#8c8c93",
     textAccent: "#e3b565",
     /** Texte posé sur un fond laiton : encre sombre pour le contraste. */
     onAccent: "#1b1405",

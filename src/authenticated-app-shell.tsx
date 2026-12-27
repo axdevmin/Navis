@@ -1,13 +1,16 @@
 import * as React from "react";
 import { Socket as IOSocket } from "socket.io-client";
 import { createEnvironment } from "./relay-environment";
-import { RelayEnvironmentProvider } from "relay-hooks";
+import { RelayEnvironmentProvider, useMutation } from "relay-hooks";
+import graphql from "babel-plugin-relay/macro";
+import { authenticatedAppShell_BoardConnectMutation } from "./__generated__/authenticatedAppShell_BoardConnectMutation.graphql";
 import { useStaticRef } from "./hooks/use-static-ref";
 import { SplashScreen } from "./splash-screen";
 import { ChatToggleButton } from "./chat-toggle-button";
 import { Chat } from "./chat";
 import { useChatSoundsAndUnreadCount } from "./chat/chat";
 import { useLogInMutation } from "./chat/log-in-mutation";
+import { createPortal } from "react-dom";
 import styled from "@emotion/styled/macro";
 import { openCommandPalette } from "./dm-area/command-palette";
 import { SoundSettingsProvider } from "./sound-settings";
@@ -17,6 +20,7 @@ import { useWindowDimensions } from "./hooks/use-window-dimensions";
 import { SplashShareImage, SplashShareText } from "./splash-share-image";
 import { usePersistedState } from "./hooks/use-persisted-state";
 import { ds } from "./design-system";
+import { floatingSurface } from "./ui";
 
 const useShowChatState = () =>
   usePersistedState<"show" | "hidden">("chat.state", {
@@ -51,6 +55,8 @@ const Container = styled.div`
   height: 100%;
   position: relative;
   overflow: hidden;
+  /* « hidden » laisse le navigateur défiler vers le chat rangé hors écran */
+  overflow: clip;
   background: ${ds.colors.bg};
 `;
 
@@ -75,6 +81,8 @@ const Aside = styled.div<{ width: number }>`
 
 const CHAT_WIDTH = 360;
 const CHAT_BUTTONS_WIDTH = 70;
+/** En dessous, le chat recouvre l'interface au lieu de la décaler. */
+const MIN_CONTENT_WIDTH = 640;
 
 const useChatWidth = () => {
   const windowDimensions = useWindowDimensions();
@@ -85,10 +93,35 @@ const useChatWidth = () => {
   return chatWidth;
 };
 
-const AuthenticatedAppShellRenderer: React.FC<{ isMapOnly: boolean }> = ({
-  isMapOnly,
-  children,
-}) => {
+const BoardConnectMutation = graphql`
+  mutation authenticatedAppShell_BoardConnectMutation {
+    boardConnect
+  }
+`;
+
+/** Ouvre et ferme le chat depuis l'interface d'un joueur ou du MJ. */
+export const ChatToggleContext = React.createContext<{
+  isOpen: boolean;
+  hasUnreadMessages: boolean;
+  toggle: () => void;
+  /** Le chat lui-même : le MJ l'affiche dans son panneau de droite. */
+  renderChat: () => React.ReactNode;
+}>({
+  isOpen: false,
+  hasUnreadMessages: false,
+  toggle: () => undefined,
+  renderChat: () => null,
+});
+
+type RenderGate = (enter: () => void) => React.ReactNode;
+
+const AuthenticatedAppShellRenderer: React.FC<{
+  /** Écran de plateau : ni chat, ni nom, il n'est pas à la table. */
+  isMapOnly: boolean;
+  renderGate?: RenderGate | null;
+  /** Augmente à chaque reconnexion au serveur. */
+  sessionCount: number;
+}> = ({ isMapOnly, sessionCount, renderGate, children }) => {
   const role = useViewerRole();
   const isDM = role === "DM";
 
@@ -101,15 +134,38 @@ const AuthenticatedAppShellRenderer: React.FC<{ isMapOnly: boolean }> = ({
   }, []);
 
   const [isLoggedIn, logIn] = useLogInMutation();
+  const [boardConnect] =
+    useMutation<authenticatedAppShell_BoardConnectMutation>(
+      BoardConnectMutation
+    );
+  // rien n'est annoncé à la table tant que la personne n'a pas dit qui elle est
+  const [isGateOpen, setIsGateOpen] = React.useState(!renderGate);
+  const isReady = isMapOnly || isLoggedIn;
 
   const [hasUnreadMessages, resetUnreadMessages] = useChatSoundsAndUnreadCount(
     chatState,
-    isLoggedIn
+    isReady
   );
 
+  // Dernière session dans laquelle le chat nous connaît : après une coupure, il
+  // est rechargé pour récupérer les messages manqués.
+  const [chatSession, setChatSession] = React.useState(sessionCount);
   React.useEffect(() => {
-    logIn();
-  }, [logIn]);
+    if (isMapOnly) {
+      boardConnect({ variables: {} });
+      return;
+    }
+    if (!isGateOpen) return;
+    let isCurrent = true;
+    logIn()
+      .then(() => {
+        if (isCurrent) setChatSession(sessionCount);
+      })
+      .catch(console.error);
+    return () => {
+      isCurrent = false;
+    };
+  }, [logIn, boardConnect, isMapOnly, isGateOpen, sessionCount]);
 
   React.useEffect(() => {
     if (!isLoggedIn || !isDM) return;
@@ -127,6 +183,16 @@ const AuthenticatedAppShellRenderer: React.FC<{ isMapOnly: boolean }> = ({
 
   const chatWidth = useChatWidth();
 
+  const { width: windowWidth } = useWindowDimensions();
+  // place que les panneaux flottants laissent au chat quand il est ouvert
+  const chatOffset =
+    isMapOnly === false &&
+    isDM === false &&
+    chatState === "show" &&
+    windowWidth - chatWidth >= MIN_CONTENT_WIDTH
+      ? chatWidth
+      : 0;
+
   const chatPosition = useSpring({
     x: chatState === "hidden" ? chatWidth : 0,
     config: { tension: 280, friction: 30 },
@@ -139,25 +205,55 @@ const AuthenticatedAppShellRenderer: React.FC<{ isMapOnly: boolean }> = ({
     };
   }, [chatWidth, chatPosition.x]);
 
-  if (isLoggedIn === false) {
+  const isChatOpen = chatState === "show";
+  const toggleChat = () => {
+    resetUnreadMessages();
+    setShowChatState((state) => (state === "show" ? "hidden" : "show"));
+  };
+  const chatToggle = React.useMemo(
+    () => ({
+      isOpen: isChatOpen,
+      hasUnreadMessages,
+      toggle: toggleChat,
+      renderChat: () => (
+        <Chat
+          key={chatSession}
+          toggleShowDiceRollNotes={toggleShowDiceRollNotes}
+        />
+      ),
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isChatOpen, hasUnreadMessages, chatSession]
+  );
+
+  if (!isGateOpen && renderGate) {
+    return <>{renderGate(() => setIsGateOpen(true))}</>;
+  }
+  if (!isReady) {
     return null;
   }
 
   return (
     <ChatPositionContext.Provider value={chatPositionContextValue}>
-      <Container>
+      <Container
+        style={{ "--chat-offset": `${chatOffset}px` } as React.CSSProperties}
+      >
         <div style={{ flex: 1, position: "relative", overflow: "hidden" }}>
-          {children}
+          <ChatToggleContext.Provider value={chatToggle}>
+            {children}
+          </ChatToggleContext.Provider>
         </div>
         <SplashShareImage />
         <SplashShareText />
-        {isMapOnly === false ? (
+        {isMapOnly === false && isDM === false ? (
           <React.Fragment>
             <animated.div
               style={{
                 display: "flex",
                 position: "absolute",
                 right: 0,
+                // au-dessus de l'ordre du tour
+                zIndex: ds.zIndex.aside + 2,
                 height: "100%",
                 transform: chatPosition.x.to(
                   (value) => `translateX(${value}px)`
@@ -166,19 +262,15 @@ const AuthenticatedAppShellRenderer: React.FC<{ isMapOnly: boolean }> = ({
               }}
             >
               <IconContainer>
-                <ChatToggleButton
-                  hasUnreadMessages={hasUnreadMessages}
-                  onClick={() => {
-                    resetUnreadMessages();
-                    setShowChatState((showChat) =>
-                      showChat === "show" ? "hidden" : "show"
-                    );
-                  }}
-                />
+                {/* fermé, le chat s'ouvre depuis la barre du joueur */}
+                {isChatOpen ? (
+                  <ChatToggleButton
+                    hasUnreadMessages={hasUnreadMessages}
+                    onClick={toggleChat}
+                  />
+                ) : null}
               </IconContainer>
-              <Aside width={chatWidth}>
-                <Chat toggleShowDiceRollNotes={toggleShowDiceRollNotes} />
-              </Aside>
+              <Aside width={chatWidth}>{chatToggle.renderChat()}</Aside>
             </animated.div>
           </React.Fragment>
         ) : null}
@@ -209,10 +301,55 @@ const DiceRollNotes = React.lazy(() =>
 
 type ConnectionMode =
   | "connected"
-  | "authenticating"
   | "authenticated"
   | "connecting"
   | "disconnected";
+
+/**
+ * Pendant une coupure, la carte reste visible mais ne réagit plus : une
+ * modification faite maintenant n'arriverait pas au serveur.
+ */
+const ReconnectingOverlay = (): React.ReactElement => {
+  React.useEffect(() => {
+    const blockKey = (ev: KeyboardEvent) => {
+      ev.stopImmediatePropagation();
+      // les raccourcis du navigateur (recharger la page…) restent utilisables
+      if (!ev.metaKey && !ev.ctrlKey && !/^F\d+$/.test(ev.key)) {
+        ev.preventDefault();
+      }
+    };
+    window.addEventListener("keydown", blockKey, true);
+    return () => window.removeEventListener("keydown", blockKey, true);
+  }, []);
+
+  return createPortal(
+    <ReconnectingBackdrop>
+      <ReconnectingBanner role="status">
+        Connexion perdue. Reconnexion…
+      </ReconnectingBanner>
+    </ReconnectingBackdrop>,
+    document.body
+  );
+};
+
+const ReconnectingBackdrop = styled.div`
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 72px 16px 0;
+  cursor: progress;
+`;
+
+const ReconnectingBanner = styled.div`
+  ${floatingSurface}
+  padding: 10px 16px;
+  border-color: ${ds.colors.warning};
+  font-size: 13px;
+  font-weight: 500;
+`;
 
 export type AuthenticatedRole = "DM" | "Player";
 
@@ -226,10 +363,13 @@ export const AuthenticatedAppShell: React.FC<{
   password: string;
   isMapOnly: boolean;
   role: AuthenticatedRole;
-}> = ({ socket, password, isMapOnly, role, children }) => {
+  /** Écran à passer avant d'entrer (choix du personnage). */
+  renderGate?: RenderGate | null;
+}> = ({ socket, password, isMapOnly, role, renderGate, children }) => {
   const relayEnvironment = useStaticRef(() => createEnvironment(socket));
   const [connectionMode, setConnectionMode] =
     React.useState<ConnectionMode>("connecting");
+  const [sessionCount, setSessionCount] = React.useState(0);
 
   React.useEffect(() => {
     const authenticate = () => {
@@ -238,55 +378,49 @@ export const AuthenticatedAppShell: React.FC<{
         desiredRole: role === "DM" ? "admin" : "user",
       });
     };
-
-    socket.on("connect", () => {
+    const onConnect = () => {
       setConnectionMode("connected");
       authenticate();
-    });
-
-    socket.on("authenticated", () => {
+    };
+    const onAuthenticated = () => {
       setConnectionMode("authenticated");
-    });
+      setSessionCount((count) => count + 1);
+    };
+    const onDisconnect = () => setConnectionMode("disconnected");
 
-    socket.on("reconnect", () => {
-      setConnectionMode("authenticating");
-      socket.emit("authenticate", { password: password });
-    });
-
-    socket.on("disconnect", () => {
-      setConnectionMode("disconnected");
-    });
-
-    socket.on("connect_error", () => {
-      setConnectionMode("disconnected");
-    });
+    // Toujours retirer ces écouteurs un par un : le client GraphQL écoute les
+    // mêmes événements pour reprendre ses requêtes après une coupure.
+    socket.on("connect", onConnect);
+    socket.on("authenticated", onAuthenticated);
+    socket.on("disconnect", onDisconnect);
+    socket.on("connect_error", onDisconnect);
 
     if (socket.connected) {
       authenticate();
     }
 
     return () => {
-      socket.off("connect");
-      socket.off("authenticated");
-      socket.off("reconnect");
-      socket.off("disconnect");
-      socket.off("connect_error");
+      socket.off("connect", onConnect);
+      socket.off("authenticated", onAuthenticated);
+      socket.off("disconnect", onDisconnect);
+      socket.off("connect_error", onDisconnect);
     };
   }, [socket, password, role]);
 
   const tagline = role === "Player" ? "Plateau des Joueurs" : undefined;
 
-  if (connectionMode === "connecting" || connectionMode === "connected") {
-    return <SplashScreen text="Connexion..." tagline={tagline} />;
-  }
-
-  if (connectionMode === "authenticating") {
-    return <SplashScreen text="Authentification..." tagline={tagline} />;
-  }
-
-  if (connectionMode === "disconnected") {
+  // Écran d'attente seulement avant la toute première connexion : ensuite, une
+  // coupure laisse la carte affichée sous un bandeau.
+  if (sessionCount === 0) {
     return (
-      <SplashScreen text="Connexion perdue. Reconnexion..." tagline={tagline} />
+      <SplashScreen
+        text={
+          connectionMode === "disconnected"
+            ? "Connexion perdue. Reconnexion..."
+            : "Connexion..."
+        }
+        tagline={tagline}
+      />
     );
   }
 
@@ -294,9 +428,14 @@ export const AuthenticatedAppShell: React.FC<{
     <RelayEnvironmentProvider environment={relayEnvironment}>
       <RoleContext.Provider value={role}>
         <SoundSettingsProvider>
-          <AuthenticatedAppShellRenderer isMapOnly={isMapOnly}>
+          <AuthenticatedAppShellRenderer
+            isMapOnly={isMapOnly}
+            sessionCount={sessionCount}
+            renderGate={renderGate}
+          >
             {children}
           </AuthenticatedAppShellRenderer>
+          {connectionMode !== "authenticated" ? <ReconnectingOverlay /> : null}
         </SoundSettingsProvider>
       </RoleContext.Provider>
     </RelayEnvironmentProvider>

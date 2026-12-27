@@ -540,6 +540,11 @@ const Container = styled.div`
   align-items: center;
   flex-shrink: 0;
   gap: 2px;
+
+  /* sur téléphone, le panneau s'aligne sur la barre entière */
+  @media (max-width: 480px) {
+    position: static;
+  }
 `;
 
 const BarButton = styled.button`
@@ -590,6 +595,11 @@ const Panel = styled.div`
   max-height: calc(100vh - 160px);
   overflow-y: auto;
   z-index: 100;
+
+  @media (max-width: 480px) {
+    left: 0;
+    right: auto;
+  }
 `;
 
 const Section = styled.div`

@@ -56,10 +56,18 @@ export default ({
 
   const user = createUser({
     sendUserConnectedMessage: ({ name }) =>
-      chat.addOperationalMessage({ content: `**${name}** connected.` }),
+      chat.addOperationalMessage({
+        content: `**${name}** a rejoint la table.`,
+      }),
     sendUserDisconnectedMessage: ({ name }) =>
-      chat.addOperationalMessage({ content: `**${name}** disconnected.` }),
+      chat.addOperationalMessage({ content: `**${name}** a quitté la table.` }),
     pubSub,
+    onChange: () =>
+      liveQueryStore.invalidate([
+        "Query.users",
+        "Query.usersCount",
+        "Query.boardsCount",
+      ]),
   });
 
   const splashImageState = createSplashImageState();

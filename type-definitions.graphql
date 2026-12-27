@@ -134,6 +134,11 @@ type Query {
   sharedText: SharedText
   users(first: Int, after: ID): ConnectedUserConnection!
   usersCount: Int!
+
+  """
+  Écrans qui affichent le plateau sans prendre part au jeu.
+  """
+  boardsCount: Int!
   me: User!
   notes(first: Int, after: String, filter: NotesFilter): NoteConnection!
   notesSearch(first: Int, after: String, query: String): NoteSearchConnection!
@@ -164,6 +169,11 @@ type Query {
     """
     titleNeedle: String
   ): MapsConnection!
+
+  """
+  Maps prepared for the session, in order (DM only).
+  """
+  sessionScenes: [Map!]!
 
   """
   The active map that is shared with the players.
@@ -222,6 +232,12 @@ type ConnectedUserEdge {
 type User {
   id: ID!
   name: String!
+  isDungeonMaster: Boolean!
+
+  """
+  Personnage joué (son nom, commun à toutes les cartes).
+  """
+  characterName: String
 }
 
 type NoteConnection {
@@ -313,9 +329,14 @@ type Map {
   title: String!
 
   """
-  The description/notes of the map.
+  The description/notes of the map (empty for players).
   """
   description: String!
+
+  """
+  Le MJ a déjà dessiné un brouillard sur cette carte.
+  """
+  hasFog: Boolean!
 
   """
   The URL of the map image.
@@ -422,6 +443,17 @@ type MapToken {
   true : ce que voit le token reste révélé ; false : le brouillard se referme derrière lui.
   """
   visionMemory: Boolean!
+
+  """
+  Points de vie. Pour un joueur : ceux des héros, et ceux que le MJ montre.
+  """
+  hp: Int
+  hpMax: Int
+
+  """
+  Le MJ montre ces points de vie aux joueurs.
+  """
+  showHpToPlayers: Boolean!
   imageUrl: String
 }
 
@@ -578,6 +610,13 @@ type CombatParticipant {
   Conditions of a participant without a token (a linked token keeps its own).
   """
   conditions: [String!]!
+
+  """
+  Points de vie. Pour un joueur : ceux des héros, et ceux que le MJ montre.
+  """
+  hp: Int
+  hpMax: Int
+  showHpToPlayers: Boolean!
 }
 
 """
@@ -602,6 +641,16 @@ type LibraryCharacter {
 
 type Mutation {
   logIn(input: LogInInput): LogInResult!
+
+  """
+  Signaler au MJ que cet écran affiche le plateau.
+  """
+  boardConnect: Boolean!
+
+  """
+  Choisir le personnage que l'on joue (null : aucun).
+  """
+  changeCharacter(characterName: String): ChangeNameResult!
   changeName(input: ChangeNameInput!): ChangeNameResult!
   chatMessageCreate(input: ChatMessageCreateInput!): ChatMessageCreateResult!
   shareResource(input: ShareResourceInput!): Boolean
@@ -712,6 +761,21 @@ type Mutation {
   combatNextTurn(input: CombatNextTurnInput!): CombatResult!
 
   """
+  Passer la main quand c'est le tour du personnage que l'on joue.
+  """
+  combatEndMyTurn(input: CombatEndMyTurnInput!): CombatResult!
+
+  """
+  Show a map to the players with its saved fog.
+  """
+  mapLaunch(input: MapLaunchInput!): Boolean!
+
+  """
+  Set the ordered list of maps prepared for the session.
+  """
+  sessionScenesUpdate(input: SessionScenesUpdateInput!): Boolean!
+
+  """
   Go back to the previous participant's turn.
   """
   combatPreviousTurn(input: CombatPreviousTurnInput!): CombatResult!
@@ -749,6 +813,7 @@ type LogInResult {
 input LogInInput {
   id: String!
   name: String!
+  characterName: String
 }
 
 type ChangeNameResult {
@@ -989,6 +1054,8 @@ input MapTokenAddManyTokenInput {
   imageUrl: String
   lightType: String
   lightRadius: Float
+  hp: Int
+  hpMax: Int
 }
 
 type MapImageRequestUploadResult {
@@ -1150,6 +1217,8 @@ input CombatParticipantInput {
   imageUrl: String
   tokenId: ID
   isVisibleForPlayers: Boolean!
+  hp: Int
+  hpMax: Int
 }
 
 input CombatAddParticipantInput {
@@ -1171,6 +1240,18 @@ input CombatNextTurnInput {
   mapId: ID!
 }
 
+input CombatEndMyTurnInput {
+  mapId: ID!
+}
+
+input MapLaunchInput {
+  mapId: ID!
+}
+
+input SessionScenesUpdateInput {
+  mapIds: [ID!]!
+}
+
 input CombatPreviousTurnInput {
   mapId: ID!
 }
@@ -1183,6 +1264,14 @@ input CombatUpdateParticipantInput {
   isVisibleForPlayers: Boolean
   isDown: Boolean
   conditions: [String!]
+  initiative: Int
+  hp: Int
+
+  """
+  Maximum ; 0 pour ne plus suivre les points de vie.
+  """
+  hpMax: Int
+  showHpToPlayers: Boolean
 }
 
 input CombatEndInput {

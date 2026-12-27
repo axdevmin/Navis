@@ -18,6 +18,9 @@ import {
   TimeOfDay,
   MapRoom,
   WeatherType,
+  getCombatWithHitPoints,
+  getPlayerCombat,
+  getPlayerTokens,
 } from "../../maps";
 import { IntegerFromString } from "../../io-types/integer-from-string";
 import { applyDecoder } from "../../apply-decoder";
@@ -295,6 +298,20 @@ const GraphQLCombatParticipantType = t.objectType<CombatParticipantEntity>({
       type: t.NonNull(t.List(t.NonNull(t.String))),
       resolve: (participant) => participant.conditions ?? [],
     }),
+    t.field({
+      name: "hp",
+      description:
+        "Points de vie. Pour un joueur : ceux des héros, et ceux que le MJ montre.",
+      type: t.Int,
+    }),
+    t.field({
+      name: "hpMax",
+      type: t.Int,
+    }),
+    t.field({
+      name: "showHpToPlayers",
+      type: t.NonNull(t.Boolean),
+    }),
   ],
 });
 
@@ -321,6 +338,8 @@ const GraphQLCombatParticipantInputType = t.inputObjectType({
     imageUrl: { type: t.String },
     tokenId: { type: t.ID },
     isVisibleForPlayers: { type: t.NonNullInput(t.Boolean) },
+    hp: { type: t.Int },
+    hpMax: { type: t.Int },
   }),
 });
 
@@ -393,6 +412,34 @@ const GraphQLCombatUpdateParticipantInputType = t.inputObjectType({
     isVisibleForPlayers: { type: t.Boolean },
     isDown: { type: t.Boolean },
     conditions: { type: t.ListInput(t.NonNullInput(t.String)) },
+    initiative: { type: t.Int },
+    hp: { type: t.Int },
+    hpMax: {
+      type: t.Int,
+      description: "Maximum ; 0 pour ne plus suivre les points de vie.",
+    },
+    showHpToPlayers: { type: t.Boolean },
+  }),
+});
+
+const GraphQLCombatEndMyTurnInputType = t.inputObjectType({
+  name: "CombatEndMyTurnInput",
+  fields: () => ({
+    mapId: { type: t.NonNullInput(t.ID) },
+  }),
+});
+
+const GraphQLMapLaunchInputType = t.inputObjectType({
+  name: "MapLaunchInput",
+  fields: () => ({
+    mapId: { type: t.NonNullInput(t.ID) },
+  }),
+});
+
+const GraphQLSessionScenesUpdateInputType = t.inputObjectType({
+  name: "SessionScenesUpdateInput",
+  fields: () => ({
+    mapIds: { type: t.NonNullInput(t.ListInput(t.NonNullInput(t.ID))) },
   }),
 });
 
@@ -499,6 +546,8 @@ const GraphQLMapTokenAddManyTokenInput = t.inputObjectType({
     imageUrl: t.arg(t.String),
     lightType: t.arg(t.String),
     lightRadius: t.arg(t.Float),
+    hp: t.arg(t.Int),
+    hpMax: t.arg(t.Int),
   }),
 });
 
@@ -955,6 +1004,8 @@ export const mutationFields = [
             imageUrl: participant.imageUrl ?? null,
             tokenId: participant.tokenId ?? null,
             isVisibleForPlayers: participant.isVisibleForPlayers,
+            hp: participant.hp ?? null,
+            hpMax: participant.hpMax ?? null,
           })),
         }),
         context
@@ -978,6 +1029,8 @@ export const mutationFields = [
             imageUrl: input.participant.imageUrl ?? null,
             tokenId: input.participant.tokenId ?? null,
             isVisibleForPlayers: input.participant.isVisibleForPlayers,
+            hp: input.participant.hp ?? null,
+            hpMax: input.participant.hpMax ?? null,
           },
         }),
         context
@@ -1026,6 +1079,39 @@ export const mutationFields = [
       RT.run(lib.combatNextTurn({ mapId: input.mapId }), context),
   }),
   t.field({
+    name: "combatEndMyTurn",
+    description:
+      "Passer la main quand c'est le tour du personnage que l'on joue.",
+    type: t.NonNull(GraphQLCombatResultType),
+    args: {
+      input: t.arg(t.NonNullInput(GraphQLCombatEndMyTurnInputType)),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(lib.combatEndMyTurn({ mapId: input.mapId }), context),
+  }),
+  t.field({
+    name: "mapLaunch",
+    description: "Show a map to the players with its saved fog.",
+    type: t.NonNull(t.Boolean),
+    args: {
+      input: t.arg(t.NonNullInput(GraphQLMapLaunchInputType)),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(lib.launchMap({ mapId: input.mapId }), context).then(() => true),
+  }),
+  t.field({
+    name: "sessionScenesUpdate",
+    description: "Set the ordered list of maps prepared for the session.",
+    type: t.NonNull(t.Boolean),
+    args: {
+      input: t.arg(t.NonNullInput(GraphQLSessionScenesUpdateInputType)),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(lib.updateSessionScenes({ mapIds: input.mapIds }), context).then(
+        () => true
+      ),
+  }),
+  t.field({
     name: "combatPreviousTurn",
     description: "Go back to the previous participant's turn.",
     type: t.NonNull(GraphQLCombatResultType),
@@ -1053,6 +1139,10 @@ export const mutationFields = [
             isVisibleForPlayers: input.isVisibleForPlayers ?? undefined,
             isDown: input.isDown ?? undefined,
             conditions: input.conditions ?? undefined,
+            initiative: input.initiative ?? undefined,
+            hp: input.hp ?? undefined,
+            hpMax: input.hpMax === 0 ? null : input.hpMax ?? undefined,
+            showHpToPlayers: input.showHpToPlayers ?? undefined,
           },
         }),
         context
@@ -1231,6 +1321,24 @@ const GraphQLMapTokenType = t.objectType<MapTokenEntity>({
       resolve: (source) => source.visionMemory !== false,
     }),
     t.field({
+      name: "hp",
+      description:
+        "Points de vie. Pour un joueur : ceux des héros, et ceux que le MJ montre.",
+      type: t.Int,
+      resolve: (source) => source.hp ?? null,
+    }),
+    t.field({
+      name: "hpMax",
+      type: t.Int,
+      resolve: (source) => source.hpMax ?? null,
+    }),
+    t.field({
+      name: "showHpToPlayers",
+      description: "Le MJ montre ces points de vie aux joueurs.",
+      type: t.NonNull(t.Boolean),
+      resolve: (source) => source.showHpToPlayers === true,
+    }),
+    t.field({
       name: "imageUrl",
       type: t.String,
       resolve: (source) => source.imageUrl ?? null,
@@ -1254,8 +1362,16 @@ const GraphQLMapType = t.objectType<MapEntity>({
     }),
     t.field({
       name: "description",
-      description: "The description/notes of the map.",
+      description: "The description/notes of the map (empty for players).",
       type: t.NonNull(t.String),
+      resolve: (source, _, context) =>
+        context.session.role === "admin" ? source.description ?? "" : "",
+    }),
+    t.field({
+      name: "hasFog",
+      description: "Le MJ a déjà dessiné un brouillard sur cette carte.",
+      type: t.NonNull(t.Boolean),
+      resolve: (source) => source.fogProgressPath != null,
     }),
     t.field({
       name: "mapImageUrl",
@@ -1327,7 +1443,7 @@ const GraphQLMapType = t.objectType<MapEntity>({
       resolve: (source, _, context) =>
         context.session.role === "admin"
           ? source.tokens
-          : source.tokens.filter((token) => token.isVisibleForPlayers),
+          : getPlayerTokens(source),
     }),
     t.field({
       name: "mediaType",
@@ -1403,15 +1519,11 @@ const GraphQLMapType = t.objectType<MapEntity>({
       name: "combat",
       description: "The combat tracker state of the map.",
       type: t.NonNull(GraphQLCombatStateType),
-      resolve: (source, _, context) =>
-        context.session.role === "admin"
-          ? source.combat
-          : {
-              ...source.combat,
-              participants: source.combat.participants.filter(
-                (participant) => participant.isVisibleForPlayers
-              ),
-            },
+      resolve: (source, _, context) => {
+        return context.session.role === "admin"
+          ? getCombatWithHitPoints(source)
+          : getPlayerCombat(source);
+      },
     }),
   ],
 });
@@ -1556,6 +1668,12 @@ export const queryFields = [
         ),
         context
       ),
+  }),
+  t.field({
+    name: "sessionScenes",
+    description: "Maps prepared for the session, in order (DM only).",
+    type: t.NonNull(t.List(t.NonNull(GraphQLMapType))),
+    resolve: (_, __, context) => RT.run(lib.getSessionScenes(), context),
   }),
   t.field({
     name: "activeMap",

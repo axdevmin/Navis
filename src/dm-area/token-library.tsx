@@ -10,7 +10,7 @@ import {
   LibraryCharacterDragPayload,
 } from "./library/library-character-drag-type";
 import { ds } from "../design-system";
-import { floatingSurface } from "../ui";
+import { controlBase } from "../ui";
 import { tokenLibrary_Query } from "./__generated__/tokenLibrary_Query.graphql";
 
 const TokenLibraryQuery = graphql`
@@ -305,10 +305,9 @@ export const TOKEN_PRESET_LIBRARY: Array<{
 export const LIBRARY_DRAG_TYPE = "application/navis-token-preset";
 
 const PanelContainer = styled.div`
-  ${floatingSurface}
-  background: ${ds.colors.surface};
   width: 292px;
-  max-height: 480px;
+  max-height: min(480px, calc(100vh - 90px));
+  border-radius: ${ds.radii.lg};
   overflow-y: auto;
   user-select: none;
 `;
@@ -329,7 +328,7 @@ const CategoryTitle = styled.div`
   padding: 8px 14px 4px;
   font-size: 12px;
   font-weight: 500;
-  color: #6c6c72;
+  color: #8c8c93;
 `;
 
 const TokenGrid = styled.div`
@@ -387,7 +386,16 @@ const CharacterAvatarFallback = styled.div<{ color: string }>`
   pointer-events: none;
 `;
 
-export const TokenLibrary = () => {
+const LibraryButton = styled.button`
+  ${controlBase}
+  float: right;
+  height: 24px;
+  margin: -3px -6px 0 0;
+  padding: 0 6px;
+  font-size: 12px;
+`;
+
+export const TokenLibrary = (props: { openLibrary: () => void }) => {
   const { data } = useQuery<tokenLibrary_Query>(TokenLibraryQuery);
 
   const onDragStart = (
@@ -411,7 +419,12 @@ export const TokenLibrary = () => {
 
   return (
     <PanelContainer>
-      <PanelHeader>Bibliothèque de tokens</PanelHeader>
+      <PanelHeader>
+        Glisser sur la carte
+        <LibraryButton type="button" onClick={props.openLibrary}>
+          Mes personnages
+        </LibraryButton>
+      </PanelHeader>
       {data && data.libraryCharacters.length > 0 ? (
         <React.Fragment>
           <CategoryTitle>Mes personnages</CategoryTitle>

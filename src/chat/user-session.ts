@@ -7,18 +7,27 @@ import { pipe } from "fp-ts/lib/pipeable";
 import { flow } from "fp-ts/lib/function";
 import { PathReporter } from "io-ts/lib/PathReporter";
 
-const UserRecord = t.type(
-  {
-    id: t.string,
-    name: t.string,
-  },
+const UserRecord = t.intersection(
+  [
+    t.type({ id: t.string, name: t.string }),
+    // personnage joué ; absent des sessions d'avant ce choix
+    t.partial({ characterName: t.union([t.string, t.null]) }),
+  ],
   "UserRecord"
 );
 
-type UserRecordType = t.TypeOf<typeof UserRecord>;
+/**
+ * Le MJ et un joueur ouverts dans le même navigateur sont deux personnes : le
+ * même identifiant ferait passer l'un pour l'autre.
+ */
+const STORAGE_KEY = /\/mj\/?$/.test(window.location.pathname)
+  ? "user.dm"
+  : "user";
+
+export type UserRecordType = t.TypeOf<typeof UserRecord>;
 
 const readUserFromLocalStorage = (): E.Either<Error, string | null> =>
-  E.tryCatch(() => window.localStorage.getItem("user"), E.toError);
+  E.tryCatch(() => window.localStorage.getItem(STORAGE_KEY), E.toError);
 
 const mapNullUserToError = (input: string | null): E.Either<Error, string> =>
   input === null
@@ -45,5 +54,13 @@ export const getUser = (): UserRecordType | null =>
   );
 
 export const saveUser = (user: UserRecordType) => {
-  localStorage.setItem("user", JSON.stringify(user));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
 };
+
+/** Identifiant neuf ; `crypto.randomUUID` manque hors HTTPS (réseau local). */
+export const createUserId = (): string =>
+  Array.from({ length: 4 }, () =>
+    Math.floor(Math.random() * 0x100000000)
+      .toString(16)
+      .padStart(8, "0")
+  ).join("");

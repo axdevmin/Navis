@@ -3,10 +3,13 @@ import * as fs from "fs-extra";
 
 type SettingsEntity = {
   currentMapId: string | null;
+  /** Cartes préparées pour la séance, dans l'ordre. */
+  sessionSceneIds: Array<string>;
 };
 
 const defaultSettings: Readonly<SettingsEntity> = {
   currentMapId: null,
+  sessionSceneIds: [],
 };
 
 export class Settings {
@@ -28,7 +31,7 @@ export class Settings {
     this.settings = Object.assign({}, defaultSettings, settings);
   }
 
-  get(name: keyof SettingsEntity) {
+  get<TKey extends keyof SettingsEntity>(name: TKey): SettingsEntity[TKey] {
     return this.settings[name];
   }
 

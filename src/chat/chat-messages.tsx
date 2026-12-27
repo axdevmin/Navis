@@ -99,7 +99,8 @@ const ChatMessagesRenderer: React.FC<{ chat: chatMessages_chat }> = ({
                 {...props}
                 style={{
                   ...props.style,
-                  paddingRight: 10,
+                  paddingLeft: 12,
+                  paddingRight: 12,
                 }}
                 ref={ref}
               >
@@ -113,6 +114,8 @@ const ChatMessagesRenderer: React.FC<{ chat: chatMessages_chat }> = ({
       <FollowButtonContainer isVisible={showButton}>
         <IconButton
           colorVariant="green"
+          title="Aller aux derniers messages"
+          aria-label="Aller aux derniers messages"
           onClick={() =>
             virtuosoRef.current?.scrollToIndex({
               index: chat.edges.length - 1,

@@ -1,139 +1,152 @@
 import * as React from "react";
 import { useControls, useCreateStore, LevaInputs } from "leva";
+import type { StoreType } from "leva/dist/declarations/src/types";
 import graphql from "babel-plugin-relay/macro";
-import { useMutation } from "relay-hooks";
-import create from "zustand";
-import { persist } from "zustand/middleware";
-import * as Json from "fp-ts/Json";
-import { flow, identity } from "fp-ts/function";
-import * as E from "fp-ts/Either";
-import * as io from "io-ts";
-import { TokenInspector } from "./token-inspector";
-import { useSelectedItems, usePropertiesPanel } from "./shared-token-state";
-import { levaPluginTokenImage } from "./leva-plugin/leva-plugin-token-image";
-import type { sharedTokenMenuUpdateManyMapTokenMutation } from "./__generated__/sharedTokenMenuUpdateManyMapTokenMutation.graphql";
+import { useFragment, useMutation } from "relay-hooks";
+import styled from "@emotion/styled/macro";
+import { ds } from "../design-system";
+import { TokenInspector } from "../token-inspector";
+import { useSelectedItems } from "../shared-token-state";
+import { UpdateTokenContext } from "../update-token-context";
+import { Portrait } from "../combat-strip";
+import { levaPluginTokenImage } from "../leva-plugin/leva-plugin-token-image";
+import { HitPointsEditor } from "./combat/hit-points-editor";
+import {
+  tokenPanel_MapFragment,
+  tokenPanel_MapFragment$key,
+} from "./__generated__/tokenPanel_MapFragment.graphql";
+import { tokenPanel_UpdateManyMutation } from "./__generated__/tokenPanel_UpdateManyMutation.graphql";
 
-import { StoreType } from "leva/dist/declarations/src/types";
-
-const firstMapValue = <TItemValue extends any>(
-  map: Map<any, TItemValue>
-): TItemValue => map.values().next().value as TItemValue;
-
-const TokenMenuExpandedStateModel = io.type({
-  isTokenNoteDescriptionExpanded: io.boolean,
-  isTokenMenuExpanded: io.boolean,
-});
-
-const PersistedValue = <TType extends io.Type<any>>(stateModel: TType) =>
-  io.type({
-    version: io.number,
-    state: stateModel,
-  });
-
-type TokenMenuExpandedStateModelType = io.TypeOf<
-  typeof TokenMenuExpandedStateModel
->;
-
-type TokenMenuExpandedState = TokenMenuExpandedStateModelType & {
-  setIsTokenNoteDescriptionExpanded: (isExpanded: boolean) => void;
-  setIsTokenMenuExpanded: (isExpanded: boolean) => void;
-};
-
-const defaultTokenMenuExpandedStateModel: Readonly<TokenMenuExpandedStateModelType> =
-  {
-    isTokenNoteDescriptionExpanded: true,
-    isTokenMenuExpanded: true,
-  };
-
-const deserializeTokenMenuExpandedState = flow(
-  Json.parse,
-  E.chainW(PersistedValue(TokenMenuExpandedStateModel).decode),
-  E.fold(
-    () => ({
-      version: 0,
-      state: { ...defaultTokenMenuExpandedStateModel },
-    }),
-    identity
-  )
-);
-
-const useTokenMenuExpandedState = create<TokenMenuExpandedState>(
-  persist(
-    (set) => ({
-      ...defaultTokenMenuExpandedStateModel,
-      setIsTokenNoteDescriptionExpanded: (isTokenNoteDescriptionExpanded) =>
-        set({ isTokenNoteDescriptionExpanded }),
-      setIsTokenMenuExpanded: (isTokenMenuExpanded) =>
-        set({ isTokenMenuExpanded }),
-    }),
-    {
-      name: "tokenMenuExpandedState",
-      // we deserialize the value in a safe way :)
-      deserialize: deserializeTokenMenuExpandedState as any,
+const TokenPanelMapFragment = graphql`
+  fragment tokenPanel_MapFragment on Map {
+    id
+    tokens {
+      id
+      label
+      color
+      tokenType
+      imageUrl
+      hp
+      hpMax
+      showHpToPlayers
+      tokenImage {
+        id
+        url
+      }
     }
-  )
-);
+    combat {
+      isActive
+      currentParticipantId
+      participants {
+        id
+        tokenId
+        faction
+        initiative
+      }
+    }
+  }
+`;
 
-const tokenMenuStateSelector = (state: TokenMenuExpandedState) =>
-  [state.isTokenMenuExpanded, state.setIsTokenMenuExpanded] as const;
-const useTokenMenuState = () =>
-  useTokenMenuExpandedState(tokenMenuStateSelector);
-
-export const SharedTokenMenu = (props: { currentMapId: string }) => {
+/** Réglages du ou des tokens sélectionnés. */
+export const TokenPanel = (props: {
+  map: tokenPanel_MapFragment$key;
+}): React.ReactElement => {
+  const map = useFragment(TokenPanelMapFragment, props.map);
   const [selectedItems] = useSelectedItems();
-  const [propertiesPanelHidden] = usePropertiesPanel();
+  const [first] = Array.from(selectedItems.entries());
 
-  if (propertiesPanelHidden || selectedItems.size === 0) return null;
+  if (!first) {
+    return (
+      <Empty>
+        Cliquez sur un token de la carte pour ses points de vie, ses états et sa
+        visibilité.
+      </Empty>
+    );
+  }
+  if (selectedItems.size > 1) return <MultiTokenPanel mapId={map.id} />;
 
+  const [tokenId, store] = first;
+  // la clé vide les champs en cours de saisie quand on change de token
   return (
-    <div
-      style={{
-        // À gauche, sous le rail d'outils : le côté droit appartient au suivi
-        // de combat et au chat, les deux panneaux se recouvraient.
-        position: "absolute",
-        left: 70,
-        bottom: 64,
-        zIndex: 25,
-        width: 300,
-        maxWidth: "calc(100vw - 82px)",
-        maxHeight: "calc(100% - 144px)",
-        overflowY: "auto",
-        borderRadius: 12,
-      }}
-      onKeyDown={(ev) => ev.stopPropagation()}
-    >
-      {selectedItems.size === 1 ? (
-        <SingleTokenPanels store={firstMapValue(selectedItems)} />
-      ) : (
-        <MultiTokenPanel currentMapId={props.currentMapId} />
-      )}
-    </div>
+    <SingleTokenPanel key={tokenId} map={map} tokenId={tokenId} store={store} />
   );
 };
 
-const SingleTokenPanels = (props: { store: StoreType }) => {
-  // l'état replié / déplié est mémorisé d'une session à l'autre
-  const [isExpanded, setIsExpanded] = useTokenMenuState();
+const SingleTokenPanel = (props: {
+  map: tokenPanel_MapFragment;
+  tokenId: string;
+  store: StoreType;
+}) => {
+  const updateToken = React.useContext(UpdateTokenContext);
+  const { combat } = props.map;
+  const token = props.map.tokens.find((token) => token.id === props.tokenId);
+  const participant = combat.isActive
+    ? combat.participants.find((other) => other.tokenId === props.tokenId)
+    : undefined;
+  if (!token) return null;
+
+  // mêmes règles que le serveur : en combat, c'est le camp qui compte
+  const isHero = participant
+    ? participant.faction === "hero"
+    : token.tokenType === "character";
+  const hasHitPoints =
+    token.hpMax != null ||
+    participant !== undefined ||
+    token.tokenType === "character" ||
+    token.tokenType === "creature";
+  const imageUrl = token.tokenImage?.url ?? token.imageUrl;
 
   return (
     <TokenInspector
       store={props.store}
       title="Token"
-      isCollapsed={!isExpanded}
-      onToggleCollapsed={() => setIsExpanded(!isExpanded)}
-    />
+      portrait={
+        <Portrait color={token.color} diameter={48}>
+          {imageUrl ? (
+            <img src={imageUrl} alt="" />
+          ) : (
+            token.label.trim().charAt(0).toUpperCase()
+          )}
+        </Portrait>
+      }
+      subtitle={
+        participant
+          ? participant.id === combat.currentParticipantId
+            ? "C'est son tour"
+            : `Initiative ${participant.initiative}`
+          : null
+      }
+    >
+      {hasHitPoints ? (
+        <HitPointsEditor
+          hp={token.hp ?? null}
+          hpMax={token.hpMax ?? null}
+          isHero={isHero}
+          isShownToPlayers={token.showHpToPlayers}
+          onChange={(hitPoints) => updateToken(token.id, hitPoints)}
+          onShowToPlayers={(showHpToPlayers) =>
+            updateToken(token.id, { showHpToPlayers })
+          }
+        />
+      ) : null}
+    </TokenInspector>
   );
 };
 
-const SharedTokenMenuUpdateManyMapTokenMutation = graphql`
-  mutation sharedTokenMenuUpdateManyMapTokenMutation(
-    $input: MapTokenUpdateManyInput!
-  ) {
+const Empty = styled.div`
+  padding: 24px 16px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: ${ds.colors.textSecondary};
+`;
+
+const UpdateManyMutation = graphql`
+  mutation tokenPanel_UpdateManyMutation($input: MapTokenUpdateManyInput!) {
     mapTokenUpdateMany(input: $input)
   }
 `;
 
-const MultiTokenPanel = (props: { currentMapId: string }) => {
+const MultiTokenPanel = (props: { mapId: string }) => {
   const store = useCreateStore();
   const [selectedItems] = useSelectedItems();
 
@@ -151,9 +164,8 @@ const MultiTokenPanel = (props: { currentMapId: string }) => {
     }
   }
 
-  const [mutate] = useMutation<sharedTokenMenuUpdateManyMapTokenMutation>(
-    SharedTokenMenuUpdateManyMapTokenMutation
-  );
+  const [mutate] =
+    useMutation<tokenPanel_UpdateManyMutation>(UpdateManyMutation);
 
   const [, set] = useControls(
     () => {
@@ -176,7 +188,7 @@ const MultiTokenPanel = (props: { currentMapId: string }) => {
             mutate({
               variables: {
                 input: {
-                  mapId: props.currentMapId,
+                  mapId: props.mapId,
                   tokenIds: Array.from(allSelectedItemsRef.current.keys()),
                   properties: {
                     color,
@@ -204,7 +216,7 @@ const MultiTokenPanel = (props: { currentMapId: string }) => {
             mutate({
               variables: {
                 input: {
-                  mapId: props.currentMapId,
+                  mapId: props.mapId,
                   tokenIds: Array.from(allSelectedItemsRef.current.keys()),
                   properties: {
                     isVisibleForPlayers,
@@ -232,7 +244,7 @@ const MultiTokenPanel = (props: { currentMapId: string }) => {
             mutate({
               variables: {
                 input: {
-                  mapId: props.currentMapId,
+                  mapId: props.mapId,
                   tokenIds: Array.from(allSelectedItemsRef.current.keys()),
                   properties: {
                     isMovableByPlayers,
@@ -258,7 +270,7 @@ const MultiTokenPanel = (props: { currentMapId: string }) => {
             mutate({
               variables: {
                 input: {
-                  mapId: props.currentMapId,
+                  mapId: props.mapId,
                   tokenIds: Array.from(allSelectedItemsRef.current.keys()),
                   properties: {
                     tokenImageId,
@@ -279,14 +291,10 @@ const MultiTokenPanel = (props: { currentMapId: string }) => {
     set({ tokenImageId });
   }, [tokenImageId]);
 
-  const [isExpanded, setIsExpanded] = useTokenMenuState();
-
   return (
     <TokenInspector
       store={store}
       title={`${selectedItems.size} tokens sélectionnés`}
-      isCollapsed={!isExpanded}
-      onToggleCollapsed={() => setIsExpanded(!isExpanded)}
     />
   );
 };

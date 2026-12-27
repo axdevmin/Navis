@@ -93,6 +93,8 @@ import {
 } from "./light-sources";
 import { RenderDemand, RenderScheduler } from "./render-scheduler";
 import { tokenSnapshots } from "./undo-history";
+import { tokenStores } from "./shared-token-state";
+import { PlayerPreviewContext } from "./player-preview-context";
 import {
   WeatherShelter,
   createPolygonMaskTexture,
@@ -253,17 +255,20 @@ const TokenListRenderer = (props: {
         (participant) => participant.id === map.combat.currentParticipantId
       )?.tokenId ?? null
     : null;
+  const preview = React.useContext(PlayerPreviewContext);
   return (
     <group renderOrder={LayerRenderOrder.token}>
-      {map.tokens.map((token) => (
-        <TokenRenderer
-          id={token.id}
-          key={token.id}
-          token={token}
-          columnWidth={map.grid?.columnWidth ?? null}
-          isActiveTurn={token.id === activeTurnTokenId}
-        />
-      ))}
+      {map.tokens
+        .filter((token) => !preview?.hiddenTokenIds.has(token.id))
+        .map((token) => (
+          <TokenRenderer
+            id={token.id}
+            key={token.id}
+            token={token}
+            columnWidth={map.grid?.columnWidth ?? null}
+            isActiveTurn={token.id === activeTurnTokenId}
+          />
+        ))}
     </group>
   );
 };
@@ -288,6 +293,9 @@ const TokenRendererMapTokenFragment = graphql`
     lightRadius
     visionRadius
     visionMemory
+    hp
+    hpMax
+    showHpToPlayers
     tokenImage {
       id
       title
@@ -321,7 +329,10 @@ const TokenRenderer = (props: {
       SaveAsLibraryCharacterMutation
     );
   // Valeurs courantes du token, lues par l'historique annuler / rétablir.
+  const isDungeonMaster = React.useContext(IsDungeonMasterContext);
   React.useEffect(() => {
+    // l'aperçu de l'écran des joueurs affiche les mêmes tokens que le MJ
+    if (!isDungeonMaster) return;
     tokenSnapshots.set(props.id, {
       x: token.x,
       y: token.y,
@@ -339,14 +350,11 @@ const TokenRenderer = (props: {
       lightRadius: token.lightRadius,
       visionRadius: token.visionRadius,
       visionMemory: token.visionMemory,
+      hp: token.hp ?? null,
+      hpMax: token.hpMax ?? null,
+      showHpToPlayers: token.showHpToPlayers,
     });
   });
-  React.useEffect(
-    () => () => {
-      tokenSnapshots.delete(props.id);
-    },
-    [props.id]
-  );
 
   const pendingChangesRef = React.useRef<TokenPartialChanges>({});
   const enqueueSave = useStaticRef(() =>
@@ -372,6 +380,14 @@ const TokenRenderer = (props: {
   const columnWidth = props.columnWidth ?? 150;
 
   const store = useCreateStore();
+  React.useEffect(() => {
+    if (!isDungeonMaster) return;
+    tokenStores.set(props.id, store);
+    return () => {
+      tokenStores.delete(props.id);
+      tokenSnapshots.delete(props.id);
+    };
+  }, [isDungeonMaster, props.id, store]);
   const updateRadiusRef = React.useRef<null | ((radius: number) => void)>(null);
   const [values, setValues] = useControls(
     () => ({
@@ -754,7 +770,6 @@ const TokenRenderer = (props: {
     sharedMapState.helper.size.fromImageToThree(Math.max(1, token.radius))
   );
 
-  const isDungeonMaster = React.useContext(IsDungeonMasterContext);
   const isMovable =
     (isDungeonMaster === true || values.isMovableByPlayers === true) &&
     values.isLocked === false;
@@ -2474,9 +2489,11 @@ const MapViewRenderer = (props: {
         if (!planeRef.current) {
           return [0, 0] as Vector2D;
         }
+        // la carte n'occupe pas forcément toute la fenêtre
+        const bounds = three.gl.domElement.getBoundingClientRect();
         const vector = new THREE.Vector2(
-          (x / size.width) * 2 - 1,
-          -(y / size.height) * 2 + 1
+          ((x - bounds.left) / size.width) * 2 - 1,
+          -((y - bounds.top) / size.height) * 2 + 1
         );
         raycaster.setFromCamera(vector, camera);
         const [intersection] = raycaster.intersectObject(planeRef.current);
@@ -2547,6 +2564,8 @@ const MapViewRenderer = (props: {
     isAltPressed,
     raycaster,
     scene,
+    size.width,
+    size.height,
   ]);
 
   React.useEffect(() => {
@@ -2626,6 +2645,7 @@ const MapViewRenderer = (props: {
     },
   });
 
+  const preview = React.useContext(PlayerPreviewContext);
   // Lumières dans le repère de la scène (portée : cases de la grille).
   const cellSize = map.grid?.columnWidth ?? 50;
   const lightsSignature = map.lights
@@ -2639,6 +2659,7 @@ const MapViewRenderer = (props: {
     const helper = toolContext.helper;
     const lights: Array<SceneLight> = [];
     for (const light of map.lights) {
+      if (preview?.hiddenLightIds.has(light.tokenId)) continue;
       const source = getLightSource(light.lightType);
       if (!source) continue;
       const [x, y] = helper.imageCoordinatesToThreePoint([light.x, light.y]);
@@ -2660,7 +2681,7 @@ const MapViewRenderer = (props: {
       );
     return { lights, litRooms };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [toolContext, lightsSignature, litRoomsSignature, cellSize]);
+  }, [toolContext, lightsSignature, litRoomsSignature, cellSize, preview]);
 
   // Visions sans mémoire et pièces fermées, pour le brouillard.
   const visionsSignature = map.visions
@@ -2675,8 +2696,11 @@ const MapViewRenderer = (props: {
     const closedRoomsImage = map.rooms
       .filter((room) => room.blocksVision)
       .map((room) => room.points);
+    const visions = map.visions.filter(
+      (vision) => !preview?.hiddenTokenIds.has(vision.tokenId)
+    );
     return {
-      visions: map.visions.map((v) => {
+      visions: visions.map((v) => {
         const [x, y] = helper.imageCoordinatesToThreePoint([v.x, v.y]);
         return {
           id: v.tokenId,
@@ -2685,7 +2709,7 @@ const MapViewRenderer = (props: {
           radius: helper.size.fromImageToThree(v.radius * cellSize),
         };
       }),
-      imageVisions: map.visions.map((v) => ({
+      imageVisions: visions.map((v) => ({
         x: v.x,
         y: v.y,
         radius: v.radius * cellSize,
@@ -2698,7 +2722,7 @@ const MapViewRenderer = (props: {
       closedRoomsImage,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [toolContext, visionsSignature, closedRoomsSignature, cellSize]);
+  }, [toolContext, visionsSignature, closedRoomsSignature, cellSize, preview]);
 
   return (
     <SharedMapState.Provider value={toolContext}>
@@ -2814,8 +2838,10 @@ const toYouTubeEmbedUrl = (url: string): string | null => {
 const AnimationToggleButton = styled.button`
   ${floatingSurface}
   position: absolute;
-  bottom: 12px;
-  right: 12px;
+  /* chez le MJ, le coin du bas appartient à l'écran des joueurs */
+  inset: var(--animation-toggle-inset, auto 12px 12px auto);
+  /* masqué dans les aperçus, où rien ne se clique */
+  visibility: var(--animation-toggle-visibility, visible);
   z-index: 10;
   display: flex;
   align-items: center;
@@ -2886,6 +2912,7 @@ export const MapView = (props: {
   const cleanupFogImage = React.useRef<() => void>(() => {});
 
   const [isAnimating, setIsAnimating] = React.useState(true);
+  const isPreview = React.useContext(PlayerPreviewContext) !== null;
 
   const isDungeonMaster = React.useContext(IsDungeonMasterContext);
 
@@ -2971,6 +2998,11 @@ export const MapView = (props: {
         fogImageTask = loadImage(url);
       }
       initialFog.current = true;
+    } else if (isPreview) {
+      // le brouillard qui partira chez les joueurs quand on projettera
+      fogImageTask = map.fogProgressImageUrl
+        ? loadImage(map.fogProgressImageUrl)
+        : null;
     } else if (map.fogLiveImageUrl) {
       fogImageTask = loadImage(map.fogLiveImageUrl);
     }
@@ -2992,7 +3024,12 @@ export const MapView = (props: {
       });
 
     return () => cleanupFogImage.current();
-  }, [map.fogLiveImageUrl, map.fogProgressImageUrl, isDungeonMaster]);
+  }, [
+    map.fogLiveImageUrl,
+    map.fogProgressImageUrl,
+    isDungeonMaster,
+    isPreview,
+  ]);
 
   // Sans brouillard chargé la carte s'affiche entièrement révélée : elle n'est
   // « prête » que lorsque celui qui doit la couvrir est arrivé.
