@@ -4,6 +4,18 @@ import { useFragment, useMutation, usePagination, useQuery } from "relay-hooks";
 import { ConnectionHandler } from "relay-runtime";
 import { Modal, ModalDialogSize } from "../modal";
 import { WindowHeader } from "./library/library-ui";
+import {
+  FolderFilter,
+  FolderFilters,
+  FolderPicker,
+  useFolderFilter,
+  useMapFolders,
+} from "./map-folders";
+import { describeMap } from "./describe-map";
+import { parseYouTubeLink } from "../../server/youtube-links";
+import { ds } from "../design-system";
+import styled from "@emotion/styled/macro";
+import { useErrorToast } from "../hooks/use-error-toast";
 import * as Icon from "../feather-icons";
 import { Input, InputGroup } from "../input";
 import * as Button from "../button";
@@ -25,6 +37,7 @@ import { useGetIsMounted } from "../hooks/use-get-is-mounted";
 import { selectMapModal_ActiveMap_MapFragment$key } from "./__generated__/selectMapModal_ActiveMap_MapFragment.graphql";
 import { selectMapModal_ActiveMapQuery } from "./__generated__/selectMapModal_ActiveMapQuery.graphql";
 import { selectMapModal_MapCreateFromUrlMutation } from "./__generated__/selectMapModal_MapCreateFromUrlMutation.graphql";
+import { selectMapModal_MapUpdateFolderMutation } from "./__generated__/selectMapModal_MapUpdateFolderMutation.graphql";
 import { selectMapModal_MapUpdateDescriptionMutation } from "./__generated__/selectMapModal_MapUpdateDescriptionMutation.graphql";
 
 type CreateNewMapButtonProps = {
@@ -77,6 +90,7 @@ type ModalStates =
       type: ModalType.EDIT_TITLE;
       data: {
         mapId: string;
+        title: string;
       };
     };
 
@@ -90,8 +104,9 @@ type SelectMapModalProps = {
 };
 
 const SelectMapModal_MapsQuery = graphql`
-  query selectMapModal_MapsQuery($titleNeedle: String!) {
-    ...selectMapModal_MapList_MapsFragment @arguments(titleNeedle: $titleNeedle)
+  query selectMapModal_MapsQuery($titleNeedle: String!, $folder: String) {
+    ...selectMapModal_MapList_MapsFragment
+      @arguments(titleNeedle: $titleNeedle, folder: $folder)
   }
 `;
 
@@ -115,6 +130,10 @@ const SelectMapModal_MapCreateMutation = graphql`
           id
           title
           mapImageUrl
+          tokenCount
+          hasFog
+          mediaType
+          folder
           weatherSettings {
             type
           }
@@ -145,6 +164,28 @@ const SelectMapModal_MapUpdateTitleMutation = graphql`
   }
 `;
 
+const SelectMapModal_MapUpdateFolderMutation = graphql`
+  mutation selectMapModal_MapUpdateFolderMutation(
+    $input: MapUpdateFolderInput!
+  ) {
+    mapUpdateFolder(input: $input) {
+      updatedMap {
+        id
+        title
+        folder
+        # tout ce que montre la liste : la carte peut y entrer
+        mapImageUrl
+        tokenCount
+        hasFog
+        mediaType
+        weatherSettings {
+          type
+        }
+      }
+    }
+  }
+`;
+
 const SelectMapModal_MapUpdateDescriptionMutation = graphql`
   mutation selectMapModal_MapUpdateDescriptionMutation(
     $input: MapUpdateDescriptionInput!
@@ -164,16 +205,25 @@ const SelectMapModal_MapList_MapsFragment = graphql`
     first: { type: "Int", defaultValue: 20 }
     after: { type: "String" }
     titleNeedle: { type: "String!" }
+    folder: { type: "String" }
   )
   @refetchable(queryName: "selectMapModal_MapList_MoreMapsQuery") {
-    maps(first: $first, after: $after, titleNeedle: $titleNeedle)
-      @connection(key: "selectMapModal_MapList_maps") {
+    maps(
+      first: $first
+      after: $after
+      titleNeedle: $titleNeedle
+      folder: $folder
+    ) @connection(key: "selectMapModal_MapList_maps") {
       __id
       edges {
         node {
           id
           title
           mapImageUrl
+          tokenCount
+          hasFog
+          mediaType
+          folder
           weatherSettings {
             type
           }
@@ -187,7 +237,8 @@ const MapList = (props: {
   activeMapId: string | null;
   liveMapId: string | null;
   setActiveMapId: (mapId: string) => void;
-  filter: string;
+  folder: FolderFilter;
+  isFiltering: boolean;
   maps: selectMapModal_MapList_MapsFragment$key;
   reportMapsConnectionId: (mapsConnectionId: string) => void;
 }): React.ReactElement => {
@@ -203,6 +254,16 @@ const MapList = (props: {
   });
 
   React.useEffect(() => props.reportMapsConnectionId(data.maps.__id));
+
+  if (data.maps.edges.length === 0) {
+    return (
+      <EmptyList>
+        {props.isFiltering
+          ? "Aucune carte ne correspond."
+          : "Ajoutez votre première carte ci-dessous."}
+      </EmptyList>
+    );
+  }
 
   return (
     <ScrollableList.List onScroll={onScroll}>
@@ -237,6 +298,13 @@ const MapList = (props: {
             })()}
             {item.node.title}{" "}
             {item.node.id === props.liveMapId ? "· en direct" : null}
+            <MapInfo>
+              {describeMap({
+                ...item.node,
+                // déjà dit par le filtre
+                folder: props.folder === null ? item.node.folder : null,
+              }) || "Carte seule"}
+            </MapInfo>
           </ScrollableList.ListItemButton>
         </ScrollableList.ListItem>
       ))}
@@ -244,10 +312,37 @@ const MapList = (props: {
   );
 };
 
+const MapInfo = styled.span`
+  display: block;
+  margin-top: 3px;
+  overflow: hidden;
+  color: ${ds.colors.textSecondary};
+  font-size: 12px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+`;
+
+const EmptyList = styled.p`
+  flex: 1;
+  margin: 0;
+  padding: 24px 14px;
+  color: ${ds.colors.textSecondary};
+  font-size: 13px;
+  text-align: center;
+`;
+
+/** L'image d'une carte YouTube : son adresse, elle, n'en est pas une. */
+const getPreviewUrl = (map: { mapImageUrl: string; mediaType: string }) => {
+  if (map.mediaType !== "video_url") return map.mapImageUrl;
+  const videoId = parseYouTubeLink(map.mapImageUrl)?.videoId;
+  return videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : null;
+};
+
 const SelectMapModal_ActiveMap_MapFragment = graphql`
   fragment selectMapModal_ActiveMap_MapFragment on Map {
     id
     title
+    folder
     description
     mapImageUrl
     mediaType
@@ -261,6 +356,8 @@ const ActiveMap = (props: {
   isLive: boolean;
   onLaunched: (mapId: string) => void;
   updateDescription: (mapId: string, description: string) => void;
+  folders: ReadonlyArray<string>;
+  updateFolder: (mapId: string, folder: string) => void;
 }): React.ReactElement => {
   const activeMap = useFragment(
     SelectMapModal_ActiveMap_MapFragment,
@@ -303,12 +400,20 @@ const ActiveMap = (props: {
           onClick={() => {
             props.setModalState({
               type: ModalType.EDIT_TITLE,
-              data: { mapId: activeMap.id },
+              data: { mapId: activeMap.id, title: activeMap.title },
             });
           }}
         >
           <Icon.Edit boxSize="16px" />
         </Button.Tertiary>
+        <div style={{ marginLeft: "auto", paddingLeft: 16, flexShrink: 0 }}>
+          <FolderPicker
+            key={activeMap.id}
+            folder={activeMap.folder}
+            folders={props.folders}
+            onChange={(folder) => props.updateFolder(activeMap.id, folder)}
+          />
+        </div>
       </div>
       <div
         style={{
@@ -367,7 +472,11 @@ const ActiveMap = (props: {
             controls
           />
         ) : (
-          <img src={activeMap.mapImageUrl} style={{ width: "100%" }} />
+          <img
+            src={getPreviewUrl(activeMap) ?? undefined}
+            alt=""
+            style={{ width: "100%" }}
+          />
         )}
       </div>
       <div
@@ -442,14 +551,18 @@ export const SelectMapModal = ({
   const [modalState, setModalState] = React.useState<ModalStates | null>(null);
   const [filter, setFilterValue] = React.useState("");
   const accessToken = useAccessToken();
+  const showError = useErrorToast();
+  const folders = useMapFolders();
+  const [folder, setFolder] = useFolderFilter(folders);
 
   const response = useQuery<selectMapModal_MapsQuery>(
     SelectMapModal_MapsQuery,
     React.useMemo(
       () => ({
         titleNeedle: filter,
+        folder,
       }),
-      [filter]
+      [filter, folder]
     )
   );
   const activeMapResponse = useQuery<selectMapModal_ActiveMapQuery>(
@@ -476,6 +589,10 @@ export const SelectMapModal = ({
                 id
                 title
                 mapImageUrl
+                tokenCount
+                hasFog
+                mediaType
+                folder
                 weatherSettings {
                   type
                 }
@@ -503,6 +620,34 @@ export const SelectMapModal = ({
   const [mapUpdateTitle] = useMutation<selectMapModal_MapUpdateTitleMutation>(
     SelectMapModal_MapUpdateTitleMutation
   );
+  const [mapUpdateFolder] = useMutation<selectMapModal_MapUpdateFolderMutation>(
+    SelectMapModal_MapUpdateFolderMutation
+  );
+  const updateFolder = (mapId: string, newFolder: string) =>
+    mapUpdateFolder({
+      variables: { input: { mapId, folder: newFolder } },
+      // le choix se voit tout de suite, même quand le réseau est lent
+      optimisticUpdater: (store) => {
+        store.get(mapId)?.setValue(newFolder || null, "folder");
+      },
+      updater: (store, result) => {
+        const connection = store.get(mapsConnectionIdRef.current);
+        const map = store.get(mapId);
+        if (folder === null || !connection || !map) return;
+        const saved = result.mapUpdateFolder.updatedMap;
+        // elle quitte le dossier affiché, ou elle y entre
+        ConnectionHandler.deleteNode(connection, mapId);
+        if (
+          (saved.folder ?? "") === folder &&
+          saved.title.toLowerCase().includes(filter.toLowerCase())
+        ) {
+          ConnectionHandler.insertEdgeAfter(
+            connection,
+            ConnectionHandler.createEdge(store, connection, map, "Map")
+          );
+        }
+      },
+    }).catch(showError("La carte n'a pas été rangée."));
   const [mapUpdateDescription] =
     useMutation<selectMapModal_MapUpdateDescriptionMutation>(
       SelectMapModal_MapUpdateDescriptionMutation
@@ -559,13 +704,19 @@ export const SelectMapModal = ({
                     }
                   }}
                 />
+                <FolderFilters
+                  folders={folders}
+                  folder={folder}
+                  setFolder={setFolder}
+                />
               </div>
               {response.data ? (
                 <MapList
                   activeMapId={activeMapId}
                   liveMapId={liveMapId}
                   setActiveMapId={setActiveMapId}
-                  filter={filter}
+                  folder={folder}
+                  isFiltering={filter !== "" || folder !== null}
                   maps={response.data}
                   reportMapsConnectionId={(mapsConnectionId) => {
                     mapsConnectionIdRef.current = mapsConnectionId;
@@ -602,6 +753,8 @@ export const SelectMapModal = ({
                 setLoadedMapId={setLoadedMapId}
                 isLive={activeMapId === liveMapId}
                 onLaunched={onLaunched}
+                folders={folders}
+                updateFolder={updateFolder}
                 setModalState={setModalState}
                 updateDescription={(mapId, description) =>
                   mapUpdateDescription({
@@ -619,6 +772,7 @@ export const SelectMapModal = ({
         modalState.type === ModalType.EDIT_TITLE ? (
           <ChangeMapTitleModal
             closeModal={() => setModalState(null)}
+            title={modalState.data.title}
             updateMapTitle={(newTitle) =>
               mapUpdateTitle({
                 variables: {
@@ -710,6 +864,8 @@ export const SelectMapModal = ({
                 variables: {
                   input: {
                     title,
+                    // créée depuis un dossier, la carte y reste
+                    folder,
                     mapImageUploadId: result.mapImageRequestUpload.id,
                   },
                 },
@@ -757,7 +913,7 @@ export const SelectMapModal = ({
             closeModal={() => setModalState(null)}
             onCreate={(title, videoUrl) => {
               mapCreateFromUrl({
-                variables: { input: { title, videoUrl } },
+                variables: { input: { title, videoUrl, folder } },
                 updater: (store, result) => {
                   if (result.mapCreateFromUrl.__typename !== "MapCreateSuccess")
                     return;
@@ -1018,9 +1174,10 @@ const CreateNewMapModal = ({
 
 const ChangeMapTitleModal: React.FC<{
   closeModal: () => void;
+  title: string;
   updateMapTitle: (newTitle: string) => void;
-}> = ({ closeModal, updateMapTitle: updateMap }): React.ReactElement => {
-  const [inputValue, setInputValue] = React.useState("");
+}> = ({ closeModal, title, updateMapTitle: updateMap }): React.ReactElement => {
+  const [inputValue, setInputValue] = React.useState(title);
   const [error, setError] = React.useState<string | null>(null);
   const onChangeInputValue = React.useCallback(
     (ev) => {

@@ -28,6 +28,7 @@ import { preparation_UpdateScenesMutation } from "./__generated__/preparation_Up
 import { preparation_MapsQuery } from "./__generated__/preparation_MapsQuery.graphql";
 import { preparation_PreviewQuery } from "./__generated__/preparation_PreviewQuery.graphql";
 import { getChecklist } from "./scene-checklist";
+import { FolderFilters, useFolderFilter, useMapFolders } from "./map-folders";
 
 const ScenesQuery = graphql`
   query preparation_ScenesQuery @live {
@@ -65,8 +66,8 @@ const UpdateScenesMutation = graphql`
 `;
 
 const MapsQuery = graphql`
-  query preparation_MapsQuery($titleNeedle: String!) {
-    maps(first: 50, titleNeedle: $titleNeedle) {
+  query preparation_MapsQuery($titleNeedle: String!, $folder: String) {
+    maps(first: 50, titleNeedle: $titleNeedle, folder: $folder) {
       edges {
         node {
           id
@@ -515,9 +516,11 @@ const ScenePicker = (props: {
   close: () => void;
 }) => {
   const [filter, setFilter] = React.useState("");
+  const folders = useMapFolders();
+  const [folder, setFolder] = useFolderFilter(folders);
   const { data } = useQuery<preparation_MapsQuery>(
     MapsQuery,
-    React.useMemo(() => ({ titleNeedle: filter }), [filter])
+    React.useMemo(() => ({ titleNeedle: filter, folder }), [filter, folder])
   );
   return (
     <Modal onPressEscape={props.close} onClickOutside={props.close}>
@@ -531,6 +534,11 @@ const ScenePicker = (props: {
             placeholder="Chercher une carte"
             value={filter}
             onChange={(ev) => setFilter(ev.target.value)}
+          />
+          <FolderFilters
+            folders={folders}
+            folder={folder}
+            setFolder={setFolder}
           />
           <PickerGrid>
             {data?.maps.edges.map(({ node: map }) => {
@@ -570,7 +578,7 @@ const ScenePicker = (props: {
           ) : null}
           {data && data.maps.edges.length === 0 ? (
             <Empty>
-              <p>Aucune carte à ce nom.</p>
+              <p>Aucune carte ne correspond.</p>
             </Empty>
           ) : null}
         </Modal.Body>

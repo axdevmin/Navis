@@ -636,6 +636,8 @@ export type MapEntity = {
   weatherSettings: WeatherSettings;
   combat: CombatState;
   rooms: Array<MapRoom>;
+  /** Dossier où le MJ l'a rangée ; null : aucun. */
+  folder: string | null;
   /** Quand la préparation a été mise de côté ; null : aucune. */
   preparedAt: number | null;
   /** Change à chaque remise à zéro : les écrans ouverts rechargent tout. */
@@ -1131,6 +1133,10 @@ export class Maps {
               )
             : normalizeWeatherSettings(null),
         rooms: prepareRooms("rooms" in rawMap ? rawMap.rooms : null),
+        folder:
+          "folder" in rawMap && typeof rawMap.folder === "string"
+            ? rawMap.folder
+            : null,
         combat: prepareCombat(
           "combat" in rawMap
             ? (rawMap.combat as { [key: string]: unknown })
@@ -1169,8 +1175,10 @@ export class Maps {
     filePath,
     fileExtension,
     mediaType = "image",
+    folder = null,
   }: {
     title: string;
+    folder?: string | null;
     filePath: string;
     fileExtension: string | null;
     mediaType?: MediaType;
@@ -1198,6 +1206,7 @@ export class Maps {
         weatherSettings: { ...DEFAULT_WEATHER },
         combat: { ...DEFAULT_COMBAT, participants: [] },
         rooms: [],
+        folder,
         preparedAt: null,
         resetRevision: 0,
       };
@@ -1217,8 +1226,10 @@ export class Maps {
   async createMapFromUrl({
     title,
     videoUrl,
+    folder = null,
   }: {
     title: string;
+    folder?: string | null;
     videoUrl: string;
   }) {
     const id = randomUUID();
@@ -1241,6 +1252,7 @@ export class Maps {
         weatherSettings: { ...DEFAULT_WEATHER },
         combat: { ...DEFAULT_COMBAT, participants: [] },
         rooms: [],
+        folder,
         preparedAt: null,
         resetRevision: 0,
       };

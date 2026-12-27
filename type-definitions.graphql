@@ -168,7 +168,17 @@ type Query {
     Needle for filtering the items.
     """
     titleNeedle: String
+
+    """
+    Seulement ce dossier ; vide : les cartes sans dossier.
+    """
+    folder: String
   ): MapsConnection!
+
+  """
+  Dossiers de cartes non vides (MJ seulement).
+  """
+  mapFolders: [String!]!
 
   """
   Maps prepared for the session, in order (DM only).
@@ -348,6 +358,16 @@ type Map {
   The description/notes of the map (empty for players).
   """
   description: String!
+
+  """
+  Dossier où le MJ l'a rangée. Vide pour un joueur : « La trahison » en dirait trop.
+  """
+  folder: String
+
+  """
+  Nombre de tokens, cachés compris. Zéro pour un joueur, qui y lirait une embuscade.
+  """
+  tokenCount: Int!
 
   """
   Le MJ a déjà dessiné un brouillard sur cette carte.
@@ -895,6 +915,11 @@ type Mutation {
   mapUpdateTitle(input: MapUpdateTitleInput!): MapUpdateTitleResult!
 
   """
+  Ranger une carte dans un dossier ; vide : l'en sortir.
+  """
+  mapUpdateFolder(input: MapUpdateFolderInput!): MapUpdateTitleResult!
+
+  """
   Update the description of a map.
   """
   mapUpdateDescription(
@@ -1344,11 +1369,13 @@ input MapCreateInput {
   """
   mapImageUploadId: ID!
   title: String!
+  folder: String
 }
 
 input MapCreateFromUrlInput {
   title: String!
   videoUrl: String!
+  folder: String
 }
 
 input MapDeleteInput {
@@ -1365,6 +1392,11 @@ type MapUpdateTitleResult {
 input MapUpdateTitleInput {
   mapId: ID!
   newTitle: String!
+}
+
+input MapUpdateFolderInput {
+  mapId: ID!
+  folder: String
 }
 
 type MapUpdateDescriptionResult {

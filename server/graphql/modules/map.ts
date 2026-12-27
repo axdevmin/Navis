@@ -633,6 +633,7 @@ const GraphQLMapCreateInput = t.inputObjectType({
       "The id of the map upload request received via 'Mutation.mapImageRequestUpload'."
     ),
     title: t.arg(t.NonNullInput(t.String)),
+    folder: t.arg(t.String),
   }),
 });
 
@@ -927,6 +928,7 @@ export const mutationFields = [
             fields: () => ({
               title: t.arg(t.NonNullInput(t.String)),
               videoUrl: t.arg(t.NonNullInput(t.String)),
+              folder: t.arg(t.String),
             }),
           })
         )
@@ -960,6 +962,32 @@ export const mutationFields = [
     },
     resolve: (_, { input }, context) =>
       RT.run(lib.mapUpdateTitle(input), context),
+  }),
+  t.field({
+    name: "mapUpdateFolder",
+    description: "Ranger une carte dans un dossier ; vide : l'en sortir.",
+    type: t.NonNull(GraphQLMapUpdateTitleResultType),
+    args: {
+      input: t.arg(
+        t.NonNullInput(
+          t.inputObjectType({
+            name: "MapUpdateFolderInput",
+            fields: () => ({
+              mapId: t.arg(t.NonNullInput(t.ID)),
+              folder: t.arg(t.String),
+            }),
+          })
+        )
+      ),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(
+        lib.mapUpdateFolder({
+          mapId: input.mapId,
+          folder: input.folder ?? null,
+        }),
+        context
+      ),
   }),
   t.field({
     name: "mapUpdateDescription",
@@ -1556,6 +1584,22 @@ export const GraphQLMapType = t.objectType<MapEntity>({
         context.session.role === "admin" ? source.description ?? "" : "",
     }),
     t.field({
+      name: "folder",
+      description:
+        "Dossier où le MJ l'a rangée. Vide pour un joueur : « La trahison » en dirait trop.",
+      type: t.String,
+      resolve: (source, _, context) =>
+        context.session.role === "admin" ? source.folder : null,
+    }),
+    t.field({
+      name: "tokenCount",
+      description:
+        "Nombre de tokens, cachés compris. Zéro pour un joueur, qui y lirait une embuscade.",
+      type: t.NonNull(t.Int),
+      resolve: (source, _, context) =>
+        context.session.role === "admin" ? source.tokens.length : 0,
+    }),
+    t.field({
       name: "hasFog",
       description: "Le MJ a déjà dessiné un brouillard sur cette carte.",
       type: t.NonNull(t.Boolean),
@@ -1829,6 +1873,7 @@ const resolvePaginatedMaps = ({
   first,
   cursor,
   titleNeedle,
+  folder,
 }: {
   first: number;
   cursor: null | {
@@ -1836,9 +1881,10 @@ const resolvePaginatedMaps = ({
     lastId: string;
   };
   titleNeedle: string | null;
+  folder: string | null;
 }) =>
   pipe(
-    lib.getPaginatedMaps({ first: first + 1, cursor, titleNeedle }),
+    lib.getPaginatedMaps({ first: first + 1, cursor, titleNeedle, folder }),
     RT.map((maps) =>
       Relay.buildConnectionObject<MapEntity>({
         listData: maps,
@@ -1857,6 +1903,10 @@ export const queryFields = [
       first: t.arg(t.Int, "The amount of items to fetch."),
       after: t.arg(t.String, "Cursor after which items should be fetched."),
       titleNeedle: t.arg(t.String, "Needle for filtering the items."),
+      folder: t.arg(
+        t.String,
+        "Seulement ce dossier ; vide : les cartes sans dossier."
+      ),
     },
     resolve: (_, args, context) =>
       RT.run(
@@ -1870,11 +1920,18 @@ export const queryFields = [
               first,
               cursor,
               titleNeedle: args.titleNeedle ?? null,
+              folder: args.folder ?? null,
             })
           )
         ),
         context
       ),
+  }),
+  t.field({
+    name: "mapFolders",
+    description: "Dossiers de cartes non vides (MJ seulement).",
+    type: t.NonNull(t.List(t.NonNull(t.String))),
+    resolve: (_, __, context) => RT.run(lib.getMapFolders(), context),
   }),
   t.field({
     name: "sessionScenes",

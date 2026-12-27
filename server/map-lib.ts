@@ -14,6 +14,7 @@ import type {
 } from "./maps";
 import { isPlayedBy, normalizeWeatherSettings } from "./maps";
 import type { UserRecord } from "./user";
+import { listMapFolders, selectMaps, toMapFolder } from "./map-folders";
 import * as auth from "./auth";
 import type { Settings } from "./settings";
 import { onMapProjected } from "./sessions";
@@ -132,18 +133,14 @@ export const getPaginatedMaps = (params: {
    * TODO: should this be part of the cursor?
    * */
   titleNeedle: string | null;
+  /** null : toutes les cartes ; vide : celles sans dossier. */
+  folder: string | null;
 }) =>
   pipe(
     auth.requireAdmin(),
     RT.chainW(() => RT.ask<MapsDependency>()),
     RT.chainW((deps) => () => async () => {
-      let allMaps = deps.maps.getAll();
-      if (params.titleNeedle) {
-        const titleNeedle = params.titleNeedle.toLowerCase();
-        allMaps = allMaps.filter((map) =>
-          map.title.toLowerCase().includes(titleNeedle)
-        );
-      }
+      const allMaps = selectMaps(deps.maps.getAll(), params);
       let index = -1;
 
       if (params.cursor) {
@@ -156,6 +153,13 @@ export const getPaginatedMaps = (params: {
       const batch = allMaps.slice(index, index + params.first);
       return batch;
     })
+  );
+
+export const getMapFolders = () =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.asks((deps: MapsDependency) => deps.maps.getAll())),
+    RT.map(listMapFolders)
   );
 
 type MapImageUploadRegisterRecord = {
@@ -245,6 +249,7 @@ const buildMapImagePath = (fileStoragePath: string) =>
 export const mapCreate = (params: {
   mapImageUploadId: string;
   title: string;
+  folder?: string | null;
 }) =>
   pipe(
     auth.requireAdmin(),
@@ -276,6 +281,7 @@ export const mapCreate = (params: {
 
       const createdMap = await deps.maps.createMap({
         title: params.title,
+        folder: toMapFolder(params.folder, listMapFolders(deps.maps.getAll())),
         fileExtension: record.fileExtension,
         filePath: filePath,
         mediaType: record.mediaType,
@@ -285,10 +291,20 @@ export const mapCreate = (params: {
         type: "success",
         createdMap,
       };
-    })
+    }),
+    RT.chainW((result) =>
+      pipe(
+        invalidateResourcesRT(["Query.mapFolders"]),
+        RT.map(() => result)
+      )
+    )
   );
 
-export const mapCreateFromUrl = (params: { title: string; videoUrl: string }) =>
+export const mapCreateFromUrl = (params: {
+  title: string;
+  videoUrl: string;
+  folder?: string | null;
+}) =>
   pipe(
     auth.requireAdmin(),
     RT.chainW(() => RT.ask<MapsDependency>()),
@@ -302,16 +318,24 @@ export const mapCreateFromUrl = (params: { title: string; videoUrl: string }) =>
       const createdMap = await deps.maps.createMapFromUrl({
         title: params.title,
         videoUrl: params.videoUrl,
+        folder: toMapFolder(params.folder, listMapFolders(deps.maps.getAll())),
       });
       return { type: "success", createdMap };
-    })
+    }),
+    RT.chainW((result) =>
+      pipe(
+        invalidateResourcesRT(["Query.mapFolders"]),
+        RT.map(() => result)
+      )
+    )
   );
 
 export const mapDelete = (params: { mapId: string }) =>
   pipe(
     auth.requireAdmin(),
     RT.chainW(() => RT.ask<MapsDependency>()),
-    RT.chain((deps) => () => () => deps.maps.deleteMap(params.mapId))
+    RT.chain((deps) => () => () => deps.maps.deleteMap(params.mapId)),
+    RT.chainW(() => invalidateResourcesRT(["Query.mapFolders"]))
   );
 
 export type MapUpdateTitleResult = {
@@ -329,6 +353,35 @@ export const mapUpdateTitle = (params: { mapId: string; newTitle: string }) =>
     RT.chainW((map) =>
       pipe(
         invalidateResourcesRT([`Map:${map.id}`]),
+        RT.map(() => map)
+      )
+    ),
+    RT.map((updatedMap): MapUpdateTitleResult => ({ updatedMap }))
+  );
+
+/** Range la carte dans un dossier ; un nom vide l'en sort. */
+export const mapUpdateFolder = (params: {
+  mapId: string;
+  folder: string | null;
+}) =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.ask<MapsDependency>()),
+    RT.chain(
+      (deps) => () => () =>
+        deps.maps.updateMapSettings(params.mapId, {
+          folder: toMapFolder(
+            params.folder,
+            listMapFolders(
+              // seule dans son dossier, elle peut en corriger la casse
+              deps.maps.getAll().filter((map) => map.id !== params.mapId)
+            )
+          ),
+        })
+    ),
+    RT.chainW((map) =>
+      pipe(
+        invalidateResourcesRT([`Map:${map.id}`, "Query.mapFolders"]),
         RT.map(() => map)
       )
     ),
