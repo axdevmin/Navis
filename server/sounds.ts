@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import * as fs from "fs-extra";
 import * as path from "path";
+import uniqBy from "lodash/uniqBy";
 import type { Settings } from "./settings";
 import { parseYouTubeLink } from "./youtube-links";
 import type { AudioStatus, Track, YouTubeAudio } from "./youtube-audio";
@@ -46,6 +47,8 @@ export type SoundState = {
     itemId: string;
     /** Vidéo YouTube en cours ; null pour un fichier. */
     trackId: string | null;
+    /** Gardé à part : actualiser la playlist peut le retirer pendant qu'il joue. */
+    track?: Track | null;
     isPlaying: boolean;
     /** Le serveur récupère encore la piste : le temps ne court pas. */
     isWaiting: boolean;
@@ -234,10 +237,16 @@ export class Sounds {
       : music.position;
   }
 
-  /** Une vidéo est une playlist d'un seul titre ; un fichier n'en a pas. */
+  /**
+   * Une vidéo est une playlist d'un seul titre ; un fichier n'en a pas. Un
+   * titre mis deux fois ne compte qu'une : on le retrouve par sa vidéo, et la
+   * playlist repartirait sans fin de sa première place.
+   */
   getTracks(item: SoundItem): Array<Track> {
     if (item.kind === "file") return [];
-    if (item.tracks && item.tracks.length > 0) return item.tracks;
+    if (item.tracks && item.tracks.length > 0) {
+      return uniqBy(item.tracks, ({ id }) => id);
+    }
     return item.kind === "video"
       ? [{ id: item.source, title: item.title, duration: 0 }]
       : [];
@@ -256,7 +265,10 @@ export class Sounds {
     const { trackId } = music;
     return {
       item,
-      track: this.getTracks(item).find(({ id }) => id === trackId) ?? null,
+      track:
+        this.getTracks(item).find(({ id }) => id === trackId) ??
+        music.track ??
+        null,
       isPlaying: music.isPlaying,
       status: trackId ? this.youTube.getStatus(trackId) : { type: "ready" },
     };
@@ -300,16 +312,19 @@ export class Sounds {
     const item = music ? this.get(music.itemId) : null;
     if (!music || !item) return null;
     const tracks = this.getTracks(item);
-    if (tracks.length < 2) return null;
-    // retirée de la playlist entre-temps : -1, et l'on repart du début
     const index = tracks.findIndex(({ id }) => id === music.trackId);
+    // retiré de la playlist pendant qu'il jouait : on repart du début
+    if (index === -1) return tracks[0] ?? null;
+    if (tracks.length < 2) return null;
     return tracks[(index + step + tracks.length) % tracks.length] ?? null;
   }
 
-  private startMusic(item: SoundItem, trackId: string | null) {
+  private startMusic(item: SoundItem, track: Track | null) {
+    const trackId = track?.id ?? null;
     return {
       itemId: item.id,
       trackId,
+      track,
       isPlaying: true,
       isWaiting:
         trackId !== null && this.youTube.getStatus(trackId).type !== "ready",
@@ -367,7 +382,7 @@ export class Sounds {
     if (!item || !next) return;
     this.settings.set("soundState", {
       ...state,
-      music: this.startMusic(item, next.id),
+      music: this.startMusic(item, next),
       musicRevision: state.musicRevision + 1,
     });
     this.follow();
@@ -524,7 +539,10 @@ export class Sounds {
   /** La piste d'une vidéo, à qui connaît le son qui la contient. */
   getTrackPath(id: string, trackId: string): string | null {
     const item = this.get(id);
-    return item && this.getTracks(item).some((track) => track.id === trackId)
+    const { music } = this.getState();
+    const isPlaying = music?.itemId === id && music.trackId === trackId;
+    return item &&
+      (isPlaying || this.getTracks(item).some((track) => track.id === trackId))
       ? this.youTube.getFilePath(trackId)
       : null;
   }
@@ -606,7 +624,7 @@ export class Sounds {
       if (item.kind !== "file" && !track) {
         throw new SoundError("Les titres de cette playlist sont inconnus.");
       }
-      next.music = this.startMusic(item, track?.id ?? null);
+      next.music = this.startMusic(item, track ?? null);
       next.musicRevision++;
       this.skipped = 0;
     }
@@ -628,7 +646,10 @@ export class Sounds {
         change.skip < 0 && this.getPosition() > RESTART_AFTER_SECONDS
           ? null
           : this.getNeighbour(Math.sign(change.skip));
-      next.music = this.startMusic(item, target?.id ?? next.music.trackId);
+      next.music = this.startMusic(
+        item,
+        target ?? this.getPlaying()?.track ?? null
+      );
       next.musicRevision++;
       this.skipped = 0;
     }

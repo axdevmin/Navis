@@ -94,7 +94,8 @@ const GraphQLSoundItemType = t.objectType<SoundItem>({
     t.field({
       name: "tracks",
       type: t.NonNull(t.List(t.NonNull(GraphQLSoundTrackType))),
-      resolve: ({ tracks }) => tracks ?? [],
+      resolve: (item, _, { sounds }) =>
+        item.tracks ? sounds.getTracks(item) : [],
     }),
   ],
 });

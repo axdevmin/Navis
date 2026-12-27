@@ -300,3 +300,33 @@ test("la piste d'une vidéo n'est donnée qu'avec le son qui la contient", async
   expect(sounds.getTrackPath(id, "dQw4w9WgXcQ")).toBeNull();
   expect(sounds.getTrackPath("inconnu", "aaaaaaaaaaa")).toBeNull();
 });
+
+test("un titre mis deux fois ne fait pas tourner la playlist en rond", async () => {
+  const [a, b, c] = TRACKS;
+  const id = await addPlaylist();
+  youTube.tracks = [a, b, a, c];
+  await sounds.refreshTracks(id);
+  sounds.change({ play: id });
+  const heard = [];
+  for (let i = 0; i < 4; i++) {
+    heard.push(getTrack());
+    now += 300_000;
+    sounds.tick();
+  }
+  expect(heard).toEqual(["Route", "Auberge", "Donjon", "Route"]);
+});
+
+test("un titre retiré pendant qu'il joue va au bout, puis on enchaîne", async () => {
+  const id = await addPlaylist();
+  const before = sounds.change({ play: id }).musicRevision;
+  youTube.tracks = TRACKS.slice(1);
+  await sounds.refreshTracks(id);
+  expect(getTrack()).toBe("Route");
+  expect(sounds.getState().musicRevision).toBe(before);
+  // les écrans n'ont pas fini de le lire
+  expect(sounds.getTrackPath(id, "aaaaaaaaaaa")).not.toBeNull();
+  now += 100_000;
+  sounds.tick();
+  expect(getTrack()).toBe("Auberge");
+  expect(sounds.getTrackPath(id, "aaaaaaaaaaa")).toBeNull();
+});
