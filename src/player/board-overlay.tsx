@@ -9,6 +9,8 @@ import { CombatStrip, useCombatLayout } from "../combat-strip";
 import { usePersistedState } from "../hooks/use-persisted-state";
 import type { MapControlInterface } from "../map-view";
 import { enterFullscreen } from "./view-mode";
+import { HeardLine } from "../sound/heard-line";
+import { SoundBoundary } from "../sound/sound-boundary";
 import { localSound, updateLocalSound } from "../sound/local-sound";
 import { boardOverlay_MapFragment$key } from "./__generated__/boardOverlay_MapFragment.graphql";
 
@@ -172,6 +174,16 @@ const BarButton = styled.button`
   }
 `;
 
+const Heard = styled.div`
+  display: flex;
+  max-width: 280px;
+  padding: 0 10px;
+
+  &:empty {
+    display: none;
+  }
+`;
+
 /** Couper cet écran sans rien changer pour les autres. */
 const LocalSoundButton = () => {
   const { isMuted } = localSound.use();
@@ -270,6 +282,11 @@ export const BoardOverlay = (props: {
           </BarButton>
         ) : null}
         <LocalSoundButton />
+        <SoundBoundary>
+          <Heard>
+            <HeardLine screen="board" />
+          </Heard>
+        </SoundBoundary>
         {props.onLeave ? (
           <BarButton
             onClick={() => {

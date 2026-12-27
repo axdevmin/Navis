@@ -18,8 +18,11 @@ import { usePersistedState } from "../../hooks/use-persisted-state";
 import { BUILTIN_AMBIENCES, BUILTIN_EFFECTS } from "../../sound/synth";
 import { OutputDevice } from "../../sound/output-device";
 import { VolumeSlider } from "../../sound/volume-slider";
-import { videoSlot, youTubeStatus } from "../../sound/local-sound";
+import { videoError, videoSlot } from "../../sound/local-sound";
 import { parseYouTubeLink } from "../../../server/youtube-links";
+import { getServerMessage } from "../../server-message";
+import { formatDuration } from "./format-duration";
+import { SeekBar } from "./seek-bar";
 import { useSoundChange } from "./use-sound-change";
 import { soundPanel_Query } from "./__generated__/soundPanel_Query.graphql";
 import { soundPanel_AddMutation } from "./__generated__/soundPanel_AddMutation.graphql";
@@ -27,6 +30,7 @@ import {
   soundPanel_UpdateMutation,
   SoundUpdateInput,
 } from "./__generated__/soundPanel_UpdateMutation.graphql";
+import { soundPanel_RefreshMutation } from "./__generated__/soundPanel_RefreshMutation.graphql";
 import { soundPanel_DeleteMutation } from "./__generated__/soundPanel_DeleteMutation.graphql";
 
 const PanelQuery = graphql`
@@ -39,15 +43,29 @@ const PanelQuery = graphql`
       isFavorite
       isCombat
       mapIds
+      tracks {
+        videoId
+        title
+        duration
+      }
     }
     soundState {
       output
+      isTitleShown
       ambiences
       isWeatherOn
       isDucking
       music {
         itemId
+        videoId
+        title
+        trackTitle
+        duration
+        status
+        progress
+        error
         isPlaying
+        position
       }
       mixer {
         name
@@ -77,6 +95,14 @@ const UpdateMutation = graphql`
 const DeleteMutation = graphql`
   mutation soundPanel_DeleteMutation($input: SoundDeleteInput!) {
     soundDelete(input: $input)
+  }
+`;
+
+const RefreshMutation = graphql`
+  mutation soundPanel_RefreshMutation($input: SoundRefreshTracksInput!) {
+    soundRefreshTracks(input: $input) {
+      id
+    }
   }
 `;
 
@@ -114,13 +140,6 @@ const CHANNEL_LABELS: Record<string, string> = {
 const AUDIO_ACCEPT = "audio/*,.mp3,.m4a,.aac,.ogg,.oga,.opus,.wav,.flac,.webm";
 const MAX_FILE_MEGABYTES = 60;
 
-/** Le message du serveur, quand il en a un à donner. */
-const getMessage = (error: any, fallback: string): string => {
-  // le message de Relay enrobe celui du serveur, gardé dans `source`
-  const message = error?.source?.errors?.[0]?.message;
-  return typeof message === "string" && message !== "" ? message : fallback;
-};
-
 /** Musique, ambiances, effets et volumes de la table. */
 export const SoundPanel = (props: { mapId: string }): React.ReactElement => {
   const { data } = useLiveQuery<soundPanel_Query>(PanelQuery);
@@ -131,11 +150,17 @@ export const SoundPanel = (props: { mapId: string }): React.ReactElement => {
   });
 
   if (!data) return <Container aria-busy="true" />;
-  const { soundLibrary: items, soundState: state } = data;
+  const { soundState: state } = data;
+  // une autre requête peut annoncer un son avant que ses titres n'arrivent ici
+  const items = data.soundLibrary.map((item) => ({
+    ...item,
+    tracks: item.tracks ?? [],
+  }));
   const ofUsage = (usage: Usage) => items.filter((it) => it.usage === usage);
 
   return (
     <Container>
+      <Destination state={state} change={change} />
       <NowPlaying items={items} state={state} change={change} />
       <Segments role="tablist" aria-label="Sons">
         {TABS.map(({ id, label }) => (
@@ -236,6 +261,9 @@ export const SoundPanel = (props: { mapId: string }): React.ReactElement => {
           </Mixer>
         )}
       </Scroller>
+      {state.music?.videoId ? (
+        <Video status={state.music.status} output={state.output} />
+      ) : null}
     </Container>
   );
 };
@@ -243,81 +271,13 @@ export const SoundPanel = (props: { mapId: string }): React.ReactElement => {
 type State = soundPanel_Query["response"]["soundState"];
 type Change = ReturnType<typeof useSoundChange>;
 
-/** Ce qui joue, où, et de quoi tout arrêter : toujours sous la main. */
-const NowPlaying = (props: {
-  items: ReadonlyArray<Item>;
-  state: State;
-  change: Change;
-}) => {
+/** Où sort le son : le premier choix du panneau. */
+const Destination = (props: { state: State; change: Change }) => {
   const { state, change } = props;
-  const status = youTubeStatus.use();
-  const music = state.music
-    ? props.items.find(({ id }) => id === state.music!.itemId) ?? null
-    : null;
-  const isPlaying = state.music?.isPlaying === true;
-  const isHere = state.output === "dm";
-  const hasVideo = music !== null && music.kind !== "file" && isHere;
-  const isSilent =
-    !state.music && state.ambiences.length === 0 && !state.isWeatherOn;
-
   return (
     <Header>
-      {hasVideo ? <VideoSlot ref={videoSlot.set} /> : null}
-      <Transport>
-        <TrackText>
-          <strong>{music?.title ?? "Aucune musique"}</strong>
-          {hasVideo && status.error ? (
-            <span role="alert">{status.error}</span>
-          ) : hasVideo && music.kind === "playlist" && status.title ? (
-            <span>{status.title}</span>
-          ) : null}
-        </TrackText>
-        {music ? (
-          <>
-            {music.kind === "playlist" ? (
-              <IconButton
-                type="button"
-                title="Titre précédent"
-                aria-label="Titre précédent"
-                onClick={() => change({ skip: -1 })}
-              >
-                <Icon.SkipBack boxSize="16px" />
-              </IconButton>
-            ) : null}
-            <IconButton
-              type="button"
-              title={isPlaying ? "Pause" : "Reprendre"}
-              aria-label={isPlaying ? "Pause" : "Reprendre"}
-              onClick={() => change({ isPlaying: !isPlaying })}
-            >
-              {isPlaying ? (
-                <Icon.Pause boxSize="16px" />
-              ) : (
-                <Icon.Play boxSize="16px" />
-              )}
-            </IconButton>
-            {music.kind === "playlist" ? (
-              <IconButton
-                type="button"
-                title="Titre suivant"
-                aria-label="Titre suivant"
-                onClick={() => change({ skip: 1 })}
-              >
-                <Icon.SkipForward boxSize="16px" />
-              </IconButton>
-            ) : null}
-          </>
-        ) : null}
-        <SilenceButton
-          type="button"
-          disabled={isSilent}
-          title="Arrêter la musique, les ambiances et la météo"
-          onClick={() => change({ silence: true })}
-        >
-          Silence
-        </SilenceButton>
-      </Transport>
-      <Outputs role="radiogroup" aria-label="Où sort le son">
+      <Label id="sound-output">Diffuser le son</Label>
+      <Outputs role="radiogroup" aria-labelledby="sound-output">
         {OUTPUTS.map(({ id, label }) => (
           <Segment
             key={id}
@@ -330,8 +290,190 @@ const NowPlaying = (props: {
           </Segment>
         ))}
       </Outputs>
-      {isHere ? <OutputDevice /> : <Hint>{OUTPUT_HINTS[state.output]}</Hint>}
+      {state.output === "dm" ? (
+        <OutputDevice />
+      ) : (
+        <>
+          <Hint>{OUTPUT_HINTS[state.output]}</Hint>
+          <ToggleRow
+            label="Montrer les titres aux joueurs"
+            checked={state.isTitleShown}
+            onChange={(isTitleShown) => change({ isTitleShown })}
+          />
+        </>
+      )}
     </Header>
+  );
+};
+
+/** Ce qui joue, et de quoi tout arrêter : toujours sous la main. */
+const NowPlaying = (props: {
+  items: ReadonlyArray<Item>;
+  state: State;
+  change: Change;
+}) => {
+  const { state, change } = props;
+  const { music } = state;
+  const receivedAt = React.useMemo(() => Date.now(), [music]);
+  const isPlaying = music?.isPlaying === true;
+  const isPlaylist =
+    (props.items.find(({ id }) => id === music?.itemId)?.tracks.length ?? 0) >
+    1;
+  const isSilent = !music && state.ambiences.length === 0 && !state.isWeatherOn;
+  const running = [
+    ...(state.isWeatherOn
+      ? [
+          {
+            id: "weather",
+            label: "Météo",
+            stop: () => change({ isWeatherOn: false }),
+          },
+        ]
+      : []),
+    ...state.ambiences.map((sound) => ({
+      id: sound,
+      label:
+        BUILTIN_AMBIENCES.find(({ id }) => id === sound)?.label ??
+        props.items.find(({ id }) => id === sound)?.title ??
+        "Ambiance",
+      stop: () => change({ ambience: { sound, isOn: false } }),
+    })),
+  ];
+
+  return (
+    <Header>
+      <Transport>
+        <TrackText>
+          <strong>
+            {music?.trackTitle ?? music?.title ?? "Aucune musique"}
+          </strong>
+          {music?.status === "error" ? (
+            <span role="alert">
+              {music.error}
+              {state.output === "dm"
+                ? " En attendant, la vidéo donne le son."
+                : " Rien ne s'entend."}
+            </span>
+          ) : music?.status === "loading" && isPlaying ? (
+            <span role="status">
+              Préparation sur le serveur
+              {music.progress > 0
+                ? ` ${Math.round(music.progress * 100)} %`
+                : "…"}
+            </span>
+          ) : music?.trackTitle ? (
+            <span>{music.title}</span>
+          ) : null}
+        </TrackText>
+        <SilenceButton
+          type="button"
+          disabled={isSilent}
+          title="Arrêter la musique, les ambiances et la météo"
+          onClick={() => change({ silence: true })}
+        >
+          Silence
+        </SilenceButton>
+      </Transport>
+      {music ? (
+        <Transport>
+          {isPlaylist ? (
+            <IconButton
+              type="button"
+              title="Titre précédent"
+              aria-label="Titre précédent"
+              onClick={() => change({ skip: -1 })}
+            >
+              <Icon.SkipBack boxSize="16px" />
+            </IconButton>
+          ) : null}
+          <IconButton
+            type="button"
+            title={isPlaying ? "Pause" : "Reprendre"}
+            aria-label={isPlaying ? "Pause" : "Reprendre"}
+            onClick={() => change({ isPlaying: !isPlaying })}
+          >
+            {isPlaying ? (
+              <Icon.Pause boxSize="16px" />
+            ) : (
+              <Icon.Play boxSize="16px" />
+            )}
+          </IconButton>
+          {isPlaylist ? (
+            <IconButton
+              type="button"
+              title="Titre suivant"
+              aria-label="Titre suivant"
+              onClick={() => change({ skip: 1 })}
+            >
+              <Icon.SkipForward boxSize="16px" />
+            </IconButton>
+          ) : null}
+          {music.duration > 0 ? (
+            <SeekBar
+              key={`${music.itemId} ${music.videoId}`}
+              position={music.position}
+              receivedAt={receivedAt}
+              duration={music.duration}
+              isRunning={isPlaying && music.status !== "loading"}
+              onSeek={(seek) => change({ seek })}
+            />
+          ) : null}
+        </Transport>
+      ) : null}
+      {running.length > 0 ? (
+        <Running aria-label="Ambiances en cours">
+          {running.map(({ id, label, stop }) => (
+            <li key={id}>
+              <button
+                type="button"
+                title={`Arrêter : ${label}`}
+                aria-label={`Arrêter : ${label}`}
+                onClick={stop}
+              >
+                {label}
+                <Icon.X boxSize="12px" />
+              </button>
+            </li>
+          ))}
+        </Running>
+      ) : null}
+    </Header>
+  );
+};
+
+/** La vidéo, pour le MJ seul : muette, et rabattue si elle gêne. */
+const Video = (props: { status: string; output: string }) => {
+  const [isOpen, setIsOpen] = usePersistedState<boolean>("dmSoundVideo", {
+    encode: String,
+    decode: (value) => value !== "false",
+  });
+  const error = videoError.use();
+  return (
+    <VideoDrawer>
+      <VideoToggle
+        type="button"
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen(!isOpen)}
+      >
+        {isOpen ? (
+          <Icon.ChevronDown boxSize="14px" />
+        ) : (
+          <Icon.ChevronUp boxSize="14px" />
+        )}
+        Vidéo YouTube
+        <small>
+          {props.status === "error" && props.output === "dm"
+            ? "donne le son"
+            : "muette, visible de vous seul"}
+        </small>
+      </VideoToggle>
+      {isOpen ? (
+        <>
+          <VideoSlot ref={videoSlot.set} />
+          {error ? <Alert role="alert">{error}</Alert> : null}
+        </>
+      ) : null}
+    </VideoDrawer>
   );
 };
 
@@ -409,6 +551,8 @@ const MusicTab = (props: {
                     isCurrent ? { isPlaying: !isPlaying } : { play: item.id }
                   )
                 }
+                currentVideoId={isCurrent ? props.music!.videoId : null}
+                onPlayTrack={(track) => change({ play: item.id, track })}
               />
             );
           })}
@@ -438,7 +582,7 @@ const AddYouTube = (props: { onAdded: () => void }) => {
       props.onAdded();
     } catch (err) {
       console.error(err);
-      setError(getMessage(err, "Cette musique n'a pas pu être ajoutée."));
+      setError(getServerMessage(err, "Cette musique n'a pas pu être ajoutée."));
     }
   };
 
@@ -515,6 +659,8 @@ const ImportButton = (props: { usage: Usage; onAdded?: () => void }) => {
         )(new Error("too large"));
         continue;
       }
+      const duration = await readDuration(file);
+      if (duration !== null) query.set("duration", String(duration));
       const result = await uploadFile({
         url: buildApiUrl(`/sounds?${query}`),
         method: "POST",
@@ -622,7 +768,10 @@ const SoundRow = (props: {
   isOn: boolean;
   icon: React.ReactNode;
   actionLabel: string;
-  onPress: () => void;
+  onPress: () => Promise<unknown> | void;
+  /** Le titre qui joue, si c'est cette playlist. */
+  currentVideoId?: string | null;
+  onPlayTrack?: (videoId: string) => void;
 }) => {
   const { item, mapId } = props;
   const [update] = useMutation<soundPanel_UpdateMutation>(UpdateMutation);
@@ -630,6 +779,19 @@ const SoundRow = (props: {
   const showError = useErrorToast();
   const [dialog, confirm] = useConfirmationDialog();
   const [isOpen, setIsOpen] = React.useState(false);
+  const [areTracksShown, setAreTracksShown] = React.useState(false);
+  const [isStarting, setIsStarting] = React.useState(false);
+  const getIsMounted = useGetIsMounted();
+  const [refresh, { loading: isRefreshing }] =
+    useMutation<soundPanel_RefreshMutation>(RefreshMutation);
+  const isPlaylist = item.kind === "playlist";
+  const refreshTracks = () => {
+    refresh({ variables: { input: { id: item.id } } }).catch((error) =>
+      showError(getServerMessage(error, "Les titres n'ont pas pu être lus."))(
+        error
+      )
+    );
+  };
   const isLinked = item.mapIds.includes(mapId);
   const isMusic = item.usage === "music";
   const save = (patch: Omit<SoundUpdateInput, "id">) =>
@@ -644,7 +806,13 @@ const SoundRow = (props: {
         <RowMain
           type="button"
           aria-label={`${props.actionLabel} : ${item.title}`}
-          onClick={props.onPress}
+          aria-busy={isStarting}
+          onClick={async () => {
+            // la première fois, YouTube met un instant à donner les titres
+            setIsStarting(true);
+            await props.onPress();
+            if (getIsMounted()) setIsStarting(false);
+          }}
         >
           {props.icon}
           <span>
@@ -652,11 +820,28 @@ const SoundRow = (props: {
             {isMusic ? (
               <small>
                 {KIND_LABELS[item.kind]}
+                {item.tracks.length > 1
+                  ? ` · ${item.tracks.length} titres`
+                  : ""}
                 {item.isCombat ? " · combat" : ""}
               </small>
             ) : null}
           </span>
         </RowMain>
+        {isPlaylist ? (
+          <RowButton
+            type="button"
+            aria-expanded={areTracksShown}
+            aria-label={`Titres de la playlist : ${item.title}`}
+            title={areTracksShown ? "Masquer les titres" : "Voir les titres"}
+            onClick={() => {
+              if (!areTracksShown && item.tracks.length === 0) refreshTracks();
+              setAreTracksShown(!areTracksShown);
+            }}
+          >
+            <Icon.List boxSize="15px" />
+          </RowButton>
+        ) : null}
         {isMusic ? (
           <RowButton
             type="button"
@@ -690,6 +875,34 @@ const SoundRow = (props: {
           <Icon.MoreHorizontal boxSize="15px" />
         </RowButton>
       </Row>
+      {areTracksShown ? (
+        item.tracks.length > 0 ? (
+          <Tracks aria-label={`Titres de ${item.title}`}>
+            {item.tracks.map((track, index) => (
+              <li key={`${index} ${track.videoId}`}>
+                <button
+                  type="button"
+                  aria-current={track.videoId === props.currentVideoId}
+                  title={track.title}
+                  onClick={() => props.onPlayTrack?.(track.videoId)}
+                >
+                  <span>{index + 1}</span>
+                  <strong>{track.title}</strong>
+                  {track.duration > 0 ? (
+                    <span>{formatDuration(track.duration)}</span>
+                  ) : null}
+                </button>
+              </li>
+            ))}
+          </Tracks>
+        ) : (
+          <TracksHint>
+            {isRefreshing
+              ? "Lecture des titres sur YouTube…"
+              : "Titres inconnus pour l'instant."}
+          </TracksHint>
+        )
+      ) : null}
       {isOpen ? (
         <RowTray>
           <Input
@@ -732,6 +945,16 @@ const SoundRow = (props: {
                 </Segment>
               ))}
             </UsageChoice>
+          ) : null}
+          {isPlaylist ? (
+            <TrayButton
+              type="button"
+              disabled={isRefreshing}
+              onClick={refreshTracks}
+            >
+              <Icon.RotateCW boxSize="14px" />
+              {isRefreshing ? "Lecture des titres…" : "Actualiser les titres"}
+            </TrayButton>
           ) : null}
           <Remove
             type="button"
@@ -781,6 +1004,53 @@ const VideoSlot = styled.div`
   height: 200px;
   border-radius: ${ds.radii.md};
   background: #000;
+`;
+
+const VideoDrawer = styled.div`
+  flex-shrink: 0;
+  padding: 6px 16px 10px;
+  border-top: 1px solid ${ds.colors.border};
+`;
+
+const VideoToggle = styled.button`
+  ${controlBase}
+  width: calc(100% + 20px);
+  margin: 0 -10px;
+
+  > small {
+    margin-left: auto;
+    font-size: 12px;
+    font-weight: 400;
+  }
+
+  &[aria-expanded="true"] {
+    margin-bottom: 6px;
+  }
+`;
+
+const Label = styled.div`
+  color: ${ds.colors.textSecondary};
+  font-size: 12px;
+  font-weight: 600;
+`;
+
+const Running = styled.ul`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+
+  button {
+    ${controlBase}
+    gap: 5px;
+    height: 26px;
+    padding: 0 8px;
+    background: ${ds.colors.accentMuted};
+    color: ${ds.colors.accent};
+    font-size: 12px;
+  }
 `;
 
 const Transport = styled.div`
@@ -1009,6 +1279,24 @@ const List = styled.ul`
   list-style: none;
 `;
 
+/** La durée d'un fichier, lue par ce navigateur ; null s'il ne sait pas. */
+const readDuration = (file: File): Promise<number | null> =>
+  new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const element = new Audio();
+    const finish = (duration: number | null) => {
+      window.clearTimeout(timer);
+      URL.revokeObjectURL(url);
+      resolve(duration);
+    };
+    const timer = window.setTimeout(() => finish(null), 4000);
+    element.onloadedmetadata = () =>
+      finish(Number.isFinite(element.duration) ? element.duration : null);
+    element.onerror = () => finish(null);
+    element.preload = "metadata";
+    element.src = url;
+  });
+
 const Row = styled.div<{ isOn: boolean }>`
   display: flex;
   align-items: center;
@@ -1035,6 +1323,10 @@ const RowMain = styled.button`
   font-size: 13px;
   text-align: left;
   cursor: pointer;
+
+  &[aria-busy="true"] {
+    opacity: 0.6;
+  }
 
   > svg {
     flex-shrink: 0;
@@ -1081,6 +1373,51 @@ const RowTray = styled.div`
   flex-direction: column;
   gap: 8px;
   padding: 6px 10px 14px;
+`;
+
+const TracksHint = styled(Hint)`
+  padding: 4px 10px 12px;
+`;
+
+const Tracks = styled.ol`
+  max-height: 264px;
+  margin: 2px 0 8px;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+
+  button {
+    ${controlBase}
+    width: 100%;
+    padding: 0 10px;
+    text-align: left;
+  }
+
+  span {
+    flex-shrink: 0;
+    min-width: 20px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  strong {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    color: ${ds.colors.textPrimary};
+    font-weight: 400;
+    text-overflow: ellipsis;
+  }
+
+  [aria-current="true"],
+  [aria-current="true"] strong {
+    color: ${ds.colors.accent};
+  }
+`;
+
+const TrayButton = styled.button`
+  ${controlBase}
+  align-self: flex-start;
 `;
 
 const Remove = styled.button`

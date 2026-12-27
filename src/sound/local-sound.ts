@@ -6,12 +6,19 @@ export type LocalSound = {
   isMuted: boolean;
   /** Sortie audio choisie ; vide : celle de l'ordinateur. */
   deviceId: string;
+  /** Son nom, pour le dire quand elle n'est plus branchée. */
+  deviceLabel: string;
 };
 
 const KEY = "navis.sound.local";
 
 const read = (): LocalSound => {
-  const initial: LocalSound = { volume: 1, isMuted: false, deviceId: "" };
+  const initial: LocalSound = {
+    volume: 1,
+    isMuted: false,
+    deviceId: "",
+    deviceLabel: "",
+  };
   try {
     const saved = JSON.parse(window.localStorage.getItem(KEY) ?? "{}");
     return {
@@ -21,6 +28,8 @@ const read = (): LocalSound => {
           : initial.volume,
       isMuted: saved.isMuted === true,
       deviceId: typeof saved.deviceId === "string" ? saved.deviceId : "",
+      deviceLabel:
+        typeof saved.deviceLabel === "string" ? saved.deviceLabel : "",
     };
   } catch {
     return initial;
@@ -38,11 +47,8 @@ export const localSound = createSharedValue<LocalSound>(read(), (value) => {
 export const updateLocalSound = (patch: Partial<LocalSound>) =>
   localSound.set({ ...localSound.get(), ...patch });
 
-/** Ce que joue le lecteur YouTube de cette page. */
-export const youTubeStatus = createSharedValue<{
-  title: string;
-  error: string | null;
-}>({ title: "", error: null });
+/** Ce qui empêche la vidéo du MJ de se lire ; null : tout va bien. */
+export const videoError = createSharedValue<string | null>(null);
 
 /** Où loger la vidéo quand le panneau Son est ouvert. */
 export const videoSlot = createSharedValue<HTMLElement | null>(null);

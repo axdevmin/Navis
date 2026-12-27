@@ -4,6 +4,30 @@ import * as path from "path";
 import { Settings } from "./settings";
 import { Sounds } from "./sounds";
 import { parseYouTubeLink } from "./youtube-links";
+import type { AudioStatus, Track } from "./youtube-audio";
+
+/** Le serveur sans YouTube : les pistes sont prêtes quand le test le dit. */
+class FakeYouTube {
+  statuses = new Map<string, AudioStatus>();
+  tracks: Array<Track> = [{ id: "dQw4w9WgXcQ", title: "Taverne", duration: 0 }];
+  prepared: Array<string> = [];
+  areReady = true;
+  onChange: (id: string) => void = () => undefined;
+  getKept: () => Array<string> = () => [];
+  listTracks = async () => this.tracks;
+  getStatus = (id: string): AudioStatus =>
+    this.statuses.get(id) ??
+    (this.areReady ? { type: "ready" } : { type: "missing" });
+  getFilePath = (id: string) => `/cache/${id}.m4a`;
+  prepare = (id: string) => {
+    this.prepared.push(id);
+  };
+  settle(id: string, status: AudioStatus) {
+    this.statuses.set(id, status);
+    this.onChange(id);
+  }
+}
+let youTube: FakeYouTube;
 
 let directory: string;
 let now: number;
@@ -14,6 +38,7 @@ const createSounds = () =>
   new Sounds({
     settings: new Settings({ dataDirectory: directory }),
     dataDirectory: directory,
+    youTube: youTube as any,
     now: () => now,
     fetch: async () => ({
       ok: answer.status === 200,
@@ -26,9 +51,13 @@ beforeEach(async () => {
   directory = await fs.mkdtemp(path.join(os.tmpdir(), "navis-sounds-"));
   now = 1_000_000;
   answer = { status: 200, title: "Taverne" };
+  youTube = new FakeYouTube();
   sounds = createSounds();
 });
-afterEach(() => fs.remove(directory));
+afterEach(() => {
+  sounds.close();
+  return fs.remove(directory);
+});
 
 const VIDEO = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
 const LIST = "PLabcdefghijklmnop";
@@ -182,4 +211,92 @@ test("supprimer un effet ne fait pas redescendre leur numéro", async () => {
   // un écran qui a joué le n° 2 ignorerait un nouveau n° 2
   const { effects } = sounds.change({ effect: "door" });
   expect(effects.map((effect) => effect.id)).toEqual([1, 3]);
+});
+
+const TRACKS: Array<Track> = [
+  { id: "aaaaaaaaaaa", title: "Route", duration: 100 },
+  { id: "bbbbbbbbbbb", title: "Auberge", duration: 200 },
+  { id: "ccccccccccc", title: "Donjon", duration: 300 },
+];
+const addPlaylist = async () => {
+  youTube.tracks = TRACKS;
+  const { id } = await sounds.addYouTube(
+    `https://www.youtube.com/playlist?list=${LIST}`,
+    "playlist"
+  );
+  await sounds.loadTracks(id);
+  return id;
+};
+const getTrack = () => sounds.getPlaying()?.track?.title;
+
+test("une playlist montre ses titres et commence à celui qu'on choisit", async () => {
+  const id = await addPlaylist();
+  expect(sounds.get(id)!.tracks).toEqual(TRACKS);
+  sounds.change({ play: id });
+  expect(getTrack()).toBe("Route");
+  // le suivant est préparé d'avance
+  expect(youTube.prepared).toEqual(["aaaaaaaaaaa", "bbbbbbbbbbb"]);
+  sounds.change({ play: id, track: "ccccccccccc" });
+  expect(getTrack()).toBe("Donjon");
+});
+
+test("le serveur enchaîne les titres et revient au premier", async () => {
+  sounds.change({ play: await addPlaylist() });
+  now += 99_000;
+  sounds.tick();
+  expect(getTrack()).toBe("Route");
+  now += 1_000;
+  sounds.tick();
+  expect([getTrack(), sounds.getPosition()]).toEqual(["Auberge", 0]);
+  sounds.change({ skip: 1 });
+  sounds.change({ skip: 1 });
+  expect(getTrack()).toBe("Route");
+});
+
+test("« précédent » reprend un titre entamé, ou revient en arrière", async () => {
+  sounds.change({ play: await addPlaylist(), track: "bbbbbbbbbbb" });
+  now += 30_000;
+  sounds.change({ skip: -1 });
+  expect([getTrack(), sounds.getPosition()]).toEqual(["Auberge", 0]);
+  sounds.change({ skip: -1 });
+  expect(getTrack()).toBe("Route");
+});
+
+test("le temps ne court qu'une fois la piste arrivée sur le serveur", async () => {
+  youTube.areReady = false;
+  const { id } = await sounds.addYouTube(VIDEO, "video");
+  sounds.change({ play: id });
+  now += 20_000;
+  expect(sounds.getPosition()).toBe(0);
+  youTube.settle("dQw4w9WgXcQ", { type: "ready" });
+  now += 3_000;
+  expect(sounds.getPosition()).toBe(3);
+});
+
+test("une vidéo retirée n'arrête pas la playlist, une panne du serveur si", async () => {
+  const id = await addPlaylist();
+  sounds.change({ play: id });
+  const fault = { type: "error", message: "x" } as const;
+  youTube.settle("aaaaaaaaaaa", { ...fault, isTrackFault: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(getTrack()).toBe("Auberge");
+  youTube.settle("bbbbbbbbbbb", { ...fault, isTrackFault: false });
+  await new Promise((resolve) => setImmediate(resolve));
+  expect(getTrack()).toBe("Auberge");
+});
+
+test("se déplacer dans un titre relance les écrans à cet endroit", async () => {
+  const { id } = await sounds.addYouTube(VIDEO, "video");
+  const before = sounds.change({ play: id }).musicRevision;
+  const after = sounds.change({ seek: 42 });
+  now += 1_000;
+  expect(sounds.getPosition()).toBe(43);
+  expect(after.musicRevision).toBe(before + 1);
+});
+
+test("la piste d'une vidéo n'est donnée qu'avec le son qui la contient", async () => {
+  const id = await addPlaylist();
+  expect(sounds.getTrackPath(id, "aaaaaaaaaaa")).not.toBeNull();
+  expect(sounds.getTrackPath(id, "dQw4w9WgXcQ")).toBeNull();
+  expect(sounds.getTrackPath("inconnu", "aaaaaaaaaaa")).toBeNull();
 });

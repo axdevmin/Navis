@@ -9,7 +9,7 @@
 - **Séances** — préparer, clôturer, relire ; notes de séance et de carte ; une carte rejouée reprend où elle en était ou repart de la préparation ; les PV suivent les héros ; repos de groupe
 - **Combat** — initiative tirée pour tous au lancement (en option, les joueurs lancent la leur) ; ennemis du même nom réunis dans un seul tour ; états avec une durée
 - **Plateau et joueurs séparés** — à l'arrivée, chaque écran choisit ; le plateau s'ouvre en plein écran et ses boutons ne paraissent que si la souris bouge. L'ordre du tour, lui, reste affiché en combat
-- **Son** — panneau à droite chez le MJ : vidéos et playlists YouTube collées par leur lien, fichiers importés, favoris, musiques liées aux cartes ou au combat (proposées, jamais lancées seules) ; 10 ambiances et 12 effets fournis ; la météo de la carte s'entend ; sortie au choix chez le MJ, au plateau ou chez tous les joueurs ; cinq volumes séparés, chacun peut être coupé ; la musique baisse pendant un effet ; chaque joueur règle ou coupe son propre écran
+- **Son** — panneau à droite chez le MJ : vidéos et playlists YouTube collées par leur lien, fichiers importés, favoris ; la musique de YouTube est **récupérée et diffusée par le serveur** : aucun lecteur YouTube au plateau ni chez les joueurs, la vidéo muette n'est que chez le MJ, rabattable ; titres des playlists visibles et jouables un par un, enchaînés par le serveur ; ce qui joue s'affiche dans la barre du MJ et sur les écrans qui l'entendent (titres masquables) ; musiques liées aux cartes ou au combat (proposées, jamais lancées seules) ; 10 ambiances et 12 effets fournis ; la météo de la carte s'entend ; sortie au choix chez le MJ (et sur l'enceinte de son choix), au plateau ou chez tous les joueurs ; cinq volumes séparés, chacun peut être coupé ; la musique baisse pendant un effet ; chaque joueur règle ou coupe son propre écran
 - **Pièces** — tracées d'un seul geste (rectangle) ou coin par coin, révélées d'un clic, abritées de la météo, éclairées, avec une porte qui arrête la vision
 - **Cartes en dossiers** — chaque carte se range par campagne ou par lieu ; filtre par dossier dans la fenêtre Cartes et au choix des scènes ; la liste, triée par nom, indique le nombre de tokens, le brouillard et le type de média
 - **Lumières** portées par les tokens ; **PV, états et portraits** ; personnage à terre
@@ -36,16 +36,18 @@ Décidé le 2026-12-27, dans cet ordre.
 ### 1. Son : à essayer à la vraie table
 
 - [ ] **Écouter les ambiances et effets fournis** et corriger ceux qui sonnent mal : fabriqués par le navigateur, ils ont été mesurés, jamais écoutés
+- [ ] **Vérifier yt-dlp sur le vrai serveur** : YouTube refuse parfois les hébergeurs (« confirm you're not a bot »). Le MJ voit alors le message, et le fichier peut être importé à la place
 - [ ] **Essayer** sur le vrai projecteur, un vrai téléphone et un iPhone
 - [ ] **Enregistrement de la séance** : vérifier si le micro capte trop la musique
 
 Limites connues, imposées par YouTube ou les navigateurs :
 
-- la vidéo YouTube doit rester visible, 200 × 200 px au moins, même au plateau ;
-- YouTube sort toujours sur la sortie habituelle de l'ordinateur. Seuls les sons joués par Navis peuvent viser une autre enceinte, avec Chrome ou Edge et en https ;
-- un écran doit recevoir un clic avant de jouer du son ;
-- sur iPhone, le volume de YouTube se règle avec les boutons de l'appareil ;
-- changer d'écran de sortie relance la playlist à son début.
+- récupérer la piste audio de YouTube sort de ses conditions d'utilisation : à garder pour sa propre table ;
+- la première écoute attend que le serveur ait récupéré la piste ; il en garde ensuite 3 Go, les moins écoutées partent d'abord ;
+- si le serveur n'y arrive pas, la vidéo donne le son, chez le MJ seulement ;
+- les directs YouTube ne passent pas par le serveur ;
+- choisir une autre enceinte demande Chrome ou Edge, et https ;
+- un écran doit recevoir un clic avant de jouer du son.
 
 ### 2. Effets sur la carte
 

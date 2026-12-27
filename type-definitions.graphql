@@ -761,7 +761,8 @@ Ce qui se joue à la table.
 type SoundState {
   music: PlayingMusic
   musicRevision: Int!
-  skips: Int!
+  names: [SoundName!]!
+  isTitleShown: Boolean!
   ambiences: [String!]!
   effects: [PlayedEffect!]!
   isWeatherOn: Boolean!
@@ -770,13 +771,45 @@ type SoundState {
   mixer: [MixerChannelState!]!
 }
 
-"""
-Sans titre : un joueur lirait « Trahison du roi » avant l'heure.
-"""
 type PlayingMusic {
   itemId: ID!
   kind: SoundKind!
-  source: String!
+
+  """
+  Vidéo YouTube dont le serveur diffuse la piste audio.
+  """
+  videoId: String
+
+  """
+  Null si le MJ cache les titres aux joueurs.
+  """
+  title: String
+
+  """
+  Le titre en cours, quand la musique est une playlist.
+  """
+  trackTitle: String
+
+  """
+  Secondes ; 0 quand elle est inconnue.
+  """
+  duration: Float!
+
+  """
+  Seule, la musique tourne en boucle ; sinon, on enchaîne.
+  """
+  isLooping: Boolean!
+  status: PlayingMusicStatus!
+
+  """
+  De 0 à 1, pendant que le serveur récupère la piste.
+  """
+  progress: Float!
+
+  """
+  Pour le MJ seulement.
+  """
+  error: String
   isPlaying: Boolean!
 
   """
@@ -789,6 +822,20 @@ enum SoundKind {
   video
   playlist
   file
+}
+
+enum PlayingMusicStatus {
+  loading
+  ready
+  error
+}
+
+"""
+Le nom d'une ambiance ou d'un effet ajouté par le MJ.
+"""
+type SoundName {
+  sound: String!
+  title: String!
 }
 
 type PlayedEffect {
@@ -828,12 +875,26 @@ type SoundItem {
   isFavorite: Boolean!
   isCombat: Boolean!
   mapIds: [ID!]!
+  tracks: [SoundTrack!]!
 }
 
 enum SoundUsage {
   music
   ambience
   effect
+}
+
+"""
+Un titre d'une playlist YouTube.
+"""
+type SoundTrack {
+  videoId: String!
+  title: String!
+
+  """
+  Secondes ; 0 si YouTube ne l'a pas dit.
+  """
+  duration: Float!
 }
 
 """
@@ -1050,6 +1111,11 @@ type Mutation {
   """
   soundChange(input: SoundChangeInput!): Boolean!
   soundAddYouTube(input: SoundAddYouTubeInput!): SoundItem!
+
+  """
+  Redemander à YouTube les titres d'une playlist.
+  """
+  soundRefreshTracks(input: SoundRefreshTracksInput!): SoundItem!
   soundUpdate(input: SoundUpdateInput!): SoundItem!
   soundDelete(input: SoundDeleteInput!): Boolean!
 
@@ -1608,6 +1674,9 @@ input PastSessionDeleteInput {
 
 input SoundChangeInput {
   play: ID
+  track: ID
+  seek: Float
+  isTitleShown: Boolean
   isPlaying: Boolean
   stop: Boolean
   skip: Int
@@ -1634,6 +1703,10 @@ input SoundChannelInput {
 input SoundAddYouTubeInput {
   link: String!
   isVideoOnly: Boolean
+}
+
+input SoundRefreshTracksInput {
+  id: ID!
 }
 
 input SoundUpdateInput {

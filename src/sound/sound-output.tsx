@@ -11,7 +11,7 @@ import { useLiveQuery } from "../hooks/use-live-query";
 import type { TimeOfDay, WeatherType } from "../weather-types";
 import { Levels, SoundEngine } from "./sound-engine";
 import { YouTubePlayer } from "./youtube-player";
-import { localSound, videoSlot, youTubeStatus } from "./local-sound";
+import { localSound, videoError, videoSlot } from "./local-sound";
 import { soundOutput_Query } from "./__generated__/soundOutput_Query.graphql";
 import { soundOutput_MapFragment$key } from "./__generated__/soundOutput_MapFragment.graphql";
 
@@ -20,14 +20,15 @@ const SoundQuery = graphql`
     soundState {
       output
       musicRevision
-      skips
       ambiences
       isWeatherOn
       isDucking
       music {
         itemId
         kind
-        source
+        videoId
+        status
+        isLooping
         isPlaying
         position
       }
@@ -72,8 +73,9 @@ const getFileUrl = (id: string) => buildApiUrl(`/sounds/${id}`);
 
 /**
  * Fait sortir le son de cet écran, s'il en est chargé. Rien ne s'affiche, sauf
- * la vidéo YouTube (qui doit rester visible) et la demande d'un clic quand le
- * navigateur retient le son.
+ * la demande d'un clic quand le navigateur retient le son. La musique de
+ * YouTube arrive du serveur Navis, comme un fichier ; seul le MJ peut voir la
+ * vidéo, muette, dans son panneau.
  */
 export const SoundOutput = (props: {
   screen: SoundScreen;
@@ -142,14 +144,19 @@ export const SoundOutput = (props: {
   }, [state?.mixer, local.isMuted, local.volume]);
   React.useEffect(() => {
     engineRef.current?.setLevels(levels);
-    youTube?.setVolume(levels.master * levels.music);
-  }, [levels, isActive, youTube]);
+  }, [levels, isActive]);
 
   React.useEffect(() => {
-    engineRef.current
-      ?.setOutputDevice(local.deviceId)
-      // enceinte débranchée depuis : le son reste sur la sortie habituelle
-      .catch(console.error);
+    if (!isActive) return;
+    const apply = () => {
+      engineRef.current?.setOutputDevice(local.deviceId).catch(console.error);
+    };
+    apply();
+    // une enceinte rebranchée retrouve le son toute seule
+    if (!local.deviceId || !navigator.mediaDevices) return;
+    navigator.mediaDevices.addEventListener("devicechange", apply);
+    return () =>
+      navigator.mediaDevices.removeEventListener("devicechange", apply);
   }, [local.deviceId, isActive]);
 
   const weather = map?.weatherSettings;
@@ -199,10 +206,20 @@ export const SoundOutput = (props: {
     lastEffectRef.current = Math.max(0, ...effects.map((it) => it.number));
   }, [effects, isDucking, isActive]);
 
-  // une autre requête peut annoncer la musique avant que `source` n'arrive ici
-  const isMusicKnown = state?.music?.source !== undefined;
-  const music = isActive && isMusicKnown ? state?.music ?? null : null;
-  const musicKey = music ? `${music.itemId}:${state?.musicRevision}` : "";
+  // une autre requête peut annoncer la musique avant que tout n'arrive ici
+  const isMusicKnown =
+    state?.music?.videoId !== undefined && state.music.status !== undefined;
+  const music = isMusicKnown ? state?.music ?? null : null;
+  const musicKey = music
+    ? `${music.itemId}:${music.videoId}:${state?.musicRevision}`
+    : "";
+  const status = music?.status;
+  /** Le serveur n'a pas la piste : chez le MJ, la vidéo donne le son. */
+  const isVideoHeard =
+    props.screen === "dm" &&
+    isActive &&
+    music?.videoId != null &&
+    status === "error";
   // la position ne compte qu'au départ. Elle date de la dernière réponse : un
   // écran dont on remet le son bien plus tard doit rattraper ce temps
   const receivedAt = React.useMemo(() => Date.now(), [state?.music]);
@@ -215,39 +232,41 @@ export const SoundOutput = (props: {
       (current?.position ?? 0) +
       (isPlaying ? (Date.now() - receivedAt) / 1000 : 0);
     engineRef.current?.setMusic(
-      current?.kind === "file"
+      current && status === "ready"
         ? {
             key: musicKey,
-            id: current.itemId,
+            id: current.videoId
+              ? `${current.itemId}/${current.videoId}`
+              : current.itemId,
             isPlaying,
             position,
+            isLooping: current.isLooping,
           }
         : null
     );
-    if (current && current.kind !== "file") {
+    if (current?.videoId && status !== "loading") {
       youTube?.setMusic({
         key: musicKey,
-        kind: current.kind as "video" | "playlist",
-        source: current.source,
+        videoId: current.videoId,
         isPlaying,
         position,
+        isLooping: current.isLooping,
       });
     }
-  }, [musicKey, isPlaying, youTube, isActive]);
+  }, [musicKey, isPlaying, status, youTube, isActive]);
 
-  const skips = state?.skips ?? 0;
-  const lastSkipsRef = React.useRef({ key: musicKey, skips });
+  const videoVolume = isVideoHeard ? levels.master * levels.music : null;
   React.useEffect(() => {
-    const last = lastSkipsRef.current;
-    if (last.key === musicKey && last.skips !== skips) {
-      youTube?.skip(skips - last.skips);
-    }
-    lastSkipsRef.current = { key: musicKey, skips };
-  }, [skips, musicKey, youTube]);
+    youTube?.setVolume(videoVolume);
+  }, [youTube, videoVolume]);
 
-  // couper le son de son écran ferme aussi la vidéo
+  // le plateau et les joueurs n'ont jamais de lecteur YouTube
+  const hasSlot = videoSlot.use() !== null;
   const isVideoShown =
-    music !== null && music.kind !== "file" && !local.isMuted;
+    props.screen === "dm" &&
+    music?.videoId != null &&
+    status !== "loading" &&
+    (hasSlot || isVideoHeard);
   const setPlayer = React.useCallback((player: YouTubePlayer | null) => {
     if (!player) setIsVideoBlocked(false);
     setYouTube(player);
@@ -256,22 +275,18 @@ export const SoundOutput = (props: {
   const isWaiting =
     isActive &&
     !local.isMuted &&
-    ((isVideoShown && isPlaying && isVideoBlocked) ||
+    ((isVideoHeard && isPlaying && isVideoBlocked) ||
       (isEngineBlocked &&
         // choisi exprès par le MJ : débloqué d'avance, le premier effet passe
         (props.screen !== "dm" ||
-          (music?.kind === "file" && isPlaying) ||
+          (status === "ready" && isPlaying) ||
           ambiences !== "" ||
           isWeatherOn)));
 
   return (
     <>
       {isVideoShown ? (
-        <YouTubeWindow
-          screen={props.screen}
-          onPlayer={setPlayer}
-          onBlocked={setIsVideoBlocked}
-        />
+        <YouTubeWindow onPlayer={setPlayer} onBlocked={setIsVideoBlocked} />
       ) : null}
       {isWaiting ? (
         <Unlock type="button">
@@ -285,7 +300,6 @@ export const SoundOutput = (props: {
 
 /** YouTube demande un lecteur visible d'au moins 200 px de côté. */
 const YouTubeWindow = (props: {
-  screen: SoundScreen;
   onPlayer: (player: YouTubePlayer | null) => void;
   onBlocked: (isBlocked: boolean) => void;
 }): React.ReactElement => {
@@ -294,14 +308,14 @@ const YouTubeWindow = (props: {
   React.useEffect(() => {
     if (!hostRef.current) return;
     const player = new YouTubePlayer(hostRef.current, {
-      onStatus: youTubeStatus.set,
+      onError: videoError.set,
       onBlocked,
     });
     onPlayer(player);
     return () => {
       onPlayer(null);
       player.destroy();
-      youTubeStatus.set({ title: "", error: null });
+      videoError.set(null);
     };
   }, [onPlayer, onBlocked]);
 
@@ -324,7 +338,6 @@ const YouTubeWindow = (props: {
 
   return (
     <VideoFrame
-      data-screen={props.screen}
       data-testid="youtube-window"
       style={
         rect
@@ -346,8 +359,9 @@ const YouTubeWindow = (props: {
 
 const VideoFrame = styled.div`
   position: fixed;
-  bottom: 16px;
-  left: 16px;
+  /* à droite de la barre d'outils, au-dessus du bouton « Annuler » */
+  bottom: 64px;
+  left: 96px;
   z-index: ${ds.zIndex.aside + 3};
   width: 240px;
   height: 200px;
@@ -355,12 +369,6 @@ const VideoFrame = styled.div`
   border-radius: ${ds.radii.md};
   background: #000;
   box-shadow: ${ds.shadows.md};
-
-  /* à droite de la barre d'outils, au-dessus du bouton « Annuler » */
-  &[data-screen="dm"] {
-    bottom: 64px;
-    left: 96px;
-  }
 
   > div {
     height: 100%;
@@ -371,16 +379,6 @@ const VideoFrame = styled.div`
     width: 100%;
     height: 100%;
     border: 0;
-  }
-
-  /* un téléphone a sa barre en bas */
-  @media (max-width: 560px) {
-    &[data-screen="player"] {
-      top: 84px;
-      bottom: auto;
-      left: 10px;
-      width: 200px;
-    }
   }
 `;
 

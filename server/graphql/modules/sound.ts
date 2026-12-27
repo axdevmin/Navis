@@ -10,8 +10,10 @@ import {
   SoundItem,
   SoundKind,
   SoundOutput,
+  Sounds,
   SoundUsage,
 } from "../../sounds";
+import type { Track } from "../../youtube-audio";
 
 const asDm = <T>(
   run: (context: GraphQLContextType) => T | Promise<T>,
@@ -59,6 +61,24 @@ const GraphQLMixerChannelEnum = enumOf<MixerChannel>(
   MIXER_CHANNELS
 );
 
+const GraphQLSoundTrackType = t.objectType<Track>({
+  name: "SoundTrack",
+  description: "Un titre d'une playlist YouTube.",
+  fields: () => [
+    t.field({
+      name: "videoId",
+      type: t.NonNull(t.String),
+      resolve: ({ id }) => id,
+    }),
+    t.field({ name: "title", type: t.NonNull(t.String) }),
+    t.field({
+      name: "duration",
+      description: "Secondes ; 0 si YouTube ne l'a pas dit.",
+      type: t.NonNull(t.Float),
+    }),
+  ],
+});
+
 const GraphQLSoundItemType = t.objectType<SoundItem>({
   name: "SoundItem",
   description: "Un son que le MJ a ajouté : YouTube ou fichier.",
@@ -71,16 +91,27 @@ const GraphQLSoundItemType = t.objectType<SoundItem>({
     t.field({ name: "isFavorite", type: t.NonNull(t.Boolean) }),
     t.field({ name: "isCombat", type: t.NonNull(t.Boolean) }),
     t.field({ name: "mapIds", type: t.NonNull(t.List(t.NonNull(t.ID))) }),
+    t.field({
+      name: "tracks",
+      type: t.NonNull(t.List(t.NonNull(GraphQLSoundTrackType))),
+      resolve: ({ tracks }) => tracks ?? [],
+    }),
   ],
 });
 
-const GraphQLMusicType = t.objectType<{
-  item: SoundItem;
-  isPlaying: boolean;
-}>({
+type PlayingMusic = NonNullable<ReturnType<Sounds["getPlaying"]>> & {
+  /** Le MJ peut les cacher : un joueur lirait « Trahison du roi » trop tôt. */
+  isTitleShown: boolean;
+  isDm: boolean;
+};
+
+const GraphQLMusicStatusEnum = enumOf<"loading" | "ready" | "error">(
+  "PlayingMusicStatus",
+  ["loading", "ready", "error"]
+);
+
+const GraphQLMusicType = t.objectType<PlayingMusic>({
   name: "PlayingMusic",
-  description:
-    "Sans titre : un joueur lirait « Trahison du roi » avant l'heure.",
   fields: () => [
     t.field({
       name: "itemId",
@@ -93,9 +124,55 @@ const GraphQLMusicType = t.objectType<{
       resolve: ({ item }) => item.kind,
     }),
     t.field({
-      name: "source",
-      type: t.NonNull(t.String),
-      resolve: ({ item }) => item.source,
+      name: "videoId",
+      description: "Vidéo YouTube dont le serveur diffuse la piste audio.",
+      type: t.String,
+      resolve: ({ track }) => track?.id ?? null,
+    }),
+    t.field({
+      name: "title",
+      description: "Null si le MJ cache les titres aux joueurs.",
+      type: t.String,
+      resolve: ({ item, isTitleShown }) => (isTitleShown ? item.title : null),
+    }),
+    t.field({
+      name: "trackTitle",
+      description: "Le titre en cours, quand la musique est une playlist.",
+      type: t.String,
+      resolve: ({ item, track, isTitleShown }) =>
+        isTitleShown && item.kind === "playlist" ? track?.title ?? null : null,
+    }),
+    t.field({
+      name: "duration",
+      description: "Secondes ; 0 quand elle est inconnue.",
+      type: t.NonNull(t.Float),
+      resolve: ({ item, track }) => track?.duration ?? item.duration ?? 0,
+    }),
+    t.field({
+      name: "isLooping",
+      description: "Seule, la musique tourne en boucle ; sinon, on enchaîne.",
+      type: t.NonNull(t.Boolean),
+      resolve: ({ item }, _, { sounds }) => sounds.getTracks(item).length < 2,
+    }),
+    t.field({
+      name: "status",
+      type: t.NonNull(GraphQLMusicStatusEnum),
+      resolve: ({ status }) =>
+        status.type === "missing" ? "loading" : status.type,
+    }),
+    t.field({
+      name: "progress",
+      description: "De 0 à 1, pendant que le serveur récupère la piste.",
+      type: t.NonNull(t.Float),
+      resolve: ({ status }) =>
+        status.type === "loading" ? status.progress : 0,
+    }),
+    t.field({
+      name: "error",
+      description: "Pour le MJ seulement.",
+      type: t.String,
+      resolve: ({ status, isDm }) =>
+        isDm && status.type === "error" ? status.message : null,
     }),
     t.field({ name: "isPlaying", type: t.NonNull(t.Boolean) }),
     t.field({
@@ -112,6 +189,15 @@ const GraphQLPlayedEffectType = t.objectType<{ id: number; sound: string }>({
   fields: () => [
     t.field({ name: "number", type: t.NonNull(t.Int), resolve: (e) => e.id }),
     t.field({ name: "sound", type: t.NonNull(t.String) }),
+  ],
+});
+
+const GraphQLSoundNameType = t.objectType<{ sound: string; title: string }>({
+  name: "SoundName",
+  description: "Le nom d'une ambiance ou d'un effet ajouté par le MJ.",
+  fields: () => [
+    t.field({ name: "sound", type: t.NonNull(t.String) }),
+    t.field({ name: "title", type: t.NonNull(t.String) }),
   ],
 });
 
@@ -132,14 +218,24 @@ const GraphQLMixerChannelStateType = t.objectType<{
 const getStateFor = (context: GraphQLContextType) => {
   const state = context.sounds.getState();
   // quand le son sort chez le MJ, les joueurs n'ont rien à recevoir
-  const isSilent = context.session.role !== "admin" && state.output === "dm";
-  const item = state.music ? context.sounds.get(state.music.itemId) : null;
+  const isDm = context.session.role === "admin";
+  const isSilent = !isDm && state.output === "dm";
+  const isTitleShown = isDm || state.isTitleShown;
+  const playing = context.sounds.getPlaying();
+  const heard = [
+    ...state.ambiences,
+    ...state.effects.map(({ sound }) => sound),
+  ];
   return {
     ...state,
-    music:
-      !isSilent && item && state.music
-        ? { item, isPlaying: state.music.isPlaying }
-        : null,
+    music: !isSilent && playing ? { ...playing, isTitleShown, isDm } : null,
+    names:
+      isSilent || !isTitleShown
+        ? []
+        : context.sounds
+            .list()
+            .filter(({ id }) => heard.includes(id))
+            .map(({ id, title }) => ({ sound: id, title })),
     ambiences: isSilent ? [] : state.ambiences,
     effects: isSilent ? [] : state.effects,
     isWeatherOn: !isSilent && state.isWeatherOn,
@@ -152,7 +248,11 @@ const GraphQLSoundStateType = t.objectType<ReturnType<typeof getStateFor>>({
   fields: () => [
     t.field({ name: "music", type: GraphQLMusicType }),
     t.field({ name: "musicRevision", type: t.NonNull(t.Int) }),
-    t.field({ name: "skips", type: t.NonNull(t.Int) }),
+    t.field({
+      name: "names",
+      type: t.NonNull(t.List(t.NonNull(GraphQLSoundNameType))),
+    }),
+    t.field({ name: "isTitleShown", type: t.NonNull(t.Boolean) }),
     t.field({
       name: "ambiences",
       type: t.NonNull(t.List(t.NonNull(t.String))),
@@ -235,6 +335,9 @@ export const mutationFields = [
             name: "SoundChangeInput",
             fields: () => ({
               play: { type: t.ID },
+              track: { type: t.ID },
+              seek: { type: t.Float },
+              isTitleShown: { type: t.Boolean },
               isPlaying: { type: t.Boolean },
               stop: { type: t.Boolean },
               skip: { type: t.Int },
@@ -253,9 +356,13 @@ export const mutationFields = [
     resolve: (_, { input }, context) =>
       RT.run(
         asDm(
-          ({ sounds }) => {
+          async ({ sounds }) => {
+            if (input.play) await sounds.loadTracks(input.play);
             sounds.change({
               play: input.play ?? undefined,
+              track: input.track ?? undefined,
+              seek: input.seek ?? undefined,
+              isTitleShown: input.isTitleShown ?? undefined,
               isPlaying: input.isPlaying ?? undefined,
               stop: input.stop ?? undefined,
               skip: input.skip ?? undefined,
@@ -307,6 +414,26 @@ export const mutationFields = [
             ),
           ["Query.soundLibrary"]
         ),
+        context
+      ),
+  }),
+  t.field({
+    name: "soundRefreshTracks",
+    description: "Redemander à YouTube les titres d'une playlist.",
+    type: t.NonNull(GraphQLSoundItemType),
+    args: {
+      input: t.arg(
+        t.NonNullInput(
+          t.inputObjectType({
+            name: "SoundRefreshTracksInput",
+            fields: () => ({ id: { type: t.NonNullInput(t.ID) } }),
+          })
+        )
+      ),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(
+        asDm(({ sounds }) => sounds.refreshTracks(input.id)),
         context
       ),
   }),

@@ -3,6 +3,7 @@ import * as fs from "fs-extra";
 import * as path from "path";
 import type { Settings } from "./settings";
 import { parseYouTubeLink } from "./youtube-links";
+import type { AudioStatus, Track, YouTubeAudio } from "./youtube-audio";
 
 /** Une musique, une ambiance qui tourne en boucle, ou un son bref. */
 export type SoundUsage = "music" | "ambience" | "effect";
@@ -20,6 +21,10 @@ export type SoundItem = {
   isCombat: boolean;
   /** Cartes auxquelles le MJ l'a lié. */
   mapIds: Array<string>;
+  /** Titres d'une playlist, dès que YouTube les a donnés. */
+  tracks?: Array<Track>;
+  /** Secondes, pour un fichier dont le navigateur a su lire la durée. */
+  duration?: number;
 };
 
 export const MIXER_CHANNELS = [
@@ -39,15 +44,17 @@ export type SoundOutput = typeof SOUND_OUTPUTS[number];
 export type SoundState = {
   music: {
     itemId: string;
+    /** Vidéo YouTube en cours ; null pour un fichier. */
+    trackId: string | null;
     isPlaying: boolean;
+    /** Le serveur récupère encore la piste : le temps ne court pas. */
+    isWaiting: boolean;
     /** Secondes déjà jouées à `since`. */
     position: number;
     since: number;
   } | null;
   /** Change quand il faut relancer, reprendre ou déplacer la musique. */
   musicRevision: number;
-  /** Compte les « suivant » (+1) et « précédent » (−1) d'une playlist. */
-  skips: number;
   /** Sons fournis (« fire ») ou ajoutés (identifiant du son). */
   ambiences: Array<string>;
   /** Les derniers sons brefs, du plus ancien au plus récent. */
@@ -58,6 +65,8 @@ export type SoundState = {
   /** La musique baisse pendant un effet. */
   isDucking: boolean;
   output: SoundOutput;
+  /** Les joueurs lisent le nom de ce qu'ils entendent. */
+  isTitleShown: boolean;
   mixer: Mixer;
   /** Dernière action du MJ sur le son. */
   changedAt: number;
@@ -66,13 +75,13 @@ export type SoundState = {
 export const defaultSoundState: SoundState = {
   music: null,
   musicRevision: 0,
-  skips: 0,
   ambiences: [],
   effects: [],
   lastEffectId: 0,
   isWeatherOn: false,
   isDucking: true,
   output: "dm",
+  isTitleShown: true,
   mixer: {
     master: { volume: 0.8, isMuted: false },
     music: { volume: 0.6, isMuted: false },
@@ -99,6 +108,10 @@ export const MAX_SOUND_BYTES = 60 * 1024 * 1024;
 const FORGOTTEN_AFTER_MS = 8 * 60 * 60 * 1000;
 const MAX_AMBIENCES = 8;
 const KEPT_EFFECTS = 6;
+/** Passé ce début, « précédent » reprend le titre au lieu d'en changer. */
+const RESTART_AFTER_SECONDS = 5;
+/** Vidéos retirées à la suite avant de renoncer à une playlist. */
+const MAX_SKIPPED = 5;
 /** Un son fourni avec Navis : son nom, choisi dans l'écran. */
 const BUILTIN_SOUND = /^[a-z-]{2,30}$/;
 
@@ -113,10 +126,14 @@ export class SoundError extends Error {
 export type SoundChange = {
   /** Lancer cette musique depuis le début. */
   play?: string;
+  /** Avec `play` : commencer à ce titre de la playlist. */
+  track?: string;
   isPlaying?: boolean;
   /** Arrêter et oublier la musique. */
   stop?: boolean;
   skip?: number;
+  /** Aller à cette seconde du titre. */
+  seek?: number;
   ambience?: { sound: string; isOn: boolean };
   effect?: string;
   /** Couper musique, ambiances et météo d'un coup. */
@@ -124,6 +141,7 @@ export type SoundChange = {
   isWeatherOn?: boolean;
   isDucking?: boolean;
   output?: SoundOutput;
+  isTitleShown?: boolean;
   channel?: { name: MixerChannel; volume?: number; isMuted?: boolean };
 };
 
@@ -140,10 +158,17 @@ export class Sounds {
   private directory: string;
   private fetch: Fetch;
   private now: () => number;
+  private youTube: YouTubeAudio;
+  private timer: NodeJS.Timeout | null = null;
+  private skipped = 0;
+  /** Le son a changé sans que le MJ agisse : piste prête, titre suivant… */
+  onChange: (resource: "Query.soundState" | "Query.soundLibrary") => void =
+    () => undefined;
 
   constructor(deps: {
     settings: Settings;
     dataDirectory: string;
+    youTube: YouTubeAudio;
     fetch?: Fetch;
     now?: () => number;
   }) {
@@ -153,6 +178,20 @@ export class Sounds {
     this.fetch =
       deps.fetch ?? ((url, init) => (globalThis as any).fetch(url, init));
     this.now = deps.now ?? Date.now;
+    this.youTube = deps.youTube;
+    this.youTube.onChange = (id) => this.onTrackChange(id);
+    this.youTube.getKept = () => {
+      const { music } = this.getState();
+      const next = this.getNeighbour(1);
+      return [music?.trackId, next?.id].filter((id): id is string => !!id);
+    };
+    // Navis redémarre au milieu d'une musique
+    this.follow();
+  }
+
+  close() {
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
   }
 
   list(): Array<SoundItem> {
@@ -171,9 +210,14 @@ export class Sounds {
 
   getState(): SoundState {
     const saved = this.settings.get("soundState");
+    const music = saved?.music ?? null;
+    const item = music ? this.get(music.itemId) : null;
+    // enregistrée avant que le serveur ne diffuse YouTube : à relancer
+    const isKnown = item !== null && (item.kind === "file" || !!music!.trackId);
     return {
       ...defaultSoundState,
       ...saved,
+      music: isKnown ? music : null,
       mixer: { ...defaultSoundState.mixer, ...saved?.mixer },
       ...(saved && this.now() - saved.changedAt > FORGOTTEN_AFTER_MS
         ? { music: null, ambiences: [], isWeatherOn: false }
@@ -185,9 +229,181 @@ export class Sounds {
   getPosition(): number {
     const { music } = this.getState();
     if (!music) return 0;
-    return music.isPlaying
+    return music.isPlaying && !music.isWaiting
       ? music.position + (this.now() - music.since) / 1000
       : music.position;
+  }
+
+  /** Une vidéo est une playlist d'un seul titre ; un fichier n'en a pas. */
+  getTracks(item: SoundItem): Array<Track> {
+    if (item.kind === "file") return [];
+    if (item.tracks && item.tracks.length > 0) return item.tracks;
+    return item.kind === "video"
+      ? [{ id: item.source, title: item.title, duration: 0 }]
+      : [];
+  }
+
+  /** Ce qui se joue, et où en est sa piste. */
+  getPlaying(): {
+    item: SoundItem;
+    track: Track | null;
+    isPlaying: boolean;
+    status: AudioStatus;
+  } | null {
+    const { music } = this.getState();
+    const item = music ? this.get(music.itemId) : null;
+    if (!music || !item) return null;
+    const { trackId } = music;
+    return {
+      item,
+      track: this.getTracks(item).find(({ id }) => id === trackId) ?? null,
+      isPlaying: music.isPlaying,
+      status: trackId ? this.youTube.getStatus(trackId) : { type: "ready" },
+    };
+  }
+
+  /** Demande à YouTube les titres, et les garde. */
+  async refreshTracks(id: string): Promise<SoundItem> {
+    const { kind, source } = this.require(id);
+    if (kind === "file") return this.require(id);
+    let tracks: Array<Track>;
+    try {
+      tracks = await this.youTube.listTracks(kind, source);
+    } catch (error) {
+      throw new SoundError((error as Error).message);
+    }
+    if (tracks.length === 0) {
+      throw new SoundError("YouTube ne donne aucun titre pour cette playlist.");
+    }
+    // relu : le MJ a pu le modifier ou le supprimer pendant l'attente
+    const updated: SoundItem = { ...this.require(id), tracks };
+    this.settings.set(
+      "sounds",
+      this.list().map((item) => (item.id === id ? updated : item))
+    );
+    this.schedule();
+    this.onChange("Query.soundLibrary");
+    this.onChange("Query.soundState");
+    return updated;
+  }
+
+  /** Une playlist ne se lance qu'une fois ses titres connus. */
+  async loadTracks(id: string): Promise<void> {
+    const item = this.get(id);
+    if (item && item.kind !== "file" && this.getTracks(item).length === 0) {
+      await this.refreshTracks(id);
+    }
+  }
+
+  private getNeighbour(step: number): Track | null {
+    const { music } = this.getState();
+    const item = music ? this.get(music.itemId) : null;
+    if (!music || !item) return null;
+    const tracks = this.getTracks(item);
+    if (tracks.length < 2) return null;
+    // retirée de la playlist entre-temps : -1, et l'on repart du début
+    const index = tracks.findIndex(({ id }) => id === music.trackId);
+    return tracks[(index + step + tracks.length) % tracks.length] ?? null;
+  }
+
+  private startMusic(item: SoundItem, trackId: string | null) {
+    return {
+      itemId: item.id,
+      trackId,
+      isPlaying: true,
+      isWaiting:
+        trackId !== null && this.youTube.getStatus(trackId).type !== "ready",
+      position: 0,
+      since: this.now(),
+    };
+  }
+
+  /** Va chercher la piste en cours, puis la suivante pour enchaîner. */
+  private follow() {
+    const { music } = this.getState();
+    if (music?.trackId && music.isPlaying) {
+      this.youTube.prepare(music.trackId, true);
+      if (!music.isWaiting) this.prepareNext();
+    }
+    this.schedule();
+  }
+
+  private prepareNext() {
+    const next = this.getNeighbour(1);
+    if (next && this.getState().music?.isPlaying) this.youTube.prepare(next.id);
+  }
+
+  /** Le serveur enchaîne les titres : tous les écrans changent ensemble. */
+  private schedule() {
+    this.close();
+    const { music } = this.getState();
+    const duration = this.getPlaying()?.track?.duration ?? 0;
+    if (!music?.isPlaying || music.isWaiting || duration <= 0) return;
+    if (!this.getNeighbour(1)) return;
+    this.timer = setTimeout(
+      () => this.tick(),
+      Math.max(0, duration - this.getPosition()) * 1000 + 50
+    );
+    this.timer.unref();
+  }
+
+  /** Passe au titre suivant si celui-ci est fini. */
+  tick() {
+    const { music } = this.getState();
+    const duration = this.getPlaying()?.track?.duration ?? 0;
+    const isOver =
+      music?.isPlaying &&
+      !music.isWaiting &&
+      duration > 0 &&
+      this.getPosition() >= duration;
+    if (isOver) this.playNext();
+    else this.schedule();
+  }
+
+  private playNext() {
+    const state = this.getState();
+    const item = state.music ? this.get(state.music.itemId) : null;
+    const next = this.getNeighbour(1);
+    if (!item || !next) return;
+    this.settings.set("soundState", {
+      ...state,
+      music: this.startMusic(item, next.id),
+      musicRevision: state.musicRevision + 1,
+    });
+    this.follow();
+    this.onChange("Query.soundState");
+  }
+
+  private onTrackChange(id: string) {
+    const state = this.getState();
+    const { music } = state;
+    if (!music || music.trackId !== id) return;
+    const status = this.youTube.getStatus(id);
+    if (status.type === "error" && status.isTrackFault) {
+      const tracks = this.getTracks(this.require(music.itemId));
+      this.skipped++;
+      if (
+        music.isPlaying &&
+        this.skipped < Math.min(MAX_SKIPPED, tracks.length)
+      ) {
+        // laisse la file de téléchargement finir ce titre-ci d'abord
+        setImmediate(() => {
+          if (this.getState().music?.trackId === id) this.playNext();
+        });
+        return;
+      }
+    }
+    if (status.type === "ready") this.skipped = 0;
+    // en erreur aussi : la vidéo du MJ prend alors le relais, chez lui
+    if (music.isWaiting && status.type !== "loading") {
+      this.settings.set("soundState", {
+        ...state,
+        music: { ...music, isWaiting: false, since: this.now() },
+      });
+      this.prepareNext();
+      this.schedule();
+    }
+    this.onChange("Query.soundState");
   }
 
   private add(
@@ -259,13 +475,18 @@ export class Sounds {
       (item) => item.kind === kind && item.source === source
     );
     if (added) return added;
-    return this.add({
+    const item = this.add({
       kind,
       source,
       usage: "music",
       title:
         title || (kind === "playlist" ? "Playlist YouTube" : "Vidéo YouTube"),
     });
+    // sans attendre : la playlist est déjà dans la liste
+    this.refreshTracks(item.id).catch((error) =>
+      console.error("Titres YouTube :", error.message)
+    );
+    return item;
   }
 
   async addFile(params: {
@@ -273,6 +494,7 @@ export class Sounds {
     extension: string;
     usage: string;
     content: Buffer;
+    duration?: number;
   }): Promise<SoundItem> {
     const extension = params.extension.toLowerCase();
     if (!SOUND_EXTENSIONS.includes(extension)) {
@@ -286,6 +508,9 @@ export class Sounds {
       source,
       usage: isUsage(params.usage) ? params.usage : "music",
       title: cleanTitle(params.title) || "Sans titre",
+      ...(params.duration && params.duration > 0
+        ? { duration: params.duration }
+        : null),
     });
   }
 
@@ -293,6 +518,14 @@ export class Sounds {
     const item = this.get(id);
     return item?.kind === "file"
       ? path.join(this.directory, path.basename(item.source))
+      : null;
+  }
+
+  /** La piste d'une vidéo, à qui connaît le son qui la contient. */
+  getTrackPath(id: string, trackId: string): string | null {
+    const item = this.get(id);
+    return item && this.getTracks(item).some((track) => track.id === trackId)
+      ? this.youTube.getFilePath(trackId)
       : null;
   }
 
@@ -368,14 +601,14 @@ export class Sounds {
       if (item.usage !== "music") {
         throw new SoundError("Ce son n'est pas une musique.");
       }
-      next.music = {
-        itemId: item.id,
-        isPlaying: true,
-        position: 0,
-        since: now,
-      };
+      const tracks = this.getTracks(item);
+      const track = tracks.find(({ id }) => id === change.track) ?? tracks[0];
+      if (item.kind !== "file" && !track) {
+        throw new SoundError("Les titres de cette playlist sont inconnus.");
+      }
+      next.music = this.startMusic(item, track?.id ?? null);
       next.musicRevision++;
-      next.skips = 0;
+      this.skipped = 0;
     }
     if (
       change.isPlaying !== undefined &&
@@ -389,7 +622,28 @@ export class Sounds {
         since: now,
       };
     }
-    if (change.skip && next.music) next.skips += Math.sign(change.skip);
+    if (change.skip && next.music) {
+      const item = this.require(next.music.itemId);
+      const target =
+        change.skip < 0 && this.getPosition() > RESTART_AFTER_SECONDS
+          ? null
+          : this.getNeighbour(Math.sign(change.skip));
+      next.music = this.startMusic(item, target?.id ?? next.music.trackId);
+      next.musicRevision++;
+      this.skipped = 0;
+    }
+    if (
+      change.seek !== undefined &&
+      Number.isFinite(change.seek) &&
+      next.music
+    ) {
+      next.music = {
+        ...next.music,
+        position: Math.max(0, change.seek),
+        since: now,
+      };
+      next.musicRevision++;
+    }
     if (change.stop || change.silence) next.music = null;
     if (change.silence) {
       next.ambiences = [];
@@ -413,6 +667,9 @@ export class Sounds {
     }
     if (change.isWeatherOn !== undefined) next.isWeatherOn = change.isWeatherOn;
     if (change.isDucking !== undefined) next.isDucking = change.isDucking;
+    if (change.isTitleShown !== undefined) {
+      next.isTitleShown = change.isTitleShown;
+    }
     if (change.output && change.output !== next.output) {
       next.output = change.output;
       // les écrans qui prennent le relais repartent d'où l'on en est
@@ -433,7 +690,8 @@ export class Sounds {
       };
     }
     this.settings.set("soundState", next);
-    return next;
+    if (next.music !== state.music) this.follow();
+    return this.getState();
   }
 }
 

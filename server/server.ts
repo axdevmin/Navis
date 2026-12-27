@@ -22,6 +22,7 @@ import createNotesRouter from "./routes/notes";
 import createSessionRecordingsRouter from "./routes/session-recordings";
 import { SessionRecordings } from "./session-recordings";
 import { Sounds } from "./sounds";
+import { YouTubeAudio } from "./youtube-audio";
 import createSoundsRouter from "./routes/sounds";
 import { NextcloudClient } from "./nextcloud";
 import createOutlineRouter from "./routes/outline";
@@ -75,7 +76,11 @@ export const bootstrapServer = async (
     nextcloud: env.NEXTCLOUD ? new NextcloudClient(env.NEXTCLOUD) : null,
   });
 
-  const sounds = new Sounds({ settings, dataDirectory: env.DATA_DIRECTORY });
+  const sounds = new Sounds({
+    settings,
+    dataDirectory: env.DATA_DIRECTORY,
+    youTube: new YouTubeAudio({ dataDirectory: env.DATA_DIRECTORY }),
+  });
 
   app.use(busboy());
 
@@ -162,6 +167,7 @@ export const bootstrapServer = async (
   app.use(authorizationMiddleware);
 
   const emitter = new EventEmitter();
+  sounds.onChange = (resource) => emitter.emit("invalidate", resource);
   maps.onHeroesSynced = (mapId) => emitter.emit("invalidate", `Map:${mapId}`);
 
   apiRouter.get("/auth", (req, res) => {
@@ -408,6 +414,7 @@ export const bootstrapServer = async (
   const close = async () => {
     await outlineSpace.stop();
     backups.stop();
+    sounds.close();
     await new Promise<void>((resolve) => io.close(() => resolve()));
     // des requêtes préparées peuvent retenir la base : plus rien n'y écrit
     await db.close().catch((err) => console.error("Fermeture :", err.message));

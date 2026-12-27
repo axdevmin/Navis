@@ -26,6 +26,7 @@ export default ({ roleMiddleware, sounds, emitter }: Dependencies) => {
           extension: String(req.query.extension ?? ""),
           usage: String(req.query.usage ?? ""),
           content: req.body,
+          duration: Number(req.query.duration) || undefined,
         });
         emitter.emit("invalidate", "Query.soundLibrary");
         res.json({ error: null, data: { id: item.id } });
@@ -45,8 +46,7 @@ export default ({ roleMiddleware, sounds, emitter }: Dependencies) => {
   // le laisserait dans les journaux : l'identifiant, impossible à deviner et
   // donné aux seuls écrans qui jouent ce son, tient lieu de clé.
   // `sendFile` répond aux lectures partielles, qu'un lecteur audio demande.
-  router.get("/sounds/:id", (req, res) => {
-    const filePath = sounds.getFilePath(req.params.id);
+  const send = (filePath: string | null, res: express.Response) => {
     if (!filePath) {
       res.status(404).end();
       return;
@@ -54,7 +54,14 @@ export default ({ roleMiddleware, sounds, emitter }: Dependencies) => {
     res.sendFile(filePath, { maxAge: "1y", immutable: true }, (err) => {
       if (err && !res.headersSent) res.status(404).end();
     });
-  });
+  };
+  router.get("/sounds/:id", (req, res) =>
+    send(sounds.getFilePath(req.params.id), res)
+  );
+  // YouTube : l'identifiant du son reste la clé, celui de la vidéo est public
+  router.get("/sounds/:id/:track", (req, res) =>
+    send(sounds.getTrackPath(req.params.id, req.params.track), res)
+  );
 
   return { router };
 };

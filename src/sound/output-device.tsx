@@ -17,11 +17,11 @@ const listDevices = async (): Promise<Array<Device>> =>
     .map(({ deviceId, label }) => ({ id: deviceId, label }));
 
 /**
- * Enceinte ou casque de cet ordinateur, pour les sons joués par Navis. Les
+ * Haut-parleurs, casque ou enceinte Bluetooth de cet ordinateur. Les
  * navigateurs ne donnent les noms qu'après une autorisation « micro ».
  */
 export const OutputDevice = (): React.ReactElement => {
-  const { deviceId } = localSound.use();
+  const { deviceId, deviceLabel } = localSound.use();
   const [devices, setDevices] = React.useState<Array<Device>>([]);
   const [error, setError] = React.useState<string | null>(null);
   const isSupported =
@@ -42,11 +42,13 @@ export const OutputDevice = (): React.ReactElement => {
     return (
       <Hint>
         {window.isSecureContext
-          ? "Ce navigateur ne permet pas de choisir l'enceinte. Chrome et Edge le permettent."
+          ? "Le son sort sur la sortie habituelle de l'ordinateur. Pour choisir une autre enceinte, ouvrez Navis dans Chrome ou Edge."
           : "Pour choisir l'enceinte, Navis doit être ouvert en https."}
       </Hint>
     );
   }
+
+  const isPlugged = devices.some(({ id }) => id === deviceId);
 
   const askNames = async () => {
     setError(null);
@@ -68,13 +70,20 @@ export const OutputDevice = (): React.ReactElement => {
       {devices.length === 0 ? (
         <Ask type="button" onClick={askNames}>
           <Icon.Volume boxSize="15px" />
-          Choisir l'enceinte
+          Choisir une autre enceinte
         </Ask>
       ) : (
         <Select
           aria-label="Enceinte de cet ordinateur"
-          value={devices.some(({ id }) => id === deviceId) ? deviceId : ""}
-          onChange={(ev) => updateLocalSound({ deviceId: ev.target.value })}
+          value={isPlugged ? deviceId : ""}
+          onChange={(ev) => {
+            const id = ev.target.value;
+            updateLocalSound({
+              deviceId: id,
+              deviceLabel:
+                devices.find((device) => device.id === id)?.label ?? "",
+            });
+          }}
         >
           <option value="">Sortie habituelle de l'ordinateur</option>
           {devices
@@ -87,9 +96,10 @@ export const OutputDevice = (): React.ReactElement => {
         </Select>
       )}
       {error ? <Hint role="alert">{error}</Hint> : null}
-      {deviceId ? (
-        <Hint>
-          YouTube sort toujours sur la sortie habituelle de l'ordinateur.
+      {deviceId && devices.length > 0 && !isPlugged ? (
+        <Hint role="status">
+          « {deviceLabel || "L'enceinte choisie"} » n'est pas branchée. En
+          attendant, le son sort sur la sortie habituelle.
         </Hint>
       ) : null}
     </Container>

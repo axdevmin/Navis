@@ -21,6 +21,8 @@ import type { MapControlInterface } from "../map-view";
 import { getTurnMessage, isSameCharacter } from "./character";
 import { InitiativePrompt } from "./initiative-prompt";
 import { JoinScreen } from "./join-screen";
+import { HeardLine } from "../sound/heard-line";
+import { SoundBoundary } from "../sound/sound-boundary";
 import { localSound, updateLocalSound } from "../sound/local-sound";
 import { VolumeSlider } from "../sound/volume-slider";
 import { playerHud_MapFragment$key } from "./__generated__/playerHud_MapFragment.graphql";
@@ -241,6 +243,15 @@ const ChooseCharacter = styled.button`
   margin: 8px 8px 0;
   justify-content: center;
   color: ${ds.colors.accent};
+`;
+
+/** Ce qu'on entend sur cet écran. */
+const Heard = styled.div`
+  padding: 10px 14px 0;
+
+  &:empty {
+    display: none;
+  }
 `;
 
 const Actions = styled.div`
@@ -688,6 +699,11 @@ export const PlayerHud = (props: {
                     Choisir mon personnage
                   </ChooseCharacter>
                 ) : null}
+                <SoundBoundary>
+                  <Heard>
+                    <HeardLine screen="player" />
+                  </Heard>
+                </SoundBoundary>
                 <Actions>
                   <Action
                     type="button"

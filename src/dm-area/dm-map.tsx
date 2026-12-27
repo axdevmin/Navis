@@ -132,6 +132,8 @@ import {
   getActiveDockTab,
 } from "./dm-dock";
 import { DmPresence } from "./dm-presence";
+import { SoundBadge } from "./sound/sound-badge";
+import { SoundBoundary } from "../sound/sound-boundary";
 import { useSoundChange } from "./sound/use-sound-change";
 import { BUILTIN_EFFECTS } from "../sound/synth";
 import { ToggleRow } from "../token-inspector";
@@ -2583,6 +2585,9 @@ export const DmMap = (props: {
                   <MapTitleText>{map.title}</MapTitleText>
                   <Icon.ChevronDown boxSize="14px" />
                 </MapTitleButton>
+                <SoundBoundary>
+                  <SoundBadge onOpen={() => openDock("sound")} />
+                </SoundBoundary>
               </TopBarSide>
               <Modes role="radiogroup" aria-label="Moment de la partie">
                 {(

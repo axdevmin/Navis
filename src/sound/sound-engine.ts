@@ -16,7 +16,7 @@ export const toLoudness = (volume: number) => volume * volume;
 const canPickOutput = () =>
   typeof AudioContext !== "undefined" && "setSinkId" in AudioContext.prototype;
 
-/** Tout ce que Navis joue lui-même ; YouTube a son propre lecteur. */
+/** Tout ce qui s'entend, la musique de YouTube comprise. */
 export class SoundEngine {
   static canPickOutput = canPickOutput;
 
@@ -32,7 +32,7 @@ export class SoundEngine {
   private duckTimer = 0;
   private musicDuck: GainNode;
   private getFileUrl: (id: string) => string;
-  /** La musique s'efface pendant un effet ; YouTube est prévenu ici. */
+  /** La musique s'efface pendant un effet ; la vidéo du MJ est prévenue ici. */
   onDuck: (factor: number) => void = () => undefined;
   onStateChange: () => void = () => undefined;
 
@@ -86,7 +86,15 @@ export class SoundEngine {
   }
 
   async setOutputDevice(deviceId: string) {
-    if (canPickOutput()) await (this.ctx as any).setSinkId(deviceId);
+    if (!canPickOutput()) return;
+    const ctx = this.ctx as any;
+    try {
+      await ctx.setSinkId(deviceId);
+    } catch (error) {
+      console.error(error);
+      // enceinte débranchée : mieux vaut les haut-parleurs que le silence
+      await ctx.setSinkId("").catch(console.error);
+    }
   }
 
   private start(bus: AudioNode, voice: Voice): Playing {
@@ -216,6 +224,8 @@ export class SoundEngine {
       id: string;
       isPlaying: boolean;
       position: number;
+      /** Sinon le serveur annonce le titre suivant. */
+      isLooping: boolean;
     } | null
   ) {
     if (this.music && this.music.key !== music?.key) {
@@ -233,11 +243,13 @@ export class SoundEngine {
     if (!music) return;
     if (!this.music) {
       const element = this.createElement(music.id);
-      element.loop = true;
-      const { position } = music;
+      element.loop = music.isLooping;
+      const { position, isLooping } = music;
       element.onloadedmetadata = () => {
         if (Number.isFinite(element.duration) && element.duration > 0) {
-          element.currentTime = position % element.duration;
+          element.currentTime = isLooping
+            ? position % element.duration
+            : Math.min(position, element.duration);
         }
       };
       const fader = this.ctx.createGain();
