@@ -170,6 +170,7 @@ import { UpdateTokenContext } from "../update-token-context";
 import { IsDungeonMasterContext } from "../is-dungeon-master-context";
 import { LazyLoadedMapView } from "../lazy-loaded-map-view";
 import { CombatBar } from "./combat/combat-bar";
+import { useCombatLayout } from "../combat-strip";
 import { CombatSetupModal } from "./combat/combat-setup-modal";
 import { dmMap_CombatSetup_MapFragment$key } from "./__generated__/dmMap_CombatSetup_MapFragment.graphql";
 
@@ -1895,6 +1896,7 @@ export const DmMap = (props: {
   }, []);
 
   const shared = useSharedWithPlayers();
+  const [combatLayout, setCombatLayout] = useCombatLayout("dm");
   const [isCombatSetupOpen, setIsCombatSetupOpen] = React.useState(false);
   const [isPreparing, setIsPreparing] = React.useState(false);
   // ouvrir ou lancer une carte ramène à la carte
@@ -2443,9 +2445,11 @@ export const DmMap = (props: {
             />
           ) : isPreparing ? null : (
             <>
-              <StripContainer>
+              <StripContainer data-layout={combatLayout}>
                 <CombatBar
                   map={map}
+                  layout={combatLayout}
+                  onChangeLayout={setCombatLayout}
                   onSelectParticipant={(participantId) => {
                     setExpandedParticipantId(participantId);
                     openDock("combat");
@@ -2738,6 +2742,13 @@ const StripContainer = styled.div`
   display: flex;
   justify-content: center;
   pointer-events: none;
+
+  /* en liste : à gauche, au-dessus de « Annuler » */
+  &[data-layout="list"] {
+    right: auto;
+    bottom: 116px;
+    align-items: flex-start;
+  }
 `;
 
 const UndoBar = styled.div`

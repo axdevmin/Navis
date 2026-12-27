@@ -3,7 +3,8 @@ import graphql from "babel-plugin-relay/macro";
 import { useFragment } from "relay-hooks";
 import styled from "@emotion/styled/macro";
 import { ds } from "./design-system";
-import { floatingSurface } from "./ui";
+import { usePersistedState } from "./hooks/use-persisted-state";
+import { controlBase, floatingSurface } from "./ui";
 import { getFactionMeta } from "./dm-area/combat/combat-faction";
 import { HitPointsBar } from "./hit-points";
 import { ConditionIcon, resolveConditions } from "./token-conditions";
@@ -46,9 +47,23 @@ const CombatStripMapFragment = graphql`
 
 type Size = "compact" | "large";
 
-const Strip = styled.div<{ size: Size }>`
+/** En bande au-dessus de la carte, ou en liste sur le côté. */
+export type CombatLayout = "strip" | "list";
+
+/** Chaque écran garde son choix : le MJ, le plateau et les joueurs. */
+export const useCombatLayout = (screen: "dm" | "board" | "player") =>
+  usePersistedState<CombatLayout>(`navis.combatLayout.${screen}`, {
+    encode: (value) => value,
+    decode: (value) => (value === "list" ? "list" : "strip"),
+  });
+
+const Strip = styled.div<{ size: Size; isList: boolean }>`
   ${floatingSurface}
   display: flex;
+  flex-direction: ${(p) => (p.isList ? "column" : "row")};
+  width: ${(p) =>
+    !p.isList ? "auto" : p.size === "large" ? "320px" : "240px"};
+  max-height: 100%;
   align-items: stretch;
   max-width: 100%;
   padding: ${(p) => (p.size === "large" ? "8px" : "5px")};
@@ -74,14 +89,53 @@ const Round = styled.div<{ size: Size }>`
   }
 `;
 
-const List = styled.ol`
+const ListHeader = styled.div<{ size: Size }>`
   display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 4px;
+
+  > button {
+    ${controlBase}
+    height: ${(p) => (p.size === "large" ? "44px" : "32px")};
+    padding: 0 8px;
+    font-size: ${(p) => (p.size === "large" ? "19px" : "13px")};
+  }
+
+  > button:first-of-type {
+    flex: 1;
+    color: ${ds.colors.textPrimary};
+    font-weight: 600;
+
+    > span {
+      margin-left: auto;
+      font-weight: 500;
+      color: ${ds.colors.textSecondary};
+      font-variant-numeric: tabular-nums;
+    }
+  }
+`;
+
+const LayoutButton = styled.button`
+  ${controlBase}
+  flex-shrink: 0;
+  justify-content: center;
+  width: 32px;
+  height: auto;
+  min-height: 40px;
+  padding: 0;
+`;
+
+const List = styled.ol<{ isList: boolean }>`
+  display: flex;
+  flex-direction: ${(p) => (p.isList ? "column" : "row")};
   gap: 4px;
   min-width: 0;
+  min-height: 0;
   margin: 0;
   padding: 0;
   list-style: none;
-  overflow-x: auto;
+  overflow: ${(p) => (p.isList ? "hidden auto" : "auto hidden")};
   scrollbar-width: none;
 
   &::-webkit-scrollbar {
@@ -94,9 +148,11 @@ const Entry = styled.button<{
   isCurrent: boolean;
   isSelected: boolean;
   isDown: boolean;
+  isList: boolean;
 }>`
   display: flex;
   align-items: center;
+  width: ${(p) => (p.isList ? "100%" : "auto")};
   gap: ${(p) => (p.size === "large" ? "12px" : "8px")};
   height: 100%;
   @media (pointer: coarse) {
@@ -162,15 +218,17 @@ const EntryText = styled.span`
   display: flex;
   flex-direction: column;
   gap: 4px;
+  flex: 1;
   /* un nom très court laisse quand même lire sa barre de vie */
   min-width: 48px;
 `;
 
-const EntryName = styled.span<{ size: Size }>`
+const EntryName = styled.span<{ size: Size; isList: boolean }>`
   display: flex;
   align-items: center;
   gap: 6px;
-  max-width: ${(p) => (p.size === "large" ? "220px" : "120px")};
+  max-width: ${(p) =>
+    p.isList ? "none" : p.size === "large" ? "220px" : "120px"};
 
   > span {
     overflow: hidden;
@@ -199,24 +257,30 @@ const Badge = styled.span`
 `;
 
 /** Garde le participant dont c'est le tour au milieu de la bande. */
-const useScrollToCurrent = (currentId: string | null) => {
+const useScrollToCurrent = (key: string) => {
   const ref = React.useRef<HTMLOListElement | null>(null);
   React.useEffect(() => {
     const list = ref.current;
     const entry = list?.querySelector<HTMLElement>("[aria-current]");
     if (!list || !entry) return;
-    const offset =
-      entry.getBoundingClientRect().left - list.getBoundingClientRect().left;
+    const listRect = list.getBoundingClientRect();
+    const entryRect = entry.getBoundingClientRect();
     list.scrollTo({
       left:
-        list.scrollLeft + offset - (list.clientWidth - entry.clientWidth) / 2,
+        list.scrollLeft +
+        (entryRect.left - listRect.left) -
+        (listRect.width - entryRect.width) / 2,
+      top:
+        list.scrollTop +
+        (entryRect.top - listRect.top) -
+        (listRect.height - entryRect.height) / 2,
       behavior: "smooth",
     });
-  }, [currentId]);
+  }, [key]);
   return ref;
 };
 
-/** Ordre du tour, en bande au-dessus de la carte. */
+/** Ordre du tour, en bande au-dessus de la carte ou en liste sur le côté. */
 export const CombatStrip = (props: {
   map: combatStrip_MapFragment$key;
   size?: Size;
@@ -225,12 +289,22 @@ export const CombatStrip = (props: {
   selectedId?: string | null;
   onSelect?: (participant: { id: string; tokenId: string | null }) => void;
   showInitiative?: boolean;
+  layout?: CombatLayout;
+  /** Absent : pas de bouton, le choix se fait ailleurs. */
+  onChangeLayout?: (layout: CombatLayout) => void;
   children?: React.ReactNode;
 }): React.ReactElement | null => {
   const map = useFragment(CombatStripMapFragment, props.map);
   const { combat } = map;
   const size = props.size ?? "compact";
-  const listRef = useScrollToCurrent(combat.currentParticipantId);
+  const isList = props.layout === "list";
+  const [isCollapsed, setIsCollapsed] = React.useState(false);
+  // les joueurs ne savent pas qui joue, seulement que ce n'est aucun de ceux
+  // qu'ils voient
+  const isHiddenTurn = !combat.currentParticipantId;
+  const listRef = useScrollToCurrent(
+    `${combat.currentParticipantId} ${isList} ${isCollapsed}`
+  );
 
   if (!combat.isActive) return null;
   const tokensById = new Map(
@@ -238,12 +312,68 @@ export const CombatStrip = (props: {
   );
 
   return (
-    <Strip size={size} aria-label="Ordre du tour" role="group">
-      <Round size={size}>
-        Manche
-        <strong>{combat.round}</strong>
-      </Round>
-      <List ref={listRef}>
+    <Strip size={size} isList={isList} aria-label="Ordre du tour" role="group">
+      {isList ? (
+        <ListHeader size={size}>
+          <button
+            type="button"
+            aria-expanded={!isCollapsed}
+            title={isCollapsed ? "Déplier" : "Replier"}
+            onClick={() => setIsCollapsed((value) => !value)}
+          >
+            {isCollapsed ? (
+              <Icon.ChevronRight boxSize="16px" />
+            ) : (
+              <Icon.ChevronDown boxSize="16px" />
+            )}
+            Combat
+            <span>Manche {combat.round}</span>
+          </button>
+          {props.onChangeLayout ? (
+            <button
+              type="button"
+              title="Afficher en bande"
+              aria-label="Afficher en bande"
+              onClick={() => props.onChangeLayout?.("strip")}
+            >
+              <Icon.Columns boxSize="16px" />
+            </button>
+          ) : null}
+        </ListHeader>
+      ) : (
+        <Round size={size}>
+          Manche
+          <strong>{combat.round}</strong>
+        </Round>
+      )}
+      <List
+        ref={listRef}
+        isList={isList}
+        style={isList && isCollapsed ? { display: "none" } : undefined}
+      >
+        {isHiddenTurn ? (
+          <li>
+            <Entry
+              type="button"
+              size={size}
+              isCurrent
+              isSelected={false}
+              isDown={false}
+              isList={isList}
+              disabled
+              aria-current="true"
+            >
+              <Portrait
+                color={ds.colors.hover}
+                diameter={size === "large" ? 48 : 28}
+                style={{ color: ds.colors.textPrimary }}
+              >
+                <Icon.EyeOff boxSize={size === "large" ? "24px" : "15px"} />
+              </Portrait>
+              <span style={{ whiteSpace: "nowrap" }}>Le MJ joue</span>
+            </Entry>
+          </li>
+        ) : null}
         {combat.participants.map((participant) => {
           const isCurrent = participant.id === combat.currentParticipantId;
           const token = participant.tokenId
@@ -263,6 +393,7 @@ export const CombatStrip = (props: {
                 isCurrent={isCurrent}
                 isSelected={props.selectedId === participant.id}
                 isDown={participant.isDown}
+                isList={isList}
                 disabled={!props.onSelect}
                 aria-current={isCurrent ? "true" : undefined}
                 onClick={() =>
@@ -300,7 +431,7 @@ export const CombatStrip = (props: {
                   ) : null}
                 </Portrait>
                 <EntryText>
-                  <EntryName size={size}>
+                  <EntryName size={size} isList={isList}>
                     <span>
                       {props.isMine?.(participant) ? "Toi" : participant.name}
                     </span>
@@ -330,6 +461,16 @@ export const CombatStrip = (props: {
           );
         })}
       </List>
+      {!isList && props.onChangeLayout ? (
+        <LayoutButton
+          type="button"
+          title="Afficher en liste"
+          aria-label="Afficher en liste"
+          onClick={() => props.onChangeLayout?.("list")}
+        >
+          <Icon.List boxSize="16px" />
+        </LayoutButton>
+      ) : null}
       {props.children}
     </Strip>
   );

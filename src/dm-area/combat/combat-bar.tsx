@@ -5,7 +5,7 @@ import styled from "@emotion/styled/macro";
 import { ds } from "../../design-system";
 import { controlBase } from "../../ui";
 import * as Icon from "../../feather-icons";
-import { CombatStrip } from "../../combat-strip";
+import { CombatLayout, CombatStrip } from "../../combat-strip";
 import { useSelectedItems, useSelectToken } from "../../shared-token-state";
 import { combatBar_MapFragment$key } from "./__generated__/combatBar_MapFragment.graphql";
 import { combatBar_NextTurnMutation } from "./__generated__/combatBar_NextTurnMutation.graphql";
@@ -65,6 +65,8 @@ export const CombatBar = (props: {
   map: combatBar_MapFragment$key;
   /** Participant sans token sur la carte : ses réglages sont dans la liste. */
   onSelectParticipant: (participantId: string) => void;
+  layout: CombatLayout;
+  onChangeLayout: (layout: CombatLayout) => void;
 }): React.ReactElement | null => {
   const map = useFragment(CombatBarMapFragment, props.map);
   const { isActive } = map.combat;
@@ -102,6 +104,8 @@ export const CombatBar = (props: {
     <CombatStrip
       map={map}
       showInitiative
+      layout={props.layout}
+      onChangeLayout={props.onChangeLayout}
       selectedId={selected?.id ?? null}
       onSelect={({ id, tokenId }) => {
         if (tokenId === null || !selectToken(tokenId)) {
@@ -109,25 +113,33 @@ export const CombatBar = (props: {
         }
       }}
     >
-      <PreviousButton
-        type="button"
-        title="Tour précédent (←)"
-        aria-label="Tour précédent"
-        onClick={() => previousTurn({ variables: { input: { mapId } } })}
-      >
-        <Icon.ChevronLeft boxSize="16px" />
-      </PreviousButton>
-      <NextButton
-        type="button"
-        title="Tour suivant (→)"
-        onClick={() => nextTurn({ variables: { input: { mapId } } })}
-      >
-        Tour suivant
-        <Icon.ChevronRight boxSize="16px" />
-      </NextButton>
+      <TurnButtons>
+        <PreviousButton
+          type="button"
+          title="Tour précédent (←)"
+          aria-label="Tour précédent"
+          onClick={() => previousTurn({ variables: { input: { mapId } } })}
+        >
+          <Icon.ChevronLeft boxSize="16px" />
+        </PreviousButton>
+        <NextButton
+          type="button"
+          title="Tour suivant (→)"
+          onClick={() => nextTurn({ variables: { input: { mapId } } })}
+        >
+          Tour suivant
+          <Icon.ChevronRight boxSize="16px" />
+        </NextButton>
+      </TurnButtons>
     </CombatStrip>
   );
 };
+
+const TurnButtons = styled.div`
+  display: flex;
+  flex-shrink: 0;
+  gap: 5px;
+`;
 
 const PreviousButton = styled.button`
   ${controlBase}
@@ -141,7 +153,8 @@ const PreviousButton = styled.button`
 
 const NextButton = styled.button`
   ${controlBase}
-  flex-shrink: 0;
+  flex: 1 0 auto;
+  justify-content: center;
   height: auto;
   min-height: 40px;
   padding: 0 10px 0 16px;

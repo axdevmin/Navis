@@ -5,7 +5,7 @@ import styled from "@emotion/styled/macro";
 import { ds } from "../design-system";
 import { controlBase, floatingSurface } from "../ui";
 import * as Icon from "../feather-icons";
-import { CombatStrip } from "../combat-strip";
+import { CombatStrip, useCombatLayout } from "../combat-strip";
 import { usePersistedState } from "../hooks/use-persisted-state";
 import type { MapControlInterface } from "../map-view";
 import { boardOverlay_MapFragment$key } from "./__generated__/boardOverlay_MapFragment.graphql";
@@ -101,6 +101,12 @@ const Top = styled.div`
   display: flex;
   justify-content: center;
   pointer-events: none;
+
+  &[data-layout="list"] {
+    bottom: 16px;
+    justify-content: flex-end;
+    align-items: center;
+  }
 `;
 
 const Bar = styled.div<{ isShown: boolean }>`
@@ -157,13 +163,14 @@ export const BoardOverlay = (props: {
     "navis.board.showTurns",
     { encode: String, decode: (value) => value !== "false" }
   );
+  const [layout, setLayout] = useCombatLayout("board");
   const controls = () => props.controlRef.current?.controls;
 
   return (
     <>
       {map && showTurns ? (
-        <Top>
-          <CombatStrip map={map} size="large" />
+        <Top data-layout={layout}>
+          <CombatStrip map={map} size="large" layout={layout} />
         </Top>
       ) : null}
       <Bar isShown={isAwake} role="toolbar" aria-label="Plateau">
@@ -209,6 +216,18 @@ export const BoardOverlay = (props: {
           >
             <Icon.Swords boxSize="16px" />
             Ordre du tour
+          </BarButton>
+        ) : null}
+        {map?.combat.isActive && showTurns ? (
+          <BarButton
+            onClick={() => setLayout(layout === "list" ? "strip" : "list")}
+          >
+            {layout === "list" ? (
+              <Icon.Columns boxSize="16px" />
+            ) : (
+              <Icon.List boxSize="16px" />
+            )}
+            {layout === "list" ? "En bande" : "En liste"}
           </BarButton>
         ) : null}
         {props.onLeave ? (

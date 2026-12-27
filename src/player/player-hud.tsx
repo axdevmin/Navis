@@ -12,7 +12,7 @@ import {
   useChangeNameMutation,
 } from "../chat/change-name-mutation";
 import { ChatToggleContext } from "../authenticated-app-shell";
-import { CombatStrip, Portrait } from "../combat-strip";
+import { CombatStrip, Portrait, useCombatLayout } from "../combat-strip";
 import { DicePicker } from "../dice-picker";
 import { HitPointsBar } from "../hit-points";
 import { useOnClickOutside } from "../hooks/use-on-click-outside";
@@ -83,6 +83,24 @@ const Top = styled.div`
   display: flex;
   justify-content: center;
   pointer-events: none;
+
+  &[data-layout="list"] {
+    bottom: 12px;
+    justify-content: flex-end;
+    align-items: center;
+
+    /* au-dessus de la barre du bas */
+    @media (max-width: 560px) {
+      bottom: 220px;
+      align-items: flex-start;
+    }
+
+    /* téléphone couché : la barre est à droite */
+    @media (max-height: 500px) and (orientation: landscape) {
+      justify-content: flex-start;
+      align-items: flex-start;
+    }
+  }
 `;
 
 const Sheet = styled.div`
@@ -376,6 +394,7 @@ export const PlayerHud = (props: {
   const [popup, setPopup] = React.useState<"dice" | "menu" | null>(null);
   const [isChoosing, setIsChoosing] = React.useState(false);
   const [isBarHidden, setIsBarHidden] = useIsBarHidden();
+  const [combatLayout, setCombatLayout] = useCombatLayout("player");
   const chat = React.useContext(ChatToggleContext);
   const changeName = useChangeNameMutation();
   const changeCharacter = useChangeCharacterMutation();
@@ -455,9 +474,11 @@ export const PlayerHud = (props: {
   return (
     <>
       {map ? (
-        <Top>
+        <Top data-layout={combatLayout}>
           <CombatStrip
             map={map}
+            layout={combatLayout}
+            onChangeLayout={setCombatLayout}
             isMine={(other) =>
               participant !== null &&
               other.faction === "hero" &&
