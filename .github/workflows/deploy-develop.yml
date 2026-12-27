@@ -1,0 +1,55 @@
+# A placer dans le depot axdevmin/Navis, sous
+# .github/workflows/deploy-develop.yml
+#
+# Jumeau de deploy.yml, qui deploie master en production. Trois differences,
+# toutes voulues :
+#
+#   - il se declenche sur develop, pas sur master ;
+#
+#   - IL NE TOUCHE PAS A LA VERSION. deploy.yml fait un « npm version patch »
+#     et pousse le commit de bump sur master. Faire la meme chose ici
+#     produirait des bumps concurrents sur deux branches, donc un conflit a
+#     chaque fusion de develop vers master, et un package.json dont le numero
+#     ne voudrait plus rien dire. La preprod se contente de construire ce qui
+#     est deja la ;
+#
+#   - IL NE POUSSE RIEN SUR DOCKER HUB. L'image amd64 archivee la-bas n'a de
+#     sens que pour les versions publiees. Une image de preprod n'a pas a
+#     exister hors du serveur.
+#
+# Le deployeur appele prend le verrou /var/lock/navis-construction.lock, donc
+# une poussee sur develop pendant un deploiement de production attend son tour
+# au lieu de saturer les deux coeurs de la machine.
+name: "[Auto] Deploy develop to C3PO preprod"
+
+on:
+  push:
+    branches:
+      - develop
+
+# Une seule preprod a la fois : si deux poussees arrivent coup sur coup, la
+# seconde annule la premiere plutot que de faire la queue pour rien. Sans
+# cela, cinq poussees d'affilee declencheraient cinq constructions de neuf
+# minutes, enchainees par le verrou.
+concurrency:
+  group: navis-preprod
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy sur la preprod C3PO
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.C3PO_HOST || secrets.VPS_HOST }}
+          username: ubuntu
+          key: ${{ secrets.C3PO_SSH_KEY || secrets.VPS_SSH_KEY }}
+          timeout: 10m
+          # 25 minutes comme en production : la construction ARM prend environ
+          # neuf minutes, et le verrou peut faire patienter jusqu'a quinze de
+          # plus si la production construit au meme moment.
+          command_timeout: 45m
+          script: |
+            sudo /opt/stacks/navis-dev/deployer.sh
