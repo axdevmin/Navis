@@ -9,6 +9,8 @@ import { ChatToggleContext } from "../authenticated-app-shell";
 import { usePropertiesPanel, useSelectedItems } from "../shared-token-state";
 import { CombatTracker } from "./combat/combat-tracker";
 import { MapNotesPanel } from "./map-notes";
+import { SessionNotes } from "./session/session-notes";
+import { usePersistedState } from "../hooks/use-persisted-state";
 import { LibraryPanel, LibraryShelf } from "./library/library-panel";
 import { TokenPanel } from "./token-panel";
 import {
@@ -132,7 +134,14 @@ export const DmDock = (props: {
     return () => window.removeEventListener(OPEN_WIKI_SPACE_EVENT, listener);
   }, [showSpace, setState]);
 
-  const tabs = TABS.filter((tab) => tab.id !== "combat" || map.combat.isActive);
+  const tabs = TABS.filter((tab) =>
+    tab.id === "combat"
+      ? map.combat.isActive
+      : tab.id === "token"
+      ? // sans token sélectionné, il n'aurait rien à montrer
+        activeTab === "token" || selectedItems.size > 0
+      : true
+  );
   const hasBadge = (tab: DockTab) =>
     (tab === "chat" && chat.hasUnreadMessages) ||
     (tab === "notes" && map.description.trim() !== "");
@@ -208,7 +217,7 @@ export const DmDock = (props: {
             getDropPoint={props.getDropPoint}
           />
         ) : activeTab === "notes" ? (
-          <MapNotesPanel map={map} />
+          <NotesTab map={map} />
         ) : activeTab === "wiki" ? (
           <WikiPanel
             mapId={map.id}
@@ -223,6 +232,80 @@ export const DmDock = (props: {
     </Panel>
   );
 };
+
+type NotesScope = "session" | "map";
+
+/** Notes de la séance ou de la carte : on garde le dernier choix. */
+const NotesTab = (props: {
+  map: React.ComponentProps<typeof MapNotesPanel>["map"];
+}) => {
+  const [scope, setScope] = usePersistedState<NotesScope>("dmNotesScope", {
+    encode: String,
+    decode: (value) => (value === "session" ? "session" : "map"),
+  });
+  return (
+    <NotesContainer>
+      <Scopes role="radiogroup" aria-label="Notes à afficher">
+        {(
+          [
+            ["map", "Cette carte"],
+            ["session", "Toute la séance"],
+          ] as const
+        ).map(([value, label]) => (
+          <Scope
+            key={value}
+            type="button"
+            role="radio"
+            aria-checked={scope === value}
+            onClick={() => setScope(value)}
+          >
+            {label}
+          </Scope>
+        ))}
+      </Scopes>
+      <div>
+        {scope === "map" ? (
+          <MapNotesPanel map={props.map} autoFocus />
+        ) : (
+          <SessionNotes autoFocus />
+        )}
+      </div>
+    </NotesContainer>
+  );
+};
+
+const NotesContainer = styled.div`
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+
+  > div:last-of-type {
+    flex: 1;
+    min-height: 0;
+  }
+`;
+
+const Scopes = styled.div`
+  display: flex;
+  flex-shrink: 0;
+  gap: 2px;
+  margin: 12px 16px 4px;
+  padding: 3px;
+  border-radius: ${ds.radii.md};
+  background: ${ds.colors.bg};
+`;
+
+const Scope = styled.button`
+  ${controlBase}
+  flex: 1;
+  justify-content: center;
+  height: 30px;
+
+  &[aria-checked="true"] {
+    background: ${ds.colors.selected};
+    color: ${ds.colors.textPrimary};
+  }
+`;
 
 const badge = (p: { hasBadge: boolean; isUnread: boolean }) =>
   p.hasBadge

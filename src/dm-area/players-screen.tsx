@@ -1,7 +1,8 @@
 import * as React from "react";
 import * as ReactDOM from "react-dom";
 import graphql from "babel-plugin-relay/macro";
-import { ReactRelayContext, useQuery } from "relay-hooks";
+import { ReactRelayContext } from "relay-hooks";
+import { useLiveQuery } from "../hooks/use-live-query";
 import styled from "@emotion/styled/macro";
 import { ds } from "../design-system";
 import { controlBase, floatingSurface, Kbd } from "../ui";
@@ -27,7 +28,7 @@ const ActiveMapQuery = graphql`
 
 /** Ce que les joueurs ont sous les yeux, en direct. */
 const LivePlayersMap = () => {
-  const { data } = useQuery<playersScreen_ActiveMapQuery>(ActiveMapQuery);
+  const { data } = useLiveQuery<playersScreen_ActiveMapQuery>(ActiveMapQuery);
   const activeMap = data?.activeMap;
   if (!activeMap) return null;
   return (

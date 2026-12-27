@@ -1,6 +1,7 @@
 import * as React from "react";
 import useAsyncEffect from "@n1ru4l/use-async-effect";
-import { ReactRelayContext, useMutation, useQuery } from "relay-hooks";
+import { ReactRelayContext, useMutation } from "relay-hooks";
+import { useLiveQuery } from "./hooks/use-live-query";
 import graphql from "babel-plugin-relay/macro";
 import styled from "@emotion/styled/macro";
 import { SplashScreen } from "./splash-screen";
@@ -63,7 +64,7 @@ const PlayerMap = (props: {
   onLogout: () => void;
 }) => {
   const { fetch, socket } = props;
-  const currentMap = useQuery<playerArea_PlayerMap_ActiveMapQuery>(
+  const currentMap = useLiveQuery<playerArea_PlayerMap_ActiveMapQuery>(
     PlayerMap_ActiveMapQuery
   );
   const [mapPing] = useMutation<playerArea_MapPingMutation>(MapPingMutation);

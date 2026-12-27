@@ -2864,6 +2864,7 @@ const MapFragment = graphql`
     mapImageUrl
     fogProgressImageUrl
     fogLiveImageUrl
+    resetRevision
     mediaType
     weatherSettings {
       type
@@ -2992,7 +2993,11 @@ export const MapView = (props: {
     ? // le brouillard qui partira chez les joueurs quand on projettera
       map.fogProgressImageUrl
     : map.fogLiveImageUrl;
-  const [initialFogUrl] = useResetState(latestFogUrl, [map.id]);
+  const [initialFogUrl] = useResetState(latestFogUrl, [
+    map.id,
+    // remise à zéro : le brouillard du serveur remplace celui du MJ
+    map.resetRevision,
+  ]);
   const fogUrl = isDungeonMaster ? initialFogUrl : latestFogUrl;
   const [isFogMissing, setIsFogMissing] = useResetState(false, [map.id]);
 
@@ -3017,8 +3022,10 @@ export const MapView = (props: {
           // passager, et afficher la carte sans lui la dévoilerait.
           const response = await fetch(fogUrl).catch(() => null);
           if (isDisposed) return;
-          if (response?.status === 404) setIsFogMissing(true);
-          else retryTimer = window.setTimeout(load, 2000);
+          if (response?.status === 404) {
+            setIsFogMissing(true);
+            setFogImage(null);
+          } else retryTimer = window.setTimeout(load, 2000);
         }
       );
     };

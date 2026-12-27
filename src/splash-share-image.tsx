@@ -1,6 +1,7 @@
 import * as React from "react";
+import { useLiveQuery } from "./hooks/use-live-query";
 import graphql from "babel-plugin-relay/macro";
-import { useQuery } from "relay-hooks";
+
 import { useSplashShareImageAction } from "./hooks/use-splash-share-image-action";
 import type { splashShareImageSharedSplashImageQuery } from "./__generated__/splashShareImageSharedSplashImageQuery.graphql";
 import { StyledModalBackdrop } from "./modal";
@@ -54,11 +55,12 @@ export type SharedWithPlayers = {
  * affichage change de place.
  */
 export const useSharedWithPlayers = (): SharedWithPlayers | null => {
-  const image = useQuery<splashShareImageSharedSplashImageQuery>(
+  const image = useLiveQuery<splashShareImageSharedSplashImageQuery>(
     SplashShareImage_SplashShareImageQuery
   ).data?.sharedSplashImage;
   const text =
-    useQuery<splashShareImageSharedTextQuery>(SharedTextQuery).data?.sharedText;
+    useLiveQuery<splashShareImageSharedTextQuery>(SharedTextQuery).data
+      ?.sharedText;
   const splashShareImage = useSplashShareImageAction();
   const shareText = useShareTextAction();
 
@@ -107,7 +109,7 @@ export const SharedWithPlayersCard = ({
 
 /** Média montré par le MJ : il recouvre la carte jusqu'à ce qu'il le retire. */
 export const SplashShareImage = (): React.ReactElement | null => {
-  const { data } = useQuery<splashShareImageSharedSplashImageQuery>(
+  const { data } = useLiveQuery<splashShareImageSharedSplashImageQuery>(
     SplashShareImage_SplashShareImageQuery
   );
   const image = data?.sharedSplashImage;
@@ -123,7 +125,8 @@ export const SplashShareImage = (): React.ReactElement | null => {
 
 /** Passage du wiki projeté par le MJ, par-dessus la carte des joueurs. */
 export const SplashShareText = (): React.ReactElement | null => {
-  const { data } = useQuery<splashShareImageSharedTextQuery>(SharedTextQuery);
+  const { data } =
+    useLiveQuery<splashShareImageSharedTextQuery>(SharedTextQuery);
   const text = data?.sharedText;
   if (!text) {
     return null;

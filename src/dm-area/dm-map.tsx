@@ -69,6 +69,7 @@ import { useOnClickOutside } from "../hooks/use-on-click-outside";
 import { useAsyncClipboardApi } from "../hooks/use-async-clipboard-api";
 import { MapTokenEntity } from "../map-typings";
 import { useConfirmationDialog } from "../hooks/use-confirmation-dialog";
+import { RestDialog } from "./session/rest-dialog";
 import { applyFogRectangle, midBetweenPoints } from "../canvas-draw-utilities";
 import { useResetState } from "../hooks/use-reset-state";
 import * as Button from "../button";
@@ -1201,6 +1202,7 @@ const DMMapFragment = graphql`
   fragment dmMap_DMMapFragment on Map {
     id
     title
+    resetRevision
     ...dmMap_VisionFragment
     mediaType
     grid {
@@ -1341,7 +1343,7 @@ export const DmMap = (props: {
     // l'historique ne vaut que pour la carte affichée
     undoHistory.clear();
     lastFogSnapshotRef.current = null;
-  }, [map.id]);
+  }, [map.id, map.resetRevision]);
   const { launched } = props;
   React.useEffect(() => {
     // lancée en direct : les joueurs ont exactement ce brouillard
@@ -1512,6 +1514,8 @@ export const DmMap = (props: {
   React.useEffect(() => {
     onFogChangedRef.current = onFogChanged;
   });
+  // une remise à zéro ramène les tokens en arrière : ce n'est pas un trajet
+  const visionMapKey = `${map.id}:${map.resetRevision}`;
   const visionStateRef = React.useRef<{
     mapId: string;
     positions: Map<string, { x: number; y: number; radius: number }>;
@@ -1536,10 +1540,10 @@ export const DmMap = (props: {
         });
       }
     }
-    visionStateRef.current = { mapId: map.id, positions };
+    visionStateRef.current = { mapId: visionMapKey, positions };
     // à l'ouverture d'une carte, on ne révèle rien : seulement les
     // déplacements qui suivent
-    if (previous === null || previous.mapId !== map.id) return;
+    if (previous === null || previous.mapId !== visionMapKey) return;
 
     const moves: Array<{
       from: { x: number; y: number };
@@ -1898,6 +1902,9 @@ export const DmMap = (props: {
   const shared = useSharedWithPlayers();
   const [combatLayout, setCombatLayout] = useCombatLayout("dm");
   const [isCombatSetupOpen, setIsCombatSetupOpen] = React.useState(false);
+  const [isResting, setIsResting] = React.useState(false);
+  /** Là où se trouve le groupe : la carte projetée, sinon celle ouverte. */
+  const groupMapId = props.liveMapId ?? map.id;
   const [isPreparing, setIsPreparing] = React.useState(false);
   // ouvrir ou lancer une carte ramène à la carte
   React.useEffect(() => setIsPreparing(false), [map.id, launched]);
@@ -2188,6 +2195,14 @@ export const DmMap = (props: {
       run: props.showMapModal,
     },
     {
+      id: "rest",
+      title: "Repos du groupe",
+      group: "Session",
+      icon: <Icon.Moon boxSize="16px" />,
+      keywords: "soigner guerir points de vie heros etats dormir",
+      run: () => setIsResting(true),
+    },
+    {
       id: "prepare",
       title: "Préparer la séance",
       group: "Ouvrir",
@@ -2229,7 +2244,7 @@ export const DmMap = (props: {
     },
     {
       id: "notes",
-      title: "Notes de la carte",
+      title: "Notes de la carte et de la séance",
       group: "Ouvrir",
       icon: <Icon.FileText boxSize="16px" />,
       keywords: "texte description memo",
@@ -2574,6 +2589,7 @@ export const DmMap = (props: {
                   }}
                   onLaunched={props.onLaunched}
                   showLibrary={props.showMapModal}
+                  rest={() => setIsResting(true)}
                 />
               </PreparationArea>
             ) : (
@@ -2662,6 +2678,9 @@ export const DmMap = (props: {
       ) : null}
       {isCombatSetupOpen ? (
         <CombatSetup map={map} close={() => setIsCombatSetupOpen(false)} />
+      ) : null}
+      {isResting ? (
+        <RestDialog mapId={groupMapId} close={() => setIsResting(false)} />
       ) : null}
       {confirmDialogNode}
       <ContextMenuRenderer map={map} />

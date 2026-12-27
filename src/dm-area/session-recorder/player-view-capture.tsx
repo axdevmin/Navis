@@ -1,6 +1,7 @@
 import * as React from "react";
 import * as ReactDOM from "react-dom";
-import { ReactRelayContext, useQuery } from "relay-hooks";
+import { ReactRelayContext } from "relay-hooks";
+import { useLiveQuery } from "../../hooks/use-live-query";
 import graphql from "babel-plugin-relay/macro";
 import { IsDungeonMasterContext } from "../../is-dungeon-master-context";
 import { LazyLoadedMapView } from "../../lazy-loaded-map-view";
@@ -46,7 +47,7 @@ const toJpeg = (source: HTMLCanvasElement) =>
 
 const PlayerMap = (props: Callbacks): React.ReactElement | null => {
   const { data, error } =
-    useQuery<playerViewCapture_ActiveMapQuery>(ActiveMapQuery);
+    useLiveQuery<playerViewCapture_ActiveMapQuery>(ActiveMapQuery);
   const containerRef = React.useRef<HTMLDivElement>(null);
   const activeMap = data?.activeMap ?? null;
   // Retenu par carte : si le MJ en projette une autre pendant la préparation,

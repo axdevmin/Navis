@@ -854,8 +854,9 @@ const createParticipant = (
 });
 
 /** Une carte déjà jouée avant que Navis ne garde les préparations n'en a pas. */
-const isNeverPlayed = (map: MapEntity) =>
-  map.preparedAt === null && map.fogLivePath === null;
+export const hasBeenProjected = (
+  map: Pick<MapEntity, "preparedAt" | "fogLivePath">
+) => map.preparedAt !== null || map.fogLivePath !== null;
 
 export class Maps {
   private _maps: Array<MapEntity>;
@@ -1311,7 +1312,7 @@ export class Maps {
       }
       const folder = this._buildMapFolderPath(map.id);
       const livePath = path.join(folder, "fog.live.png");
-      const isFirstTime = isNeverPlayed(map);
+      const isFirstTime = !hasBeenProjected(map);
       if (!map.fogProgressPath) {
         await fs.remove(livePath);
         await this._updateMapSettings(map, {
@@ -1336,7 +1337,7 @@ export class Maps {
         throw new Error(`Map with id "${id}" not found.`);
       }
 
-      const isFirstTime = isNeverPlayed(map);
+      const isFirstTime = !hasBeenProjected(map);
       const newMapData = {
         fogLivePath: "fog.live.png",
         fogProgressPath: "fog.progress.png",

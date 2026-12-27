@@ -22,6 +22,7 @@ import {
   getCombatWithHitPoints,
   getPlayerCombat,
   isWaitingInitiative,
+  hasBeenProjected,
   getPlayerTokens,
 } from "../../maps";
 import { IntegerFromString } from "../../io-types/integer-from-string";
@@ -1709,6 +1710,12 @@ export const GraphQLMapType = t.objectType<MapEntity>({
       type: t.Float,
       resolve: (source, _, context) =>
         context.session.role === "admin" ? source.preparedAt : null,
+    }),
+    t.field({
+      name: "hasBeenProjected",
+      description: "Les joueurs l'ont vue depuis sa dernière préparation.",
+      type: t.NonNull(t.Boolean),
+      resolve: (source) => hasBeenProjected(source),
     }),
     t.field({
       name: "resetRevision",

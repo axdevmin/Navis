@@ -291,23 +291,14 @@ const Unread = styled.span`
 `;
 
 /** Au même endroit, barre affichée ou non : un geste pour l'un et l'autre. */
-const BarToggle = styled.button`
-  ${floatingSurface}
-  position: relative;
+const Handles = styled.div`
   display: flex;
-  align-items: center;
   justify-content: center;
-  width: 64px;
+  gap: 8px;
   height: 32px;
-  margin: 0 auto 6px;
-  padding: 0;
-  border-radius: 999px;
-  color: ${ds.colors.textSecondary};
-  cursor: pointer;
-
-  &:hover {
-    color: ${ds.colors.textPrimary};
-  }
+  margin-bottom: 6px;
+  /* entre les deux boutons, on touche la carte */
+  pointer-events: none;
 
   /* barre masquée : rien d'autre dessous */
   &:last-child {
@@ -317,6 +308,28 @@ const BarToggle = styled.button`
     @media (max-width: 560px) {
       margin-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
     }
+  }
+`;
+
+const Handle = styled.button`
+  ${floatingSurface}
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 64px;
+  height: 100%;
+  padding: 0 14px;
+  border-radius: 999px;
+  color: ${ds.colors.textSecondary};
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+  pointer-events: auto;
+
+  &:hover {
+    color: ${ds.colors.textPrimary};
   }
 `;
 
@@ -497,13 +510,6 @@ export const PlayerHud = (props: {
           <Popup role="menu">
             {map ? (
               <>
-                <MenuItem
-                  role="menuitem"
-                  onClick={menuAction(() => controls()?.center())}
-                >
-                  <Icon.Compass boxSize="16px" />
-                  Voir toute la carte
-                </MenuItem>
                 <MenuItem role="menuitem" onClick={() => controls()?.zoomIn()}>
                   <Icon.ZoomIn boxSize="16px" />
                   Zoomer
@@ -553,26 +559,38 @@ export const PlayerHud = (props: {
             </MenuItem>
           </Popup>
         ) : null}
-        <BarToggle
-          type="button"
-          title={isBarHidden ? "Afficher la barre" : "Masquer la barre"}
-          aria-label={
-            isBarHidden && chat.hasUnreadMessages
-              ? "Afficher la barre, nouveaux messages"
-              : isBarHidden
-              ? "Afficher la barre"
-              : "Masquer la barre"
-          }
-          aria-expanded={!isBarHidden}
-          onClick={toggleBar}
-        >
-          {isBarHidden ? (
-            <Icon.ChevronUp boxSize="20px" />
-          ) : (
-            <Icon.ChevronDown boxSize="20px" />
-          )}
-          {isBarHidden && chat.hasUnreadMessages ? <Unread /> : null}
-        </BarToggle>
+        <Handles>
+          <Handle
+            type="button"
+            title={isBarHidden ? "Afficher la barre" : "Masquer la barre"}
+            aria-label={
+              isBarHidden && chat.hasUnreadMessages
+                ? "Afficher la barre, nouveaux messages"
+                : isBarHidden
+                ? "Afficher la barre"
+                : "Masquer la barre"
+            }
+            aria-expanded={!isBarHidden}
+            onClick={toggleBar}
+          >
+            {isBarHidden ? (
+              <Icon.ChevronUp boxSize="20px" />
+            ) : (
+              <Icon.ChevronDown boxSize="20px" />
+            )}
+            {isBarHidden && chat.hasUnreadMessages ? <Unread /> : null}
+          </Handle>
+          {map ? (
+            <Handle
+              type="button"
+              onClick={() => controls()?.center()}
+              title="Voir toute la carte"
+            >
+              <Icon.Maximize boxSize="15px" />
+              Recentrer
+            </Handle>
+          ) : null}
+        </Handles>
         {/* masquée, il ne reste que « À toi de jouer » quand c'est le tour */}
         {isBarHidden && !isMyTurn ? null : (
           <Surface>

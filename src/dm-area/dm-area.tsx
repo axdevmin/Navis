@@ -10,7 +10,8 @@ const CenterLoose = loose(Center);
 const HeadingLoose = loose(Heading);
 const TextLoose = loose(Text);
 import { commitMutation } from "relay-runtime";
-import { useQuery, useRelayEnvironment } from "relay-hooks";
+import { useRelayEnvironment } from "relay-hooks";
+import { useLiveQuery } from "../hooks/use-live-query";
 import graphql from "babel-plugin-relay/macro";
 import { SelectMapModal } from "./select-map-modal";
 import { ImportFileModal } from "./import-file-modal";
@@ -148,14 +149,10 @@ const Content = ({
   };
   const randomBackground = useRandomBackground();
 
-  const dmAreaResponse = useQuery<dmArea_MapQuery>(
-    DmArea_MapQuery,
-    {
-      loadedMapId: loadedMapId ?? "",
-      noMap: loadedMapId === null,
-    },
-    {}
-  );
+  const dmAreaResponse = useLiveQuery<dmArea_MapQuery>(DmArea_MapQuery, {
+    loadedMapId: loadedMapId ?? "",
+    noMap: loadedMapId === null,
+  });
 
   React.useEffect(() => {
     if (loadedMapId === null && dmAreaResponse.data?.activeMap) {

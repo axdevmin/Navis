@@ -37,27 +37,43 @@ type SaveState = "saved" | "pending" | "error";
 /** Notes du MJ sur la carte affichée, enregistrées au fil de la frappe. */
 export const MapNotesPanel = (props: {
   map: mapNotes_MapFragment$key;
+  autoFocus?: boolean;
 }): React.ReactElement => {
   const map = useFragment(MapNotesFragment, props.map);
-  // la clé remet le brouillon à zéro quand on change de carte
-  return (
-    <NotesEditor key={map.id} mapId={map.id} description={map.description} />
-  );
-};
-
-const NotesEditor = (props: {
-  mapId: string;
-  description: string;
-}): React.ReactElement => {
   const [mutate] = useMutation<mapNotes_MapUpdateDescriptionMutation>(
     MapUpdateDescriptionMutation
   );
-  const [draft, setDraft] = React.useState(props.description);
+  return (
+    <NotesEditor
+      // la clé remet le brouillon à zéro quand on change de carte
+      key={map.id}
+      text={map.description}
+      save={(newDescription) =>
+        mutate({ variables: { input: { mapId: map.id, newDescription } } })
+      }
+      autoFocus={props.autoFocus}
+      placeholder="Ce qu'il faut avoir sous les yeux pour cette carte : pièges, PNJ, descriptions à lire…"
+    />
+  );
+};
+
+/** Un texte enregistré tout seul. Une `key` par texte : le brouillon suit. */
+export const NotesEditor = (props: {
+  text: string;
+  save: (text: string) => Promise<unknown>;
+  placeholder: string;
+  autoFocus?: boolean;
+}): React.ReactElement => {
+  const [draft, setDraft] = React.useState(props.text);
+  const mutateRef = React.useRef(props.save);
+  React.useEffect(() => {
+    mutateRef.current = props.save;
+  });
   const [saveState, setSaveState] = React.useState<SaveState>("saved");
 
   // Dernière valeur connue du serveur et dernière valeur saisie, lisibles
   // depuis les minuteries et le démontage.
-  const savedRef = React.useRef(props.description);
+  const savedRef = React.useRef(props.text);
   const draftRef = React.useRef(draft);
   const timeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -71,9 +87,8 @@ const NotesEditor = (props: {
       return;
     }
     savedRef.current = value;
-    mutate({
-      variables: { input: { mapId: props.mapId, newDescription: value } },
-    })
+    mutateRef
+      .current(value)
       .then(() => {
         if (draftRef.current === value) {
           setSaveState("saved");
@@ -81,20 +96,20 @@ const NotesEditor = (props: {
       })
       .catch(() => {
         // on retentera à la prochaine frappe ou à la fermeture
-        savedRef.current = props.description;
+        savedRef.current = props.text;
         setSaveState("error");
       });
-  }, [mutate, props.mapId, props.description]);
+  }, [props.text]);
 
   // Une modification venue d'ailleurs (fenêtre Cartes) remplace le texte
   // seulement si rien n'est en cours de saisie ici.
   React.useEffect(() => {
     if (draftRef.current === savedRef.current) {
-      savedRef.current = props.description;
-      draftRef.current = props.description;
-      setDraft(props.description);
+      savedRef.current = props.text;
+      draftRef.current = props.text;
+      setDraft(props.text);
     }
-  }, [props.description]);
+  }, [props.text]);
 
   // Rien ne se perd à la fermeture du panneau ou au changement de carte.
   const saveRef = React.useRef(save);
@@ -127,9 +142,9 @@ const NotesEditor = (props: {
         </WikiLink>
       </Header>
       <TextArea
-        autoFocus
+        autoFocus={props.autoFocus}
         value={draft}
-        placeholder="Ce qu'il faut avoir sous les yeux pour cette carte : pièges, PNJ, descriptions à lire…"
+        placeholder={props.placeholder}
         spellCheck={false}
         onChange={(ev) => {
           const value = ev.target.value;

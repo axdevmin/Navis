@@ -1,6 +1,7 @@
 import * as React from "react";
+import { useLiveQuery } from "../hooks/use-live-query";
 import graphql from "babel-plugin-relay/macro";
-import { useQuery } from "relay-hooks";
+
 import styled from "@emotion/styled/macro";
 import { useToast } from "@chakra-ui/react";
 import { ds } from "../design-system";
@@ -31,7 +32,7 @@ const plural = (count: number, word: string) =>
 
 /** Qui est là : joueurs connectés et écrans qui affichent le plateau. */
 export const DmPresence = (): React.ReactElement | null => {
-  const { data } = useQuery<dmPresence_Query>(PresenceQuery);
+  const { data } = useLiveQuery<dmPresence_Query>(PresenceQuery);
   const [isOpen, setIsOpen] = React.useState(false);
   const ref = React.useRef<HTMLDivElement>(null);
   useOnClickOutside(ref, () => setIsOpen(false));

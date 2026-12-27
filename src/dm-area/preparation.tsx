@@ -1,12 +1,14 @@
 import * as React from "react";
 import graphql from "babel-plugin-relay/macro";
 import { ReactRelayContext, useMutation, useQuery } from "relay-hooks";
+import { useLiveQuery } from "../hooks/use-live-query";
 import styled from "@emotion/styled/macro";
 import { ds } from "../design-system";
 import { controlBase } from "../ui";
 import * as Icon from "../feather-icons";
 import * as Button from "../button";
 import { Input } from "../input";
+import { useErrorToast } from "../hooks/use-error-toast";
 import { Modal } from "../modal";
 import { IsDungeonMasterContext } from "../is-dungeon-master-context";
 import { LazyLoadedMapView } from "../lazy-loaded-map-view";
@@ -14,6 +16,10 @@ import { PlayerPreviewContext } from "../player-preview-context";
 import { MapNotesPanel } from "./map-notes";
 import { Enlarged } from "./players-screen";
 import { LaunchMap } from "./launch-map";
+import { CloseSession } from "./session/close-session";
+import { PastSessions } from "./session/past-sessions";
+import { SessionNotes, useCurrentSession } from "./session/session-notes";
+import { StartingPoint } from "./session/starting-point";
 import {
   preparation_ScenesQuery,
   preparation_ScenesQueryResponse,
@@ -47,6 +53,7 @@ const ScenesQuery = graphql`
         isActive
       }
       ...mapNotes_MapFragment
+      ...startingPoint_MapFragment
     }
   }
 `;
@@ -117,15 +124,83 @@ const Thumbnail = (props: { url: string; mediaType: string }) =>
     />
   );
 
-/** Préparer la séance : ses cartes dans l'ordre, et ce qu'il reste à y faire. */
-export const Preparation = (props: {
+type PreparationProps = {
   loadedMapId: string;
   liveMapId: string | null;
   openScene: (mapId: string) => void;
   onLaunched: (mapId: string) => void;
   showLibrary: () => void;
-}): React.ReactElement => {
-  const { data } = useQuery<preparation_ScenesQuery>(ScenesQuery);
+  rest: () => void;
+};
+
+/** La séance en cours, ou celles qui sont passées. */
+export const Preparation = (props: PreparationProps): React.ReactElement => {
+  const [isPast, setIsPast] = React.useState(false);
+  const views = (
+    <Views role="radiogroup" aria-label="Séances à afficher">
+      {(
+        [
+          ["Séance en cours", false],
+          ["Séances passées", true],
+        ] as const
+      ).map(([label, value]) => (
+        <View
+          key={label}
+          type="button"
+          role="radio"
+          aria-checked={isPast === value}
+          onClick={() => setIsPast(value)}
+        >
+          {label}
+        </View>
+      ))}
+    </Views>
+  );
+  return isPast ? (
+    <Container>
+      <Main>
+        {views}
+        <PastSessions openMap={props.openScene} />
+      </Main>
+    </Container>
+  ) : (
+    <CurrentSession {...props} views={views} showPast={() => setIsPast(true)} />
+  );
+};
+
+/** Titre de la séance, enregistré quand on quitte le champ. */
+const SessionTitle = (props: {
+  title: string;
+  save: (title: string) => void;
+}) => {
+  const [title, setTitle] = React.useState(props.title);
+  React.useEffect(() => setTitle(props.title), [props.title]);
+  return (
+    <TitleInput
+      aria-label="Titre de la séance"
+      placeholder="Séance sans titre"
+      maxLength={200}
+      value={title}
+      onChange={(ev) => setTitle(ev.target.value)}
+      onKeyDown={(ev) => {
+        ev.stopPropagation();
+        if (ev.key === "Enter") ev.currentTarget.blur();
+      }}
+      onBlur={() => {
+        if (title !== props.title) props.save(title);
+      }}
+    />
+  );
+};
+
+/** Ses cartes dans l'ordre, ses notes, et ce qu'il reste à y faire. */
+const CurrentSession = (
+  props: PreparationProps & { views: React.ReactNode; showPast: () => void }
+): React.ReactElement => {
+  const { session, update } = useCurrentSession();
+  const showError = useErrorToast();
+  const [isClosing, setIsClosing] = React.useState(false);
+  const { data } = useLiveQuery<preparation_ScenesQuery>(ScenesQuery);
   const [updateScenes] =
     useMutation<preparation_UpdateScenesMutation>(UpdateScenesMutation);
   // l'ordre demandé s'affiche sans attendre la réponse du serveur
@@ -164,9 +239,40 @@ export const Preparation = (props: {
   return (
     <Container>
       <Main>
+        {props.views}
+        <Top>
+          {session ? (
+            <SessionTitle
+              key={session.id}
+              title={session.title}
+              save={(title) => {
+                update({ title }).catch(
+                  showError("Le titre n'a pas été enregistré.")
+                );
+              }}
+            />
+          ) : null}
+          <TopActions>
+            <PlainButton type="button" onClick={props.rest}>
+              <Icon.Moon boxSize="16px" />
+              Repos du groupe
+            </PlainButton>
+            <PlainButton
+              type="button"
+              disabled={!session}
+              onClick={() => setIsClosing(true)}
+            >
+              <Icon.Check boxSize="16px" />
+              Terminer la séance
+            </PlainButton>
+          </TopActions>
+        </Top>
+        <SessionNotesBox>
+          <SessionNotes />
+        </SessionNotesBox>
         <Top>
           <div>
-            <h1>Scènes de la séance</h1>
+            <h2>Scènes</h2>
             <p>Les cartes que vous pensez jouer, dans l'ordre.</p>
           </div>
           <TopActions>
@@ -291,7 +397,12 @@ export const Preparation = (props: {
               </CheckItem>
             ))}
           </Checklist>
-          <h3>Notes pour vous</h3>
+          <h3>Rejouer cette carte</h3>
+          <StartingPoint
+            map={selected}
+            isLive={selected.id === props.liveMapId}
+          />
+          <h3>Notes sur cette carte</h3>
           <Notes>
             <MapNotesPanel map={selected} />
           </Notes>
@@ -311,6 +422,13 @@ export const Preparation = (props: {
             Voir comme un joueur
           </PlainButton>
         </Aside>
+      ) : null}
+      {isClosing && session ? (
+        <CloseSession
+          title={session.title}
+          onClosed={props.showPast}
+          close={() => setIsClosing(false)}
+        />
       ) : null}
       {isAdding ? (
         <ScenePicker
@@ -484,19 +602,83 @@ const Top = styled.div`
   align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 28px;
+  margin-bottom: 20px;
 
-  h1 {
+  h2 {
     margin: 0;
-    font-size: 28px;
+    font-size: 20px;
     font-weight: 650;
-    letter-spacing: -0.02em;
+    letter-spacing: -0.01em;
   }
 
   p {
     margin: 6px 0 0;
     color: ${ds.colors.textSecondary};
   }
+`;
+
+const Views = styled.div`
+  display: flex;
+  gap: 20px;
+  margin-bottom: 24px;
+`;
+
+const View = styled.button`
+  padding: 6px 0;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: ${ds.colors.textSecondary};
+  font-family: ${ds.font.sans};
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+
+  &:hover {
+    color: ${ds.colors.textPrimary};
+  }
+
+  &[aria-checked="true"] {
+    border-bottom-color: ${ds.colors.accent};
+    color: ${ds.colors.textPrimary};
+  }
+`;
+
+const TitleInput = styled.input`
+  flex: 1 1 320px;
+  min-width: 0;
+  margin-left: -8px;
+  padding: 2px 8px;
+  border: 1px solid transparent;
+  border-radius: ${ds.radii.md};
+  background: none;
+  color: ${ds.colors.textPrimary};
+  font-family: ${ds.font.sans};
+  font-size: 28px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  text-overflow: ellipsis;
+
+  &::placeholder {
+    color: ${ds.colors.textMuted};
+  }
+
+  &:hover {
+    border-color: ${ds.colors.borderStrong};
+  }
+
+  &:focus {
+    border-color: ${ds.colors.accentBorder};
+    outline: none;
+  }
+`;
+
+const SessionNotesBox = styled.div`
+  height: 200px;
+  margin-bottom: 32px;
+  border: 1px solid ${ds.colors.border};
+  border-radius: ${ds.radii.md};
+  background: ${ds.colors.surface};
 `;
 
 const TopActions = styled.div`

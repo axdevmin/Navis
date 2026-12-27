@@ -57,9 +57,16 @@ export const closeCurrentSession = (
   const session = getCurrentSession(deps.settings);
   const sceneIds = deps.settings.get("sessionSceneIds");
   // une carte lancée sans avoir été prévue fait aussi partie de la séance
-  const mapIds = Array.from(new Set([...sceneIds, ...session.playedMapIds]));
+  // projetée depuis la séance d'avant, elle a servi à celle-ci aussi
+  const liveMapId = deps.settings.get("currentMapId");
+  const playedMapIds = new Set([
+    ...session.playedMapIds,
+    ...(liveMapId ? [liveMapId] : []),
+  ]);
+  const mapIds = Array.from(new Set([...sceneIds, ...playedMapIds]));
   const past: PastSession = {
-    id: session.id,
+    // un autre objet que la séance en cours, pour le client
+    id: randomUUID(),
     title: params.title.trim().slice(0, 200),
     notes: session.notes,
     endedAt: Date.now(),
@@ -70,7 +77,7 @@ export const closeCurrentSession = (
             {
               mapId,
               title: map.title,
-              isPlayed: session.playedMapIds.includes(mapId),
+              isPlayed: playedMapIds.has(mapId),
             },
           ]
         : [];

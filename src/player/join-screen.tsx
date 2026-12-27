@@ -1,6 +1,7 @@
 import * as React from "react";
+import { useLiveQuery } from "../hooks/use-live-query";
 import graphql from "babel-plugin-relay/macro";
-import { useQuery } from "relay-hooks";
+
 import styled from "@emotion/styled/macro";
 import { ds } from "../design-system";
 import * as Button from "../button";
@@ -130,7 +131,7 @@ export const JoinScreen = (props: {
   cancelLabel: string;
   submitLabel: string;
 }): React.ReactElement => {
-  const { data } = useQuery<joinScreen_Query>(JoinScreenQuery);
+  const { data } = useLiveQuery<joinScreen_Query>(JoinScreenQuery);
   const [saved] = React.useState(userSession.getUser);
   // les noms tirés au sort (« SlimDragon42 ») ne sont pas à garder
   const [name, setName] = React.useState(

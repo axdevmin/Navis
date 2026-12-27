@@ -402,6 +402,11 @@ type Map {
   preparedAt: Float
 
   """
+  Les joueurs l'ont vue depuis sa dernière préparation.
+  """
+  hasBeenProjected: Boolean!
+
+  """
   Changes when the map is put back to its preparation.
   """
   resetRevision: Int!
