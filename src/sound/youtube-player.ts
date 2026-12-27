@@ -80,6 +80,8 @@ export class YouTubePlayer {
   private blockTimer = 0;
   private saveTimer = 0;
   private errors = 0;
+  /** Déjà lancée : une pause vient alors de quelqu'un, pas du navigateur. */
+  private hasStarted = false;
   private events: {
     onStatus: (status: { title: string; error: string | null }) => void;
     onBlocked: (isBlocked: boolean) => void;
@@ -140,7 +142,7 @@ export class YouTubePlayer {
 
   /** Après un geste de l'utilisateur, le navigateur accepte de jouer. */
   retry() {
-    if (this.music?.isPlaying) this.player?.playVideo();
+    if (this.music?.isPlaying && !this.hasStarted) this.player?.playVideo();
   }
 
   private applyVolume() {
@@ -166,6 +168,7 @@ export class YouTubePlayer {
     if (this.loadedKey !== music.key) {
       if (!music.isPlaying) return;
       this.loadedKey = music.key;
+      this.hasStarted = false;
       this.errors = 0;
       this.events.onStatus({ title: "", error: null });
       player.unMute();
@@ -216,6 +219,7 @@ export class YouTubePlayer {
     if (!player || !music) return;
     if (state === STATE.playing) {
       this.errors = 0;
+      this.hasStarted = true;
       this.events.onBlocked(false);
       this.events.onStatus({
         title: player.getVideoData?.().title ?? "",

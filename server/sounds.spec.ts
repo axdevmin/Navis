@@ -173,3 +173,13 @@ test("le lendemain, Navis se rouvre en silence mais garde les volumes", async ()
   expect([state.music, state.isWeatherOn]).toEqual([null, false]);
   expect(state.mixer.music.volume).toBe(0.3);
 });
+
+test("supprimer un effet ne fait pas redescendre leur numéro", async () => {
+  const { id } = await addFile("effect");
+  sounds.change({ effect: "bell" });
+  sounds.change({ effect: id });
+  await sounds.delete(id);
+  // un écran qui a joué le n° 2 ignorerait un nouveau n° 2
+  const { effects } = sounds.change({ effect: "door" });
+  expect(effects.map((effect) => effect.id)).toEqual([1, 3]);
+});

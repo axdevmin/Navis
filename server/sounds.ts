@@ -52,6 +52,8 @@ export type SoundState = {
   ambiences: Array<string>;
   /** Les derniers sons brefs, du plus ancien au plus récent. */
   effects: Array<{ id: number; sound: string }>;
+  /** Numéro du dernier son bref ; ne redescend pas si on en supprime un. */
+  lastEffectId: number;
   isWeatherOn: boolean;
   /** La musique baisse pendant un effet. */
   isDucking: boolean;
@@ -67,6 +69,7 @@ export const defaultSoundState: SoundState = {
   skips: 0,
   ambiences: [],
   effects: [],
+  lastEffectId: 0,
   isWeatherOn: false,
   isDucking: true,
   output: "dm",
@@ -402,10 +405,10 @@ export class Sounds {
     }
     if (change.effect !== undefined) {
       this.checkSound(change.effect, "effect");
-      const lastId = next.effects[next.effects.length - 1]?.id ?? 0;
+      next.lastEffectId++;
       next.effects = [
         ...next.effects,
-        { id: lastId + 1, sound: change.effect },
+        { id: next.lastEffectId, sound: change.effect },
       ].slice(-KEPT_EFFECTS);
     }
     if (change.isWeatherOn !== undefined) next.isWeatherOn = change.isWeatherOn;

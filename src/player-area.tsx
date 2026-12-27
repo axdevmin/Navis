@@ -47,6 +47,7 @@ const PlayerMap_ActiveMapQuery = graphql`
       ...mapView_MapFragment
       ...boardOverlay_MapFragment
       ...playerHud_MapFragment
+      ...soundOutput_MapFragment
     }
   }
 `;
@@ -208,6 +209,12 @@ const PlayerMap = (props: {
           onLogout={props.onLogout}
         />
       )}
+      <SoundBoundary>
+        <SoundOutput
+          screen={props.mode}
+          map={currentMap.data?.activeMap ?? null}
+        />
+      </SoundBoundary>
     </>
   );
 };
@@ -270,9 +277,6 @@ const AuthenticatedContent: React.FC<{
         onLeave={props.onLeave}
         onLogout={props.onLogout}
       />
-      <SoundBoundary>
-        <SoundOutput screen={props.mode} />
-      </SoundBoundary>
     </AuthenticatedAppShell>
   );
 };

@@ -31,17 +31,24 @@ export const VolumeSlider = (props: {
   flushRef.current = flush;
   React.useEffect(() => () => flushRef.current(), []);
 
-  // le serveur a répondu : c'est lui qui fait foi
+  // les réponses aux positions précédentes arrivent encore : le curseur ne
+  // rend la main qu'à la dernière, ou au bout d'un moment
   React.useEffect(() => {
-    if (pendingRef.current === null) setDragged(null);
-  }, [props.volume]);
+    if (dragged === null) return;
+    if (Math.abs(props.volume - dragged) < 0.001) {
+      if (pendingRef.current === null) setDragged(null);
+      return;
+    }
+    const timer = window.setTimeout(() => setDragged(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [props.volume, dragged]);
 
   const value = Math.round((dragged ?? props.volume) * 100);
   return (
     <Container isMuted={props.isMuted}>
       <Mute
         type="button"
-        aria-pressed={props.isMuted}
+        data-muted={props.isMuted}
         aria-label={`${props.label} : ${
           props.isMuted ? "remettre le son" : "couper le son"
         }`}
@@ -118,7 +125,7 @@ const Mute = styled.button`
   width: 32px;
   padding: 0;
 
-  &[aria-pressed="true"] {
+  &[data-muted="true"] {
     color: ${ds.colors.danger};
   }
 `;

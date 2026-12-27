@@ -109,7 +109,8 @@ export const SoundSuggestion = (): React.ReactElement | null => {
 const Container = styled.div`
   ${floatingSurface}
   position: absolute;
-  bottom: 20px;
+  /* entre l'ordre du tour et l'aperçu de l'écran des joueurs */
+  top: 136px;
   left: 50%;
   z-index: ${ds.zIndex.overlay};
   display: flex;

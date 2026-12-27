@@ -6,12 +6,14 @@ import { ds } from "../design-system";
 import { controlBase, floatingSurface } from "../ui";
 import * as Icon from "../feather-icons";
 import { buildApiUrl } from "../public-url";
+import { useFragment } from "relay-hooks";
 import { useLiveQuery } from "../hooks/use-live-query";
 import type { TimeOfDay, WeatherType } from "../weather-types";
 import { Levels, SoundEngine } from "./sound-engine";
 import { YouTubePlayer } from "./youtube-player";
 import { localSound, videoSlot, youTubeStatus } from "./local-sound";
 import { soundOutput_Query } from "./__generated__/soundOutput_Query.graphql";
+import { soundOutput_MapFragment$key } from "./__generated__/soundOutput_MapFragment.graphql";
 
 const SoundQuery = graphql`
   query soundOutput_Query @live {
@@ -39,13 +41,20 @@ const SoundQuery = graphql`
         isMuted
       }
     }
-    activeMap {
-      id
-      weatherSettings {
-        type
-        intensity
-        timeOfDay
-      }
+  }
+`;
+
+/**
+ * Reçue de l'écran, jamais demandée ici : une seconde requête sur la carte en
+ * jeu laisserait un instant la première avec une carte incomplète.
+ */
+const MapFragment = graphql`
+  fragment soundOutput_MapFragment on Map {
+    id
+    weatherSettings {
+      type
+      intensity
+      timeOfDay
     }
   }
 `;
@@ -68,7 +77,9 @@ const getFileUrl = (id: string) => buildApiUrl(`/sounds/${id}`);
  */
 export const SoundOutput = (props: {
   screen: SoundScreen;
+  map: soundOutput_MapFragment$key | null;
 }): React.ReactElement | null => {
+  const map = useFragment(MapFragment, props.map);
   const { data } = useLiveQuery<soundOutput_Query>(SoundQuery);
   const local = localSound.use();
   const engineRef = React.useRef<SoundEngine | null>(null);
@@ -91,6 +102,12 @@ export const SoundOutput = (props: {
       engine.close();
     };
   }, [isActive]);
+
+  // après la création du moteur : la vidéo, elle, peut exister avant lui
+  React.useEffect(() => {
+    const engine = engineRef.current;
+    if (engine) engine.onDuck = (factor) => youTube?.setDuck(factor);
+  }, [isActive, youTube]);
 
   // n'importe quel geste débloque le son
   React.useEffect(() => {
@@ -135,7 +152,7 @@ export const SoundOutput = (props: {
       .catch(console.error);
   }, [local.deviceId, isActive]);
 
-  const weather = data?.activeMap?.weatherSettings;
+  const weather = map?.weatherSettings;
   const isWeatherOn = state?.isWeatherOn === true;
   const [type, intensity, timeOfDay] = [
     weather?.type,
@@ -164,6 +181,11 @@ export const SoundOutput = (props: {
   const isDucking = state?.isDucking === true;
   React.useEffect(() => {
     if (!effects) return;
+    // un écran qui prend le relais ne rejoue pas les effets d'avant
+    if (!isActive) {
+      lastEffectRef.current = null;
+      return;
+    }
     const last = lastEffectRef.current;
     // à l'ouverture de la page, on ne rejoue pas ceux d'avant
     if (last !== null) {
@@ -173,29 +195,32 @@ export const SoundOutput = (props: {
           engineRef.current?.playEffect(sound, isDucking)
         );
     }
-    lastEffectRef.current = Math.max(
-      last ?? 0,
-      ...effects.map(({ number }) => number)
-    );
-  }, [effects, isDucking]);
+    // sans garder l'ancien maximum : une sauvegarde restaurée repart plus bas
+    lastEffectRef.current = Math.max(0, ...effects.map((it) => it.number));
+  }, [effects, isDucking, isActive]);
 
   // une autre requête peut annoncer la musique avant que `source` n'arrive ici
   const isMusicKnown = state?.music?.source !== undefined;
   const music = isActive && isMusicKnown ? state?.music ?? null : null;
   const musicKey = music ? `${music.itemId}:${state?.musicRevision}` : "";
-  // la position ne compte qu'au départ : elle avance à chaque réponse
-  const musicRef = React.useRef(music);
-  musicRef.current = music;
+  // la position ne compte qu'au départ. Elle date de la dernière réponse : un
+  // écran dont on remet le son bien plus tard doit rattraper ce temps
+  const receivedAt = React.useMemo(() => Date.now(), [state?.music]);
+  const musicRef = React.useRef({ music, receivedAt });
+  musicRef.current = { music, receivedAt };
   const isPlaying = music?.isPlaying === true;
   React.useEffect(() => {
-    const current = musicRef.current;
+    const { music: current, receivedAt } = musicRef.current;
+    const position =
+      (current?.position ?? 0) +
+      (isPlaying ? (Date.now() - receivedAt) / 1000 : 0);
     engineRef.current?.setMusic(
       current?.kind === "file"
         ? {
             key: musicKey,
             id: current.itemId,
             isPlaying,
-            position: current.position,
+            position,
           }
         : null
     );
@@ -205,7 +230,7 @@ export const SoundOutput = (props: {
         kind: current.kind as "video" | "playlist",
         source: current.source,
         isPlaying,
-        position: current.position,
+        position,
       });
     }
   }, [musicKey, isPlaying, youTube, isActive]);
@@ -224,8 +249,6 @@ export const SoundOutput = (props: {
   const isVideoShown =
     music !== null && music.kind !== "file" && !local.isMuted;
   const setPlayer = React.useCallback((player: YouTubePlayer | null) => {
-    const engine = engineRef.current;
-    if (engine) engine.onDuck = (factor) => player?.setDuck(factor);
     if (!player) setIsVideoBlocked(false);
     setYouTube(player);
   }, []);
@@ -235,7 +258,9 @@ export const SoundOutput = (props: {
     !local.isMuted &&
     ((isVideoShown && isPlaying && isVideoBlocked) ||
       (isEngineBlocked &&
-        ((music?.kind === "file" && isPlaying) ||
+        // choisi exprès par le MJ : débloqué d'avance, le premier effet passe
+        (props.screen !== "dm" ||
+          (music?.kind === "file" && isPlaying) ||
           ambiences !== "" ||
           isWeatherOn)));
 

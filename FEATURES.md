@@ -8,7 +8,8 @@
 
 - **Séances** — préparer, clôturer, relire ; notes de séance et de carte ; une carte rejouée reprend où elle en était ou repart de la préparation ; les PV suivent les héros ; repos de groupe
 - **Combat** — initiative tirée pour tous au lancement (en option, les joueurs lancent la leur) ; ennemis du même nom réunis dans un seul tour ; états avec une durée
-- **Plateau et joueurs séparés** — à l'arrivée, chaque écran choisit ; le plateau s'ouvre en plein écran et son interface ne paraît que si la souris bouge
+- **Plateau et joueurs séparés** — à l'arrivée, chaque écran choisit ; le plateau s'ouvre en plein écran et ses boutons ne paraissent que si la souris bouge. L'ordre du tour, lui, reste affiché en combat
+- **Son** — panneau à droite chez le MJ : vidéos et playlists YouTube collées par leur lien, fichiers importés, favoris, musiques liées aux cartes ou au combat (proposées, jamais lancées seules) ; 10 ambiances et 12 effets fournis ; la météo de la carte s'entend ; sortie au choix chez le MJ, au plateau ou chez tous les joueurs ; cinq volumes séparés, chacun peut être coupé ; la musique baisse pendant un effet ; chaque joueur règle ou coupe son propre écran
 - **Pièces** — polygones révélés d'un clic, abrités de la météo, éclairés, avec une porte qui arrête la vision
 - **Lumières** portées par les tokens ; **PV, états et portraits** ; personnage à terre
 - **Sauvegarde et restauration** depuis l'écran du MJ
@@ -31,16 +32,19 @@
 
 Décidé le 2026-12-27, dans cet ordre.
 
-### 1. Son et ambiance
+### 1. Son : à essayer à la vraie table
 
-- [ ] **Panneau Son à droite** (MJ) : une liste commune de playlists YouTube, avec lecture, pause et volume
-- [ ] **Playlist proposée par carte** : lancer une carte propose la sienne ; rien ne change sans un clic du MJ
-- [ ] **Écran qui joue la musique, au choix du MJ** : le sien ou le plateau projeté. La sortie audio reste celle de l'ordinateur : une page web ne peut pas choisir celle du lecteur YouTube
-- [ ] **Sons de météo automatiques** : pluie, orage et vent suivent la météo de la carte
-- [ ] **Boutons de sons** : taverne, forêt, porte… lancés à la main par-dessus la musique
-- [ ] **Deux volumes** : la musique d'un côté, la météo et les effets de l'autre
+- [ ] **Écouter les ambiances et effets fournis** et corriger ceux qui sonnent mal : fabriqués par le navigateur, ils ont été mesurés, jamais écoutés
+- [ ] **Essayer** sur le vrai projecteur, un vrai téléphone et un iPhone
+- [ ] **Enregistrement de la séance** : vérifier si le micro capte trop la musique
 
-À vérifier avant de coder : le lancement du son sur le plateau (un navigateur exige d'abord un clic), les vidéos dont l'intégration est interdite, les publicités, la licence des sons fournis, et si l'enregistrement de la séance capte la musique.
+Limites connues, imposées par YouTube ou les navigateurs :
+
+- la vidéo YouTube doit rester visible, 200 × 200 px au moins, même au plateau ;
+- YouTube sort toujours sur la sortie habituelle de l'ordinateur. Seuls les sons joués par Navis peuvent viser une autre enceinte, avec Chrome ou Edge et en https ;
+- un écran doit recevoir un clic avant de jouer du son ;
+- sur iPhone, le volume de YouTube se règle avec les boutons de l'appareil ;
+- changer d'écran de sortie relance la playlist à son début.
 
 ### 2. Pièces plus vite tracées
 
