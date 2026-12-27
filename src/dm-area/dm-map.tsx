@@ -149,6 +149,8 @@ import {
   tokenSnapshots,
 } from "../undo-history";
 import { requestMapRender } from "../render-scheduler";
+import { useErrorToast } from "../hooks/use-error-toast";
+import { useOptimisticValue } from "../hooks/use-optimistic-value";
 import { RoomMapTool, RoomToolContext } from "../map-tools/room-map-tool";
 import {
   MapRoom,
@@ -889,6 +891,19 @@ const RoomActionsContext = React.createContext<RoomActionsContextValue>(
   undefined as any
 );
 
+/** Deux listes de même clé disent la même chose, valeurs absentes comprises. */
+const getRoomsKey = (rooms: ReadonlyArray<MapRoom>): string =>
+  JSON.stringify(
+    rooms.map((room) => [
+      room.id,
+      room.name,
+      room.points,
+      room.hasWeather,
+      room.hasLight === true,
+      room.blocksVision === true,
+    ])
+  );
+
 const RoomSettings = (): React.ReactElement => {
   const actions = React.useContext(RoomActionsContext);
 
@@ -897,7 +912,7 @@ const RoomSettings = (): React.ReactElement => {
       <RoomPanelTitle>Pièces</RoomPanelTitle>
       <RoomHint>
         {actions.draftLength === 0
-          ? "Cliquez sur la carte pour poser les coins d'une pièce. Un clic dans une pièce déjà tracée la révèle ou la remasque."
+          ? "Glissez d'un coin à l'autre pour tracer une pièce. Pour une autre forme, cliquez chaque coin. Un clic dans une pièce la révèle ou la remasque. Alt + glisser déplace la carte."
           : actions.draftLength < 3
           ? "Continuez à poser les coins de la pièce."
           : "Recliquez sur le premier coin pour fermer la pièce."}
@@ -1678,7 +1693,12 @@ export const DmMap = (props: {
   const [mapUpdateRooms] = useMutation<dmMap_MapUpdateRoomsMutation>(
     MapUpdateRoomsMutation
   );
-  const rooms = map.rooms as ReadonlyArray<MapRoom>;
+  const showError = useErrorToast();
+  const [rooms, saveRoomsLater] = useOptimisticValue(
+    map.rooms as ReadonlyArray<MapRoom>,
+    getRoomsKey,
+    map.id
+  );
   const [roomDraft, setRoomDraft] = React.useState<
     ReadonlyArray<[number, number]>
   >([]);
@@ -1686,8 +1706,8 @@ export const DmMap = (props: {
     setRoomDraft([]);
   }, [map.id]);
 
-  const saveRooms = (nextRooms: ReadonlyArray<MapRoom>) =>
-    mapUpdateRooms({
+  const saveRooms = (nextRooms: ReadonlyArray<MapRoom>) => {
+    const request = mapUpdateRooms({
       variables: {
         input: {
           mapId: map.id,
@@ -1702,6 +1722,10 @@ export const DmMap = (props: {
         },
       },
     });
+    saveRoomsLater(nextRooms, request).catch(
+      showError("Les pièces n'ont pas été enregistrées.")
+    );
+  };
 
   const createRoom = (points: ReadonlyArray<[number, number]>) => {
     if (points.length < 3) {

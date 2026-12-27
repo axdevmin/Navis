@@ -10,7 +10,7 @@
 - **Combat** — initiative tirée pour tous au lancement (en option, les joueurs lancent la leur) ; ennemis du même nom réunis dans un seul tour ; états avec une durée
 - **Plateau et joueurs séparés** — à l'arrivée, chaque écran choisit ; le plateau s'ouvre en plein écran et ses boutons ne paraissent que si la souris bouge. L'ordre du tour, lui, reste affiché en combat
 - **Son** — panneau à droite chez le MJ : vidéos et playlists YouTube collées par leur lien, fichiers importés, favoris, musiques liées aux cartes ou au combat (proposées, jamais lancées seules) ; 10 ambiances et 12 effets fournis ; la météo de la carte s'entend ; sortie au choix chez le MJ, au plateau ou chez tous les joueurs ; cinq volumes séparés, chacun peut être coupé ; la musique baisse pendant un effet ; chaque joueur règle ou coupe son propre écran
-- **Pièces** — polygones révélés d'un clic, abrités de la météo, éclairés, avec une porte qui arrête la vision
+- **Pièces** — tracées d'un seul geste (rectangle) ou coin par coin, révélées d'un clic, abritées de la météo, éclairées, avec une porte qui arrête la vision
 - **Lumières** portées par les tokens ; **PV, états et portraits** ; personnage à terre
 - **Sauvegarde et restauration** depuis l'écran du MJ
 - **Onglet Bibliothèque**, avec dossiers d'images ; **enregistrement audio** des séances ; **wiki** Outline
@@ -46,21 +46,17 @@ Limites connues, imposées par YouTube ou les navigateurs :
 - sur iPhone, le volume de YouTube se règle avec les boutons de l'appareil ;
 - changer d'écran de sortie relance la playlist à son début.
 
-### 2. Pièces plus vite tracées
-
-- [ ] **Rectangle en un geste** : glisser d'un coin à l'autre crée la pièce. Le tracé point par point reste pour les autres formes
-
-### 3. Cartes en dossiers
+### 2. Cartes en dossiers
 
 - [ ] **Ranger les cartes en dossiers**, par campagne ou par lieu
 - [ ] **Plus d'infos dans la liste** : brouillard, type de média, nombre de tokens
 
-### 4. Effets sur la carte
+### 3. Effets sur la carte
 
 - [ ] **Effets de zone animés** : feu, explosion, foudre, eau, posés par le MJ et gardés avec la carte
 - [ ] **Sceau magique au sol** : rune ou cercle magique, couleur et intensité réglables
 
-### 5. Bulles de dialogue
+### 4. Bulles de dialogue
 
 - [ ] **Bulle au-dessus d'un token** : un texte court, avec une durée réglable
 
