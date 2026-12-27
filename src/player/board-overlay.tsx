@@ -26,7 +26,7 @@ const IDLE_MS = 3000;
 /**
  * Vrai tant qu'une souris ou un doigt vient de bouger. Le plateau est projeté
  * sur la table : à l'ouverture et au repos, rien d'autre que la carte ne doit
- * s'y trouver, ni l'ordre du tour, ni même le curseur.
+ * s'y trouver, pas même le curseur. Seul l'ordre du tour reste, en combat.
  */
 const useIsAwake = () => {
   const [isAwake, setIsAwake] = React.useState(false);
@@ -117,7 +117,6 @@ const useIsFullscreen = () => {
   return isFullscreen;
 };
 
-/** Apparaît et s'efface avec le reste de l'interface. */
 const fading = (p: { isShown: boolean }) => `
   opacity: ${p.isShown ? 1 : 0};
   visibility: ${p.isShown ? "visible" : "hidden"};
@@ -128,8 +127,7 @@ const fading = (p: { isShown: boolean }) => `
   }
 `;
 
-const Top = styled.div<{ isShown: boolean }>`
-  ${fading}
+const Top = styled.div`
   position: absolute;
   top: 16px;
   left: 16px;
@@ -173,7 +171,7 @@ const BarButton = styled.button`
   }
 `;
 
-/** Écran projeté sur la table : la carte, et l'interface si la souris bouge. */
+/** Écran projeté : la carte, l'ordre du tour, et les boutons si la souris bouge. */
 export const BoardOverlay = (props: {
   map: boardOverlay_MapFragment$key | null;
   controlRef: React.MutableRefObject<MapControlInterface | null>;
@@ -194,7 +192,7 @@ export const BoardOverlay = (props: {
   return (
     <>
       {map && showTurns ? (
-        <Top data-layout={layout} isShown={isAwake}>
+        <Top data-layout={layout}>
           <CombatStrip map={map} size="large" layout={layout} />
         </Top>
       ) : null}
