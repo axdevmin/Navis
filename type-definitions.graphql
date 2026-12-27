@@ -540,6 +540,10 @@ A room (polygon) drawn by the DM: revealable in one click, optionally sheltered 
 """
 type MapRoom {
   id: ID!
+
+  """
+  Vide pour les joueurs : un nom de pièce peut tout révéler.
+  """
   name: String!
 
   """

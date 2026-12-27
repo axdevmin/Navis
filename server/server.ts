@@ -167,7 +167,8 @@ export const bootstrapServer = async (
     });
   });
 
-  apiRouter.get("/active-map", requiresPcRole, (req, res) => {
+  // la carte entière, secrets du MJ compris : les joueurs passent par GraphQL
+  apiRouter.get("/active-map", requiresDmRole, (req, res) => {
     let activeMap = null;
     const activeMapId = settings.get("currentMapId");
     if (activeMapId) {

@@ -258,6 +258,10 @@ const AuthenticatedAppShellRenderer: React.FC<{
                 transform: chatPosition.x.to(
                   (value) => `translateX(${value}px)`
                 ),
+                // fermé, le chat ne doit pas recevoir le focus du clavier
+                visibility: chatPosition.x.to((value) =>
+                  value >= chatWidth - 0.5 ? "hidden" : "visible"
+                ),
                 pointerEvents: "none",
               }}
             >

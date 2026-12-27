@@ -255,12 +255,12 @@ module.exports = ({ roleMiddleware, maps, settings, emitter }) => {
     });
   });
 
-  router.get("/map", roleMiddleware.pc, (req, res) => {
+  router.get("/map", roleMiddleware.dm, (req, res) => {
     res.json({
       error: null,
       data: {
         currentMapId: settings.get("currentMapId"),
-        maps: maps.getAll().map((map) => mapForRole(map, req.role)),
+        maps: maps.getAll().map(mapMap),
       },
     });
   });

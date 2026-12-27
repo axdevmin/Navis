@@ -172,7 +172,13 @@ const GraphQLMapRoomType = t.objectType<MapRoom>({
     "A room (polygon) drawn by the DM: revealable in one click, optionally sheltered from the weather.",
   fields: () => [
     t.field({ name: "id", type: t.NonNull(t.ID) }),
-    t.field({ name: "name", type: t.NonNull(t.String) }),
+    t.field({
+      name: "name",
+      description: "Vide pour les joueurs : un nom de pièce peut tout révéler.",
+      type: t.NonNull(t.String),
+      resolve: (source, _, context) =>
+        context.session.role === "admin" ? source.name : "",
+    }),
     t.field({
       name: "points",
       description: "Flat list of polygon vertices [x1, y1, x2, y2, ...].",

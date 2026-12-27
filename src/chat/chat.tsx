@@ -103,6 +103,12 @@ const ChatHeader = styled.div`
   gap: 8px;
   border-bottom: 1px solid ${ds.colors.border};
   flex-shrink: 0;
+
+  /* les trois onglets tiennent sur un téléphone de 320 px */
+  button {
+    padding: 0 4px;
+    gap: 4px;
+  }
 `;
 
 const ChatHeaderTitle = styled.div`
