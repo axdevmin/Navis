@@ -2455,6 +2455,7 @@ export const DmMap = (props: {
                 </UndoBar>
               ) : null}
               <PlayersScreen
+                isDockOpen={isDockOpen}
                 password={props.password}
                 shown={
                   isCurrentMapLive ? "this" : isOtherMapLive ? "other" : "none"

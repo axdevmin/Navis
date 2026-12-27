@@ -99,6 +99,9 @@ const Entry = styled.button<{
   align-items: center;
   gap: ${(p) => (p.size === "large" ? "12px" : "8px")};
   height: 100%;
+  @media (pointer: coarse) {
+    min-height: 44px;
+  }
   padding: ${(p) =>
     p.size === "large" ? "6px 14px 6px 8px" : "4px 9px 4px 5px"};
   border-radius: ${ds.radii.md};

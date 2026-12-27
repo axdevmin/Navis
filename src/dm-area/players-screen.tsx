@@ -10,6 +10,7 @@ import { IsDungeonMasterContext } from "../is-dungeon-master-context";
 import { LazyLoadedMapView } from "../lazy-loaded-map-view";
 import { usePersistedState } from "../hooks/use-persisted-state";
 import { useWindowDimensions } from "../hooks/use-window-dimensions";
+import { DOCK_WIDTH } from "./dm-dock";
 import { PlayerConnection } from "./player-connection";
 import { playersScreen_ActiveMapQuery } from "./__generated__/playersScreen_ActiveMapQuery.graphql";
 
@@ -49,7 +50,7 @@ const LivePlayersMap = () => {
  */
 export type SyncMode = "direct" | "manual";
 
-/** En dessous de cette largeur, l'aperçu mangerait la carte. */
+/** En dessous de cette place, l'aperçu mangerait la carte. */
 const MIN_WIDTH_FOR_PREVIEW = 900;
 
 const usePreviewState = () =>
@@ -61,6 +62,7 @@ const usePreviewState = () =>
 /** Tout ce qui concerne ce que voient les joueurs, au même endroit. */
 export const PlayersScreen = (props: {
   password: string;
+  isDockOpen: boolean;
   /** Les joueurs voient : cette carte, une autre, ou aucune. */
   shown: "this" | "other" | "none";
   /** null : inconnu, la page vient de s'ouvrir. */
@@ -74,7 +76,9 @@ export const PlayersScreen = (props: {
   const [previewState, setPreviewState] = usePreviewState();
   const [isEnlarged, setIsEnlarged] = React.useState(false);
   const { width } = useWindowDimensions();
-  const canPreview = width >= MIN_WIDTH_FOR_PREVIEW && props.shown !== "none";
+  const canPreview =
+    width - (props.isDockOpen ? DOCK_WIDTH : 0) >= MIN_WIDTH_FOR_PREVIEW &&
+    props.shown !== "none";
   const isPreviewShown = canPreview && previewState === "show";
 
   const isUpToDate =

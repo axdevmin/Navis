@@ -99,6 +99,15 @@ const Sheet = styled.div`
     max-width: none;
     transform: none;
   }
+
+  /* téléphone couché : sur le côté, pour laisser la carte visible */
+  @media (max-height: 500px) and (orientation: landscape) {
+    left: auto;
+    right: 8px;
+    bottom: 8px;
+    width: 236px;
+    transform: none;
+  }
 `;
 
 const Surface = styled.div`
@@ -124,7 +133,14 @@ const MyTurn = styled.div`
   font-weight: 700;
   letter-spacing: -0.01em;
 
+  @media (max-height: 500px) and (orientation: landscape) {
+    padding: 8px 10px;
+    font-size: 15px;
+  }
+
   button {
+    flex-shrink: 0;
+    white-space: nowrap;
     height: 44px;
     padding: 0 18px;
     border: none;
@@ -204,6 +220,12 @@ const Actions = styled.div`
   display: flex;
   gap: 6px;
   padding: 12px 14px;
+
+  @media (max-height: 500px) and (orientation: landscape) {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    padding: 10px;
+  }
 `;
 
 const Action = styled.button<{ isActive?: boolean }>`
@@ -254,6 +276,11 @@ const Popup = styled.div`
   right: 0;
   bottom: calc(100% + 8px);
   padding: 5px;
+
+  @media (max-height: 500px) and (orientation: landscape) {
+    right: calc(100% + 8px);
+    bottom: 0;
+  }
 
   @media (max-width: 560px) {
     right: 8px;

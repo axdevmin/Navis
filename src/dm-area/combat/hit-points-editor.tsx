@@ -56,6 +56,10 @@ export const HitPointsEditor = (props: {
     if (value === null) return;
     props.onChange({ hp: Math.min(hpMax, Math.max(0, hp + sign * value)) });
     setAmount("");
+    // rend le clavier à la carte : → passe au tour suivant
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
   };
 
   return (

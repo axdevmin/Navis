@@ -328,7 +328,7 @@ const CategoryTitle = styled.div`
   padding: 8px 14px 4px;
   font-size: 12px;
   font-weight: 500;
-  color: #8c8c93;
+  color: #98989f;
 `;
 
 const TokenGrid = styled.div`
@@ -422,7 +422,7 @@ export const TokenLibrary = (props: { openLibrary: () => void }) => {
       <PanelHeader>
         Glisser sur la carte
         <LibraryButton type="button" onClick={props.openLibrary}>
-          Mes personnages
+          Bibliothèque
         </LibraryButton>
       </PanelHeader>
       {data && data.libraryCharacters.length > 0 ? (

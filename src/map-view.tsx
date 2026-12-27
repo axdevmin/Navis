@@ -2909,7 +2909,6 @@ export const MapView = (props: {
   ]);
 
   const cleanupMapImage = React.useRef<() => void>(() => {});
-  const cleanupFogImage = React.useRef<() => void>(() => {});
 
   const [isAnimating, setIsAnimating] = React.useState(true);
   const isPreview = React.useContext(PlayerPreviewContext) !== null;
@@ -2985,57 +2984,63 @@ export const MapView = (props: {
     }
   }, [isAnimating, mapVideo]);
 
-  const initialFog = React.useRef<boolean>(false);
+  // Le MJ dessine lui-même le brouillard : seul celui de l'ouverture compte.
+  // Les joueurs, eux, suivent chaque envoi.
+  const latestFogUrl = isDungeonMaster
+    ? map.fogProgressImageUrl ?? map.fogLiveImageUrl
+    : isPreview
+    ? // le brouillard qui partira chez les joueurs quand on projettera
+      map.fogProgressImageUrl
+    : map.fogLiveImageUrl;
+  const [initialFogUrl] = useResetState(latestFogUrl, [map.id]);
+  const fogUrl = isDungeonMaster ? initialFogUrl : latestFogUrl;
+  const [isFogMissing, setIsFogMissing] = useResetState(false, [map.id]);
 
   React.useEffect(() => {
-    let fogImageTask: ReturnType<typeof loadImage> | null = null;
-    if (isDungeonMaster) {
-      if (initialFog.current === true) {
-        return;
-      }
-      const url = map.fogProgressImageUrl ?? map.fogLiveImageUrl;
-      if (url) {
-        fogImageTask = loadImage(url);
-      }
-      initialFog.current = true;
-    } else if (isPreview) {
-      // le brouillard qui partira chez les joueurs quand on projettera
-      fogImageTask = map.fogProgressImageUrl
-        ? loadImage(map.fogProgressImageUrl)
-        : null;
-    } else if (map.fogLiveImageUrl) {
-      fogImageTask = loadImage(map.fogLiveImageUrl);
-    }
-
-    if (fogImageTask === null) {
+    if (!fogUrl) {
+      setFogImage(null);
       return;
     }
+    let isDisposed = false;
+    let retryTimer: number | null = null;
+    let task: ReturnType<typeof loadImage> | null = null;
 
-    cleanupFogImage.current = () => {
-      fogImageTask?.cancel();
+    const load = () => {
+      task = loadImage(fogUrl);
+      task.promise.then(
+        (image) => {
+          if (!isDisposed) setFogImage(image);
+        },
+        async () => {
+          if (isDisposed) return;
+          // Un brouillard introuvable n'a rien à cacher ; tout autre échec est
+          // passager, et afficher la carte sans lui la dévoilerait.
+          const response = await fetch(fogUrl).catch(() => null);
+          if (isDisposed) return;
+          if (response?.status === 404) setIsFogMissing(true);
+          else retryTimer = window.setTimeout(load, 2000);
+        }
+      );
     };
+    load();
 
-    fogImageTask.promise
-      .then((fogImage) => {
-        setFogImage(fogImage ?? null);
-      })
-      .catch((err) => {
-        console.error(err);
-      });
+    return () => {
+      isDisposed = true;
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      task?.cancel();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fogUrl]);
 
-    return () => cleanupFogImage.current();
-  }, [
-    map.fogLiveImageUrl,
-    map.fogProgressImageUrl,
-    isDungeonMaster,
-    isPreview,
-  ]);
-
-  // Sans brouillard chargé la carte s'affiche entièrement révélée : elle n'est
-  // « prête » que lorsque celui qui doit la couvrir est arrivé.
-  const isReady =
-    (mapImage !== null || mapVideo !== null) &&
-    (!map.fogLiveImageUrl || fogImage !== null);
+  // Sans son brouillard la carte serait entièrement révélée, et « Envoyer »
+  // enverrait ce vide aux joueurs : rien ne s'affiche avant son arrivée.
+  const isFogReady = !fogUrl || fogImage !== null || isFogMissing;
+  const isReady = (mapImage !== null || mapVideo !== null) && isFogReady;
+  // une fois affichée, la carte reste en place quand un nouveau brouillard arrive
+  const [hasBeenShown, setHasBeenShown] = useResetState(false, [map.id]);
+  React.useEffect(() => {
+    if (isReady) setHasBeenShown(true);
+  }, [isReady, setHasBeenShown]);
   const onReadyRef = React.useRef(props.onReady);
   React.useEffect(() => {
     onReadyRef.current = props.onReady;
@@ -3170,7 +3175,7 @@ export const MapView = (props: {
     );
   }
 
-  return mapImage || mapVideo ? (
+  return isReady || hasBeenShown ? (
     <MapCanvasContainer>
       {canvasContent}
       {isAnimatedMedia && (

@@ -93,6 +93,17 @@ export const DmDock = (props: {
   React.useEffect(() => {
     if (chat.isOpen !== isChatShown) chat.toggle();
   }, [chat, isChatShown]);
+  const chatRef = React.useRef(chat);
+  React.useEffect(() => {
+    chatRef.current = chat;
+  });
+  React.useEffect(
+    // l'écran de préparation cache le panneau : le chat n'est plus lu
+    () => () => {
+      if (chatRef.current.isOpen) chatRef.current.toggle();
+    },
+    []
+  );
 
   const { showSpace } = wikiState;
   React.useEffect(() => {

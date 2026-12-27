@@ -10,7 +10,7 @@ const levaTheme = {
     accent1: "rgba(255,255,255,0.08)",
     accent2: "rgba(255,255,255,0.12)",
     accent3: "rgba(227, 181, 101,0.3)",
-    highlight1: "#8c8c93",
+    highlight1: "#98989f",
     highlight2: "#f2f2f2",
     highlight3: "#e3b565",
     toolTipBackground: "#1c1c1f",

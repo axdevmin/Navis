@@ -175,7 +175,7 @@ export const globalStyles = css`
   }
 
   .chakra-form__label {
-    color: #a0a0a5 !important;
+    color: #a9a9af !important;
     font-size: 12px !important;
     font-weight: 500 !important;
     letter-spacing: 0 !important;
@@ -239,7 +239,7 @@ export const globalStyles = css`
   }
 
   .chakra-popover__close-btn {
-    color: #a0a0a5 !important;
+    color: #a9a9af !important;
   }
 
   .chakra-popover__close-btn:hover {
@@ -278,7 +278,7 @@ export const globalStyles = css`
   }
 
   .chakra-modal__close-btn {
-    color: #a0a0a5 !important;
+    color: #a9a9af !important;
   }
 
   .chakra-modal__close-btn:hover {

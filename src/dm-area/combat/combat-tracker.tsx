@@ -855,15 +855,7 @@ export const CombatTracker = (props: {
                       {participant.name}
                     </Name>
                   )}
-                  {participant.hp != null && participant.hpMax != null ? (
-                    <HitPointsText
-                      type="button"
-                      title="Dégâts et soins"
-                      onClick={toggleExpanded}
-                    >
-                      {participant.hp}/{participant.hpMax}
-                    </HitPointsText>
-                  ) : null}
+                  {/* avant les PV : au survol seul le nom rétrécit, rien ne bouge sous la souris */}
                   <RowActions data-row-actions>
                     <RowActionButton
                       title={participant.isDown ? "Relever" : "Mettre K.O."}
@@ -908,6 +900,15 @@ export const CombatTracker = (props: {
                       <Icon.X boxSize="13px" />
                     </RowActionButton>
                   </RowActions>
+                  {participant.hp != null && participant.hpMax != null ? (
+                    <HitPointsText
+                      type="button"
+                      title="Dégâts et soins"
+                      onClick={toggleExpanded}
+                    >
+                      {participant.hp}/{participant.hpMax}
+                    </HitPointsText>
+                  ) : null}
                   <InitiativeInput
                     // change de valeur quand le serveur la change
                     key={participant.initiative}

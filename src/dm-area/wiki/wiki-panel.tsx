@@ -594,6 +594,14 @@ const Header = styled.div`
     flex-shrink: 0;
     color: ${ds.colors.textMuted};
   }
+
+  &:focus-within {
+    border-bottom-color: ${ds.colors.accent};
+  }
+
+  &:focus-within > svg {
+    color: ${ds.colors.accent};
+  }
 `;
 
 const HeaderTitle = styled.div`
@@ -616,7 +624,10 @@ const Input = styled.input`
   min-width: 0;
   height: 28px;
   border: none;
-  outline: none !important;
+  /* le cadre de focus est sur toute la ligne de recherche */
+  &&&:focus-visible {
+    outline: none !important;
+  }
   background: transparent;
   color: ${ds.colors.textPrimary};
   font-family: ${ds.font.sans};

@@ -27,8 +27,8 @@ export const ds = {
     accentBorder: "rgba(227,181,101,0.38)",
 
     textPrimary: "#f2f2f2",
-    textSecondary: "#a0a0a5",
-    textMuted: "#8c8c93",
+    textSecondary: "#a9a9af",
+    textMuted: "#98989f",
     textAccent: "#e3b565",
     /** Texte posé sur un fond laiton : encre sombre pour le contraste. */
     onAccent: "#1b1405",
