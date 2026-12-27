@@ -206,7 +206,6 @@ const CurrentSession = (
   // l'ordre demandé s'affiche sans attendre la réponse du serveur
   const [pendingIds, setPendingIds] =
     React.useState<ReadonlyArray<string> | null>(null);
-  React.useEffect(() => setPendingIds(null), [data]);
   const [selectedId, setSelectedId] = React.useState(props.loadedMapId);
   const [isAdding, setIsAdding] = React.useState(false);
   const [isPreviewing, setIsPreviewing] = React.useState(false);
@@ -216,15 +215,30 @@ const CurrentSession = (
   const scenes = pendingIds
     ? pendingIds.flatMap((id) => saved.filter((scene) => scene.id === id))
     : saved;
-  const ids = scenes.map((scene) => scene.id);
+  // une carte tout juste choisie compte déjà, même si le serveur ne l'a pas
+  // encore renvoyée : sinon le clic suivant l'effacerait
+  const ids = pendingIds ?? saved.map((scene) => scene.id);
+  const savedKey = saved.map((scene) => scene.id).join(" ");
+  React.useEffect(() => {
+    // une réponse à une demande plus ancienne ne remplace pas la dernière
+    setPendingIds((current) =>
+      current?.join(" ") === savedKey ? null : current
+    );
+  }, [savedKey, pendingIds]);
   const save = (mapIds: ReadonlyArray<string>) => {
     setPendingIds(mapIds);
-    updateScenes({ variables: { input: { mapIds: [...mapIds] } } }).catch(
-      (error) => {
-        console.error(error);
-        setPendingIds(null);
-      }
-    );
+    const forget = () =>
+      setPendingIds((current) => (current === mapIds ? null : current));
+    updateScenes({ variables: { input: { mapIds: [...mapIds] } } })
+      .then(() => {
+        // si le serveur a gardé autre chose (carte supprimée entre-temps),
+        // c'est lui qui a raison, une fois sa réponse arrivée
+        window.setTimeout(forget, 2000);
+      })
+      .catch((error) => {
+        forget();
+        showError("Les scènes n'ont pas été enregistrées.")(error);
+      });
   };
   const move = (id: string, index: number) => {
     if (index < 0 || index >= ids.length) return;
@@ -526,9 +540,12 @@ const ScenePicker = (props: {
                   key={map.id}
                   type="button"
                   aria-pressed={isScene}
-                  onClick={() =>
-                    isScene ? props.onRemove(map.id) : props.onAdd(map.id)
-                  }
+                  onClick={(ev) => {
+                    // le second clic d'un double-clic annulerait le premier
+                    if (ev.detail > 1) return;
+                    if (isScene) props.onRemove(map.id);
+                    else props.onAdd(map.id);
+                  }}
                 >
                   <Picture>
                     <Thumbnail
