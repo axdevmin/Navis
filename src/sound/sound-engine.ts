@@ -32,6 +32,27 @@ type Playing = { voice: EngineVoice; fader: GainNode };
 /** Le curseur est une sensation, pas une puissance : on l'élève au carré. */
 export const toLoudness = (volume: number) => volume * volume;
 
+/** Intact jusqu'ici ; plus fort, le son s'arrondit sans jamais dépasser 1. */
+const CEILING_START = 0.8;
+/** Arrondit les crêtes trop brèves pour le limiteur, au lieu de les trancher. */
+const createCeiling = (ctx: AudioContext): AudioNode => {
+  // la courbe ne couvre que -1 à 1 : le son y entre à moitié de sa hauteur
+  const input = ctx.createGain();
+  input.gain.value = 0.5;
+  const shaper = ctx.createWaveShaper();
+  const room = 1 - CEILING_START;
+  shaper.curve = Float32Array.from({ length: 4097 }, (_, index) => {
+    const value = (index / 2048 - 1) * 2;
+    const excess = Math.abs(value) - CEILING_START;
+    return excess <= 0
+      ? value
+      : Math.sign(value) * (CEILING_START + room * Math.tanh(excess / room));
+  });
+  input.connect(shaper);
+  shaper.connect(ctx.destination);
+  return input;
+};
+
 const canPickOutput = () =>
   typeof AudioContext !== "undefined" && "setSinkId" in AudioContext.prototype;
 
@@ -64,7 +85,7 @@ export class SoundEngine {
     limiter.knee.value = 0;
     limiter.ratio.value = 20;
     limiter.attack.value = 0.002;
-    limiter.connect(ctx.destination);
+    limiter.connect(createCeiling(ctx));
     const create = (output: AudioNode) => {
       const bus = ctx.createGain();
       bus.gain.value = 0;
