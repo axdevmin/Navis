@@ -83,41 +83,75 @@ export const globalStyles = css`
     background: rgba(255, 255, 255, 0.22);
   }
 
-  /* Range inputs */
+  /* Curseurs : rail gris bien visible, partie parcourue en laiton */
   input[type="range"] {
+    --rail: rgba(255, 255, 255, 0.36);
+    --thumb: 14px;
+    /* le centre de la poignée ne va pas jusqu'aux bords du rail */
+    --reach: calc(var(--part, 0) * (100% - var(--thumb)) + var(--thumb) / 2);
     height: 20px;
     -webkit-appearance: none;
+    appearance: none;
     margin: 4px 0;
     width: 100%;
     background: transparent;
+    cursor: pointer;
   }
 
   input[type="range"]::-webkit-slider-runnable-track {
     width: 100%;
-    height: 3px;
-    cursor: pointer;
-    background: rgba(255, 255, 255, 0.1);
+    height: 4px;
+    background: linear-gradient(
+      to right,
+      #e3b565 var(--reach),
+      var(--rail) var(--reach)
+    );
+    border-radius: 9999px;
+  }
+
+  input[type="range"]::-moz-range-track {
+    height: 4px;
+    background: var(--rail);
+    border-radius: 9999px;
+  }
+
+  input[type="range"]::-moz-range-progress {
+    height: 4px;
+    background: #e3b565;
     border-radius: 9999px;
   }
 
   input[type="range"]::-webkit-slider-thumb {
-    height: 14px;
-    width: 14px;
+    height: var(--thumb);
+    width: var(--thumb);
     border-radius: 50%;
-    background: #e3b565;
-    cursor: pointer;
+    background: #f4f4f5;
     -webkit-appearance: none;
-    margin-top: -5.5px;
-    box-shadow: 0 0 6px rgba(227, 181, 101, 0.5);
+    margin-top: -5px;
+    /* un anneau sombre détache la poignée de son rail */
+    box-shadow: 0 0 0 2px rgba(20, 20, 22, 0.9);
     transition: transform 0.15s ease;
+  }
+
+  input[type="range"]::-moz-range-thumb {
+    height: var(--thumb);
+    width: var(--thumb);
+    border: 0;
+    border-radius: 50%;
+    background: #f4f4f5;
+    box-shadow: 0 0 0 2px rgba(20, 20, 22, 0.9);
+  }
+
+  input[type="range"]:hover {
+    --rail: rgba(255, 255, 255, 0.48);
   }
 
   input[type="range"]::-webkit-slider-thumb:hover {
     transform: scale(1.15);
   }
 
-  input[type="range"]:focus::-webkit-slider-runnable-track {
-    background: rgba(255, 255, 255, 0.15);
+  input[type="range"]:focus-visible::-webkit-slider-thumb {
+    box-shadow: 0 0 0 2px rgba(20, 20, 22, 0.9), 0 0 0 4px #e3b565;
   }
 
   .no-focus-outline *:focus {

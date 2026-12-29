@@ -15,6 +15,7 @@ import { YouTubePlayer } from "./youtube-player";
 import {
   isWeatherQuiet,
   localSound,
+  videoDuration,
   videoError,
   videoSlot,
 } from "./local-sound";
@@ -333,6 +334,7 @@ const YouTubeWindow = (props: {
     const player = new YouTubePlayer(hostRef.current, {
       onError: videoError.set,
       onBlocked,
+      onDuration: (videoId, seconds) => videoDuration.set({ videoId, seconds }),
     });
     onPlayer(player);
     return () => {

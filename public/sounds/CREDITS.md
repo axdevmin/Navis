@@ -18,10 +18,10 @@ et Internet Archive, sous la mention
 | camp, fire, forge  | campfire by marley lagoon                                                                           | Jeremy Hegge   | [aporee_40321_46050](https://archive.org/details/aporee_40321_46050) |
 | camp, night, swamp | Hundreds of crickets (close recording)                                                              | Felix BLUME    | [aporee_45358_51509](https://archive.org/details/aporee_45358_51509) |
 | cave               | Madeira, Levada do Norte - cave                                                                     | maciej janasik | [aporee_28106_32385](https://archive.org/details/aporee_28106_32385) |
-| chains, temple     | chapel ambience                                                                                     | john grzinich  | [aporee_41682_47522](https://archive.org/details/aporee_41682_47522) |
+| temple             | chapel ambience                                                                                     | john grzinich  | [aporee_41682_47522](https://archive.org/details/aporee_41682_47522) |
 | children           | children playing                                                                                    | voir la page   | [aporee_33443_38470](https://archive.org/details/aporee_33443_38470) |
 | conversation       | Restaurant « Cafè Madrid », cour                                                                    | oriolus        | [aporee_18372_21337](https://archive.org/details/aporee_18372_21337) |
-| creaks, wind       | Chacaltaya - Wind singing in an old tube on the top of the mountain                                 | Felix BLUME    | [aporee_41780_47631](https://archive.org/details/aporee_41780_47631) |
+| wind               | Chacaltaya - Wind singing in an old tube on the top of the mountain                                 | Felix BLUME    | [aporee_41780_47631](https://archive.org/details/aporee_41780_47631) |
 | crowd              | Restaurant Atmosphere (crowded)                                                                     | Felix BLUME    | [aporee_39392_45021](https://archive.org/details/aporee_39392_45021) |
 | crowd              | The Lamb Pub, London.                                                                               | Toby Cottrell  | [aporee_37009_42409](https://archive.org/details/aporee_37009_42409) |
 | forest             | forest ambience at the pond                                                                         | maciej janasik | [aporee_44275_50350](https://archive.org/details/aporee_44275_50350) |
@@ -65,39 +65,47 @@ Sous licence [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
 
 Bruitages de cinéma confiés à l'université de Californie du Sud (USC) :
 
-| Sert à         | Collection                         | Page                                                                                             |
-| -------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------ |
-| bell, temple   | Gold Tape — 19 20 Bells Buzzers    | [GOLD_TAPE_19_20_Bells_Buzzers](https://archive.org/details/GOLD_TAPE_19_20_Bells_Buzzers)       |
-| breath, scream | Red Library — Voices Men 1         | [Red_Library_Voices_Men_1](https://archive.org/details/Red_Library_Voices_Men_1)                 |
-| chains         | Red Library — Metal                | [Red_Library_Metal](https://archive.org/details/Red_Library_Metal)                               |
-| creaks         | Gold Tape — 27 Creaks              | [GOLD_TAPE_27_Creaks](https://archive.org/details/GOLD_TAPE_27_Creaks)                           |
-| creaks         | Red Library — Foley Props 3        | [Red_Library_Foley_Props_3](https://archive.org/details/Red_Library_Foley_Props_3)               |
-| door, knock    | Gold Tape — 31 Doors               | [GOLD_TAPE_31_Doors](https://archive.org/details/GOLD_TAPE_31_Doors)                             |
-| draw           | Red Library — Weapons Swords       | [Red_Library_Weapons_Swords](https://archive.org/details/Red_Library_Weapons_Swords)             |
-| explosion      | Gold Tape — 33 Explosions and War  | [GOLD_TAPE_33_Explosions_and_War](https://archive.org/details/GOLD_TAPE_33_Explosions_and_War)   |
-| glass          | Red Library — Crashes              | [Red_Library_Crashes](https://archive.org/details/Red_Library_Crashes)                           |
-| growl, roar    | SSE Library — ANIMALS              | [SSE_Library_ANIMALS](https://archive.org/details/SSE_Library_ANIMALS)                           |
-| horn           | Red Library — Bells Horns Whistles | [Red_Library_Bells_Horns_Whistles](https://archive.org/details/Red_Library_Bells_Horns_Whistles) |
-| impact         | Gold Tape — 24 Body Falls          | [GOLD_TAPE_24_Body_Falls](https://archive.org/details/GOLD_TAPE_24_Body_Falls)                   |
-| impact         | Red Library — Fights               | [Red_Library_Fights](https://archive.org/details/Red_Library_Fights)                             |
-| lock           | Red Library — Doors                | [Red_Library_Doors](https://archive.org/details/Red_Library_Doors)                               |
-| roar           | Red Library — Animals Misc         | [Red_Library_Animals_Misc](https://archive.org/details/Red_Library_Animals_Misc)                 |
-| roar           | SSE Library — CREATURES            | [SSE_Library_CREATURES](https://archive.org/details/SSE_Library_CREATURES)                       |
-| scream         | Red Library — Voices Women         | [Red_Library_Voices_Women](https://archive.org/details/Red_Library_Voices_Women)                 |
-| ship           | Red Library — Creaks               | [Red_Library_Creaks](https://archive.org/details/Red_Library_Creaks)                             |
-| whispers       | Gold Tape — 28 29 30 Crowds        | [GOLD_TAPE_28_29_30_Crowds](https://archive.org/details/GOLD_TAPE_28_29_30_Crowds)               |
+| Sert à              | Collection                         | Page                                                                                             |
+| ------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------ |
+| bell, temple        | Gold Tape — 19 20 Bells Buzzers    | [GOLD_TAPE_19_20_Bells_Buzzers](https://archive.org/details/GOLD_TAPE_19_20_Bells_Buzzers)       |
+| breath, scream      | Red Library — Voices Men 1         | [Red_Library_Voices_Men_1](https://archive.org/details/Red_Library_Voices_Men_1)                 |
+| chains              | Red Library — Metal                | [Red_Library_Metal](https://archive.org/details/Red_Library_Metal)                               |
+| creaks              | Gold Tape — 27 Creaks              | [GOLD_TAPE_27_Creaks](https://archive.org/details/GOLD_TAPE_27_Creaks)                           |
+| creaks              | Red Library — Foley Props 3        | [Red_Library_Foley_Props_3](https://archive.org/details/Red_Library_Foley_Props_3)               |
+| door, knock         | Gold Tape — 31 Doors               | [GOLD_TAPE_31_Doors](https://archive.org/details/GOLD_TAPE_31_Doors)                             |
+| draw, shield        | Red Library — Weapons Swords       | [Red_Library_Weapons_Swords](https://archive.org/details/Red_Library_Weapons_Swords)             |
+| explosion, fireball | Gold Tape — 33 Explosions and War  | [GOLD_TAPE_33_Explosions_and_War](https://archive.org/details/GOLD_TAPE_33_Explosions_and_War)   |
+| arrow, bow, volley  | SSE Library — WEAPONS              | [SSE_Library_WEAPONS](https://archive.org/details/SSE_Library_WEAPONS)                           |
+| volley              | Gold Tape — 39 Miscellaneous       | [GOLD_TAPE_39_Miscellaneous](https://archive.org/details/GOLD_TAPE_39_Miscellaneous)             |
+| fireball            | SSE Library — FIRE                 | [SSE_Library_FIRE](https://archive.org/details/SSE_Library_FIRE)                                 |
+| horse               | Gold Tape — 38 Horses              | [GOLD_TAPE_38_Horses](https://archive.org/details/GOLD_TAPE_38_Horses)                           |
+| horse               | Red Library — Animals Horses 1     | [Red_Library_Animals_Horses_1](https://archive.org/details/Red_Library_Animals_Horses_1)         |
+| rockfall            | Gold Tape — 43 Seismic Effects     | [GOLD_TAPE_43_Seismic_Effects](https://archive.org/details/GOLD_TAPE_43_Seismic_Effects)         |
+| rockfall            | SSE Library — ROCKS                | [SSE_Library_ROCKS](https://archive.org/details/SSE_Library_ROCKS)                               |
+| glass               | Red Library — Crashes              | [Red_Library_Crashes](https://archive.org/details/Red_Library_Crashes)                           |
+| growl, roar         | SSE Library — ANIMALS              | [SSE_Library_ANIMALS](https://archive.org/details/SSE_Library_ANIMALS)                           |
+| horn                | Red Library — Bells Horns Whistles | [Red_Library_Bells_Horns_Whistles](https://archive.org/details/Red_Library_Bells_Horns_Whistles) |
+| impact              | Gold Tape — 24 Body Falls          | [GOLD_TAPE_24_Body_Falls](https://archive.org/details/GOLD_TAPE_24_Body_Falls)                   |
+| impact              | Red Library — Fights               | [Red_Library_Fights](https://archive.org/details/Red_Library_Fights)                             |
+| lock                | Red Library — Doors                | [Red_Library_Doors](https://archive.org/details/Red_Library_Doors)                               |
+| roar                | Red Library — Animals Misc         | [Red_Library_Animals_Misc](https://archive.org/details/Red_Library_Animals_Misc)                 |
+| roar                | SSE Library — CREATURES            | [SSE_Library_CREATURES](https://archive.org/details/SSE_Library_CREATURES)                       |
+| scream              | Red Library — Voices Women         | [Red_Library_Voices_Women](https://archive.org/details/Red_Library_Voices_Women)                 |
+| ship                | Red Library — Creaks               | [Red_Library_Creaks](https://archive.org/details/Red_Library_Creaks)                             |
+| whispers            | Gold Tape — 28 29 30 Crowds        | [GOLD_TAPE_28_29_30_Crowds](https://archive.org/details/GOLD_TAPE_28_29_30_Crowds)               |
 
 [The Designer's Choice](https://archive.org/details/Designers-Choice-Collection-Weapons),
 de Nicholas A. Judy :
 
-| Sert à     | Collection | Page                                                                                                   |
-| ---------- | ---------- | ------------------------------------------------------------------------------------------------------ |
-| chains     | Chains     | [Designers-Choice-Collection-Chains](https://archive.org/details/Designers-Choice-Collection-Chains)   |
-| door, lock | Doors      | [Designers-Choice-Collection-Doors](https://archive.org/details/Designers-Choice-Collection-Doors)     |
-| gasp       | Human      | [Designers-Choice-Collection-Human](https://archive.org/details/Designers-Choice-Collection-Human)     |
-| laughter   | Voices     | [Designers-Choice-Collection-Voices](https://archive.org/details/Designers-Choice-Collection-Voices)   |
-| music-box  | Musical    | [Designers-Choice-Collection-Musical](https://archive.org/details/Designers-Choice-Collection-Musical) |
-| sword      | Weapons    | [Designers-Choice-Collection-Weapons](https://archive.org/details/Designers-Choice-Collection-Weapons) |
+| Sert à        | Collection | Page                                                                                                       |
+| ------------- | ---------- | ---------------------------------------------------------------------------------------------------------- |
+| bones         | Creatures  | [Designers-Choice-Collection-Creatures](https://archive.org/details/Designers-Choice-Collection-Creatures) |
+| chains        | Chains     | [Designers-Choice-Collection-Chains](https://archive.org/details/Designers-Choice-Collection-Chains)       |
+| door, lock    | Doors      | [Designers-Choice-Collection-Doors](https://archive.org/details/Designers-Choice-Collection-Doors)         |
+| gasp          | Human      | [Designers-Choice-Collection-Human](https://archive.org/details/Designers-Choice-Collection-Human)         |
+| laughter      | Voices     | [Designers-Choice-Collection-Voices](https://archive.org/details/Designers-Choice-Collection-Voices)       |
+| music-box     | Musical    | [Designers-Choice-Collection-Musical](https://archive.org/details/Designers-Choice-Collection-Musical)     |
+| shield, sword | Weapons    | [Designers-Choice-Collection-Weapons](https://archive.org/details/Designers-Choice-Collection-Weapons)     |
 
 Partagés sur [Freesound](https://freesound.org), repris du corpus
 [FSD50K](https://zenodo.org/records/4060432) :
@@ -106,11 +114,15 @@ Partagés sur [Freesound](https://freesound.org), repris du corpus
 | --------- | ------------------------------------ | ---------------------------- | --------------------------------------------------------- |
 | applause  | Small Crowd Applause 1               | snakebarney                  | [freesound.org/s/138113](https://freesound.org/s/138113/) |
 | applause  | Theatre Applause.wav                 | makosan                      | [freesound.org/s/135191](https://freesound.org/s/135191/) |
+| bow       | Arrow Loose.wav                      | saturdaysoundguy             | [freesound.org/s/394185](https://freesound.org/s/394185/) |
+| bow       | Longbow Release 1.wav                | saturdaysoundguy             | [freesound.org/s/394178](https://freesound.org/s/394178/) |
 | cheers    | Crowd Cheering                       | SoundsExciting               | [freesound.org/s/365132](https://freesound.org/s/365132/) |
 | cheers    | Medium crowd cheering 01             | misjoc                       | [freesound.org/s/400587](https://freesound.org/s/400587/) |
 | clock     | Old clock tick-tock                  | Duasun                       | [freesound.org/s/323626](https://freesound.org/s/323626/) |
 | draw      | Drawing a sword                      | Denys                        | [freesound.org/s/394338](https://freesound.org/s/394338/) |
 | explosion | Explosion_002.mp3                    | cydon                        | [freesound.org/s/268556](https://freesound.org/s/268556/) |
+| fireball  | Short-Fireball-Woosh.flac            | wjl                          | [freesound.org/s/267887](https://freesound.org/s/267887/) |
+| fireball  | flamewind.wav                        | scarbelly25                  | [freesound.org/s/33943](https://freesound.org/s/33943/)   |
 | footsteps | male-foot-walk-marble-stereo.aif     | ragamuffin                   | [freesound.org/s/118985](https://freesound.org/s/118985/) |
 | forge     | 04_hammering_into_the_anvil.wav      | 14F_Panska_Dittrichova_Diana | [freesound.org/s/420102](https://freesound.org/s/420102/) |
 | forge     | Hammer hitting an anvil              | draftcraft                   | [freesound.org/s/434339](https://freesound.org/s/434339/) |

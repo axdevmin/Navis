@@ -54,6 +54,12 @@ export const isWeatherQuiet = createSharedValue<boolean>(false);
 /** Ce qui empêche la vidéo du MJ de se lire ; null : tout va bien. */
 export const videoError = createSharedValue<string | null>(null);
 
+/** Durée de la vidéo que lit le MJ, quand son lecteur l'a dite. */
+export const videoDuration = createSharedValue<{
+  videoId: string;
+  seconds: number;
+} | null>(null);
+
 /** Où loger la vidéo : le dernier emplacement ouvert. */
 export const videoSlot = createSharedValue<HTMLElement | null>(null);
 let openSlots: Array<HTMLElement> = [];

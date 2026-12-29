@@ -16,7 +16,7 @@ export type PointerDrag = {
 };
 
 /** Position dans l'image, même quand le pointeur est sorti de la carte. */
-const clientToImage = (
+export const clientToImage = (
   mapContext: SharedMapToolState,
   canvas: Element,
   [x, y]: Point

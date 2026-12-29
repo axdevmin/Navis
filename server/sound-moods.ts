@@ -37,8 +37,8 @@ const STARTERS: ReadonlyArray<Omit<SoundMood, "musicId">> = [
   {
     id: "dungeon",
     name: "Donjon",
-    ambiences: ["cave", "footsteps"],
-    volumes: { footsteps: 0.4 },
+    ambiences: ["cave", "dread"],
+    volumes: { dread: 0.4 },
   },
   { id: "battle", name: "Combat", ambiences: ["war-drums"] },
   {
@@ -60,16 +60,16 @@ const STARTERS: ReadonlyArray<Omit<SoundMood, "musicId">> = [
     volumes: { prayer: 0.5 },
   },
   {
-    id: "jail",
-    name: "Cachot",
-    ambiences: ["chains", "cave"],
-    volumes: { cave: 0.5 },
+    id: "marsh",
+    name: "Marécage",
+    ambiences: ["swamp", "insects"],
+    volumes: { insects: 0.35 },
   },
   {
     id: "haunted",
     name: "Maison hantée",
-    ambiences: ["creaks", "clock", "whispers"],
-    volumes: { whispers: 0.4 },
+    ambiences: ["clock", "whispers", "music-box"],
+    volumes: { whispers: 0.4, "music-box": 0.45 },
   },
   {
     id: "tempest",
@@ -83,29 +83,42 @@ export const DEFAULT_MOODS: ReadonlyArray<SoundMood> = STARTERS.map((mood) => ({
   musicId: null,
 }));
 
-/** Sons retirés de Navis, et celui qui les remplace dans ce que le MJ a gardé. */
-const RETIRED_SOUNDS: ReadonlyMap<string, string> = new Map([
+/**
+ * Ambiances retirées de Navis, et celle qui les remplace dans ce que le MJ a
+ * gardé ; `null` : devenue un bruitage, elle ne tourne plus en fond.
+ */
+const RETIRED_SOUNDS: ReadonlyMap<string, string | null> = new Map([
   ["next-room", "conversation"],
   ["racing-heart", "heartbeat"],
   ["rumble", "dread"],
+  ["footsteps", null],
+  ["chains", null],
+  ["creaks", null],
 ]);
-const renew = (sound: string) => RETIRED_SOUNDS.get(sound) ?? sound;
+const renew = (sound: string): string | null => {
+  const other = RETIRED_SOUNDS.get(sound);
+  return other === undefined ? sound : other;
+};
 
 /** Sans doublon : un son et son remplaçant pouvaient jouer ensemble. */
 export const renewSounds = (sounds: ReadonlyArray<string>): Array<string> =>
-  Array.from(new Set(sounds.map(renew)));
+  Array.from(new Set(sounds.map(renew))).filter(
+    (sound): sound is string => sound !== null
+  );
 
 /** Le volume que le MJ avait déjà donné au remplaçant reste le bon. */
 export const renewVolumes = (
   volumes: Record<string, number>
-): Record<string, number> => ({
-  ...Object.fromEntries(
-    Object.entries(volumes).map(([sound, volume]) => [renew(sound), volume])
-  ),
-  ...Object.fromEntries(
-    Object.entries(volumes).filter(([sound]) => !RETIRED_SOUNDS.has(sound))
-  ),
-});
+): Record<string, number> => {
+  const renewed: Record<string, number> = {};
+  for (const [sound, volume] of Object.entries(volumes)) {
+    const other = renew(sound);
+    if (other !== null && (other === sound || !(other in volumes))) {
+      renewed[other] = volume;
+    }
+  }
+  return renewed;
+};
 
 type Heard = { musicId: string | null; ambiences: ReadonlyArray<string> };
 

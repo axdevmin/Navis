@@ -5,6 +5,7 @@ import { useMutation } from "relay-hooks";
 import { ds } from "../design-system";
 import { controlBase } from "../ui";
 import * as Icon from "../feather-icons";
+import { Range } from "../range";
 import { ToggleRow } from "../token-inspector";
 import { useErrorToast } from "../hooks/use-error-toast";
 import { useOptimisticValue } from "../hooks/use-optimistic-value";
@@ -41,13 +42,25 @@ const UpdateMutation = graphql`
 const TYPES: Array<{
   id: MapEffectType;
   label: string;
+  /** Dans une phrase : « Cliquez pour poser… ». */
+  article: string;
   icon: typeof Icon.Flame;
 }> = [
-  { id: "fire", label: "Feu", icon: Icon.Flame },
-  { id: "explosion", label: "Explosion", icon: Icon.Burst },
-  { id: "lightning", label: "Foudre", icon: Icon.CloudLightning },
-  { id: "water", label: "Eau", icon: Icon.Droplet },
-  { id: "seal", label: "Sceau", icon: Icon.Seal },
+  { id: "fire", label: "Feu", article: "le feu", icon: Icon.Flame },
+  {
+    id: "explosion",
+    label: "Explosion",
+    article: "l'explosion",
+    icon: Icon.Burst,
+  },
+  {
+    id: "lightning",
+    label: "Foudre",
+    article: "la foudre",
+    icon: Icon.CloudLightning,
+  },
+  { id: "water", label: "Eau", article: "l'eau", icon: Icon.Droplet },
+  { id: "seal", label: "Sceau", article: "le sceau", icon: Icon.Seal },
 ];
 
 const SEAL_COLORS: Array<{ color: string; label: string }> = [
@@ -75,8 +88,9 @@ const getKey = (effects: ReadonlyArray<MapEffect>): string =>
   );
 
 export type EffectsEditor = EffectToolContextValue & {
-  type: MapEffectType;
-  setType: (type: MapEffectType) => void;
+  /** Celui que posera le prochain clic ; `null` : aucun. */
+  type: MapEffectType | null;
+  setType: (type: MapEffectType | null) => void;
   /** Montre une valeur sans l'enregistrer : le curseur est encore tenu. */
   tryOut: (id: string, patch: Partial<MapEffect>) => void;
   remove: (id: string) => void;
@@ -88,6 +102,8 @@ export const useEffectsEditor = (map: {
   id: string;
   effects: ReadonlyArray<MapEffect> | undefined;
   cellSize: number;
+  /** Rend la main à l'outil de déplacement. */
+  close: () => void;
 }): EffectsEditor => {
   const [mutate] = useMutation<effectSettings_UpdateMutation>(UpdateMutation);
   const showError = useErrorToast();
@@ -97,7 +113,7 @@ export const useEffectsEditor = (map: {
     getKey,
     map.id
   );
-  const [type, setType] = React.useState<MapEffectType>("fire");
+  const [type, setType] = React.useState<MapEffectType | null>(null);
   const [selectedId, select] = React.useState<string | null>(null);
   const [trial, setTrial] = React.useState<{
     id: string;
@@ -105,6 +121,7 @@ export const useEffectsEditor = (map: {
   } | null>(null);
   React.useEffect(() => {
     select(null);
+    setType(null);
     setTrial(null);
   }, [map.id]);
 
@@ -147,14 +164,16 @@ export const useEffectsEditor = (map: {
     selectedId: effects.some(({ id }) => id === selectedId) ? selectedId : null,
     select,
     type,
+    isPlacing: type !== null,
     setType: (type) => {
       setType(type);
       select(null);
     },
+    close: map.close,
     cellSize: map.cellSize,
     createDraft: (x, y, radius) => ({
       id: "nouveau",
-      type,
+      type: type ?? "fire",
       x: round(x),
       y: round(y),
       radius: round(Math.max(map.cellSize / 4, radius ?? map.cellSize * 2)),
@@ -172,6 +191,8 @@ export const useEffectsEditor = (map: {
       const id = randomHash();
       save([...saved, { ...effect, id }]);
       select(id);
+      // un seul par choix : le clic suivant ne doit pas en poser un autre
+      setType(null);
     },
     update: (id, patch) =>
       save(
@@ -203,8 +224,39 @@ export const EffectSettings = (): React.ReactElement => {
   const editor = React.useContext(EffectsEditorContext);
   const selected =
     editor.effects.find(({ id }) => id === editor.selectedId) ?? null;
+  const placed = TYPES.find(({ id }) => id === editor.type);
+  const panelRef = React.useRef<HTMLDivElement>(null);
+  const editorRef = React.useRef(editor);
+  React.useEffect(() => {
+    editorRef.current = editor;
+  });
+  // refermé, l'outil ne garde ni choix ni sélection pour la fois suivante
+  React.useEffect(() => () => editorRef.current.setType(null), []);
+  React.useEffect(() => {
+    const onMouseDown = ({ target }: MouseEvent) => {
+      if (!(target instanceof Element)) return;
+      // sur la carte, c'est l'outil qui décide : poser, prendre ou fermer
+      if (target instanceof HTMLCanvasElement) return;
+      const item = panelRef.current?.closest("li");
+      if (item?.contains(target) || target.closest("[data-radix-portal]")) {
+        return;
+      }
+      editorRef.current.close();
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape" || ev.defaultPrevented) return;
+      if (editorRef.current.type) editorRef.current.setType(null);
+      else editorRef.current.close();
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
   return (
-    <Panel onKeyDown={(ev) => ev.stopPropagation()}>
+    <Panel ref={panelRef}>
       <Types role="radiogroup" aria-label="Effet à poser">
         {TYPES.map(({ id, label, icon: TypeIcon }) => (
           <Type
@@ -212,20 +264,26 @@ export const EffectSettings = (): React.ReactElement => {
             type="button"
             role="radio"
             aria-checked={editor.type === id}
-            onClick={() => editor.setType(id)}
+            onClick={() => editor.setType(editor.type === id ? null : id)}
           >
             <TypeIcon boxSize="18px" />
             {label}
           </Type>
         ))}
       </Types>
-      {selected ? (
+      {placed ? (
+        <Hint role="status">
+          <strong>Cliquez sur la carte pour poser {placed.article}.</strong>
+          Maintenez et glissez pour choisir sa taille. Échap pour annuler.
+        </Hint>
+      ) : selected ? (
         <Selected key={selected.id} effect={selected} editor={editor} />
       ) : (
-        <Hint>
-          Cliquez sur la carte pour poser l'effet, ou glissez depuis son centre
-          pour choisir sa taille. Cliquez sur un effet posé pour le régler,
-          glissez-le pour le déplacer.
+        <Hint role="status">
+          <strong>Choisissez un effet à poser sur la carte.</strong>
+          {editor.effects.length > 0
+            ? "Pour régler, déplacer ou retirer un effet déjà posé, cliquez dessus."
+            : null}
         </Hint>
       )}
     </Panel>
@@ -312,7 +370,7 @@ const Selected = (props: { effect: MapEffect; editor: EffectsEditor }) => {
           <Icon.Trash boxSize="14px" />
           Retirer
         </Action>
-        <Action type="button" onClick={() => editor.select(null)}>
+        <Action type="button" onClick={editor.close}>
           Terminé
         </Action>
       </Actions>
@@ -340,8 +398,7 @@ const Slider = (props: {
   return (
     <SliderRow>
       <span>{props.label}</span>
-      <input
-        type="range"
+      <Range
         min={props.min}
         max={props.max}
         step={props.step}
@@ -424,6 +481,13 @@ const Hint = styled.p`
   color: ${ds.colors.textSecondary};
   font-size: 12px;
   line-height: 1.5;
+
+  > strong {
+    display: block;
+    color: ${ds.colors.textPrimary};
+    font-size: 13px;
+    font-weight: 600;
+  }
 `;
 
 const Title = styled.div`
@@ -441,7 +505,6 @@ const SliderRow = styled.label`
     min-width: 0;
     height: 24px;
     margin: 0;
-    accent-color: ${ds.colors.accent};
   }
 
   > output {

@@ -614,11 +614,16 @@ export class Sounds {
   listMoods(): Array<SoundMood> {
     const saved = this.settings.get("soundMoods");
     if (!saved) return [...DEFAULT_MOODS];
-    return saved.map((mood) => ({
-      ...mood,
-      ambiences: renewSounds(mood.ambiences),
-      volumes: renewVolumes(mood.volumes ?? {}),
-    }));
+    return (
+      saved
+        .map((mood) => ({
+          ...mood,
+          ambiences: renewSounds(mood.ambiences),
+          volumes: renewVolumes(mood.volumes ?? {}),
+        }))
+        // il n'en restait que des sons retirés
+        .filter((mood) => mood.musicId || mood.ambiences.length > 0)
+    );
   }
 
   private requireMood(id: string): SoundMood {

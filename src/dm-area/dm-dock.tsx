@@ -345,7 +345,7 @@ const Panel = styled.aside`
   position: absolute;
   top: 0;
   right: 0;
-  bottom: 0;
+  bottom: var(--sound-bar-height, 0px);
   z-index: ${ds.zIndex.aside + 2};
   display: flex;
   flex-direction: column;

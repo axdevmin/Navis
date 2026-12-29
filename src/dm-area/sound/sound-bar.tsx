@@ -13,10 +13,11 @@ import { OutputDevice } from "../../sound/output-device";
 import { VolumeSlider } from "../../sound/volume-slider";
 import { ToggleRow } from "../../token-inspector";
 import { AMBIENCE_VOLUME, isMoodPlaying } from "../../../server/sound-moods";
+import { useEffectRuns } from "./effect-progress";
 import { KeepMood, SoundMoods, TitleButton } from "./sound-moods";
 import { MusicLibrary, MutedVideo } from "./sound-library";
 import { HeardVideo, MusicNow, RunningSounds } from "./sound-now";
-import { SoundPads, WEATHER_PAD } from "./sound-pads";
+import { SoundPads } from "./sound-pads";
 import { Hint, Scroller, Segment, Segments } from "./sound-ui";
 import { useSoundChange } from "./use-sound-change";
 import { soundBar_Query } from "./__generated__/soundBar_Query.graphql";
@@ -53,6 +54,10 @@ const Query = graphql`
       }
       isWeatherOn
       isDucking
+      effects {
+        number
+        sound
+      }
       music {
         itemId
         videoId
@@ -106,6 +111,9 @@ const SECTIONS = [
 ] as const;
 export type SoundSection = typeof SECTIONS[number]["id"];
 
+/** En dessous, « En cours » ne tient plus à côté des sons. */
+const MIN_SIDE_BY_SIDE = 760;
+
 /**
  * Le son de la table, toujours sous la main en bas de l'écran : tout ce qui
  * le concerne s'ouvre d'ici, rien n'est rangé ailleurs.
@@ -120,6 +128,8 @@ export const SoundBar = (props: {
   const change = useSoundChange();
   const playing = useNowPlaying("dm");
   const isQuiet = isWeatherQuiet.use();
+  // suivis même volet fermé : rouvert, il montre ceux qui jouent encore
+  const effectRuns = useEffectRuns(data?.soundState.effects);
   const { mapId, section, setSection } = props;
   const sectionsRef = React.useRef<HTMLDivElement>(null);
 
@@ -127,7 +137,7 @@ export const SoundBar = (props: {
     "full"
   );
   const observerRef = React.useRef<ResizeObserver | null>(null);
-  // elle se resserre selon sa place à elle : panneau de droite ouvert ou non
+  // elle se resserre selon la largeur de la fenêtre
   const measure = React.useCallback((bar: HTMLElement | null) => {
     observerRef.current?.disconnect();
     if (!bar) return;
@@ -144,6 +154,16 @@ export const SoundBar = (props: {
       );
     });
     observerRef.current.observe(bar);
+  }, []);
+  const [sheetWidth, setSheetWidth] = React.useState(Infinity);
+  const sheetObserverRef = React.useRef<ResizeObserver | null>(null);
+  const measureSheet = React.useCallback((sheet: HTMLElement | null) => {
+    sheetObserverRef.current?.disconnect();
+    if (!sheet) return;
+    sheetObserverRef.current = new ResizeObserver(() =>
+      setSheetWidth(sheet.offsetWidth)
+    );
+    sheetObserverRef.current.observe(sheet);
   }, []);
 
   if (!data) return <Bar aria-busy="true" />;
@@ -208,8 +228,7 @@ export const SoundBar = (props: {
       stop: () => change({ ambience: { sound, isOn: false } }),
     })),
   ];
-  const isOn = (sound: string) =>
-    sound === WEATHER_PAD.id ? state.isWeatherOn : ambiences.includes(sound);
+  const isOn = (sound: string) => ambiences.includes(sound);
   const text = playing
     ? describeNowPlaying(playing)
     : state.isWeatherOn
@@ -230,7 +249,7 @@ export const SoundBar = (props: {
       ? "son coupé"
       : music?.status === "loading" && music.isPlaying
       ? "préparation…"
-      : music?.status === "error"
+      : music?.status === "error" && !isVideoHeard
       ? "indisponible"
       : null;
 
@@ -249,49 +268,33 @@ export const SoundBar = (props: {
         <Sheet
           id="sound-sheet"
           aria-label={SECTIONS.find(({ id }) => id === section)!.label}
+          ref={measureSheet}
+          data-is-playing={running.length > 0}
+          data-is-stacked={sheetWidth < MIN_SIDE_BY_SIDE}
         >
-          {section === "ambience" ? (
-            <>
-              <Head>
-                {isVideoHeard ? <HeardVideo /> : null}
-                <RunningSounds running={running}>
-                  <KeepMood isEmpty={!heard.musicId && ambiences.length === 0}>
-                    <TitleButton
-                      type="button"
-                      onClick={() => change({ silence: true })}
-                    >
-                      <Icon.X boxSize="14px" />
-                      Tout arrêter
-                    </TitleButton>
-                  </KeepMood>
-                </RunningSounds>
-              </Head>
-              <SoundPads
-                key="ambience"
-                usage="ambience"
-                mapId={mapId}
-                items={ofUsage("ambience")}
-                isOn={isOn}
-                onPress={(sound) =>
-                  change(
-                    sound === WEATHER_PAD.id
-                      ? { isWeatherOn: !state.isWeatherOn }
-                      : { ambience: { sound, isOn: !isOn(sound) } }
-                  )
-                }
-              >
-                <SoundMoods
-                  moods={data.soundMoods ?? []}
-                  heard={heard}
-                  getName={getName}
-                  change={change}
-                />
-              </SoundPads>
-            </>
-          ) : section === "music" ? (
-            <>
-              <Head>
-                {isVideoHeard ? <HeardVideo /> : null}
+          <Library>
+            {section === "ambience" ? (
+              <>
+                <SoundPads
+                  key="ambience"
+                  usage="ambience"
+                  mapId={mapId}
+                  items={ofUsage("ambience")}
+                  isOn={isOn}
+                  onPress={(sound) =>
+                    change({ ambience: { sound, isOn: !isOn(sound) } })
+                  }
+                >
+                  <SoundMoods
+                    moods={data.soundMoods ?? []}
+                    heard={heard}
+                    getName={getName}
+                    change={change}
+                  />
+                </SoundPads>
+              </>
+            ) : section === "music" ? (
+              <>
                 {music ? (
                   <MusicNow
                     music={music}
@@ -300,33 +303,45 @@ export const SoundBar = (props: {
                     change={change}
                   />
                 ) : null}
-              </Head>
-              <Scroller key="music">
-                <div>
-                  <MusicLibrary
-                    mapId={mapId}
-                    items={ofUsage("music")}
-                    music={music}
-                    change={change}
-                  />
-                  {music?.videoId && !isVideoHeard ? (
-                    <MutedVideo status={music.status} output={state.output} />
-                  ) : null}
-                </div>
-              </Scroller>
-            </>
-          ) : (
-            <>
-              <Head>{isVideoHeard ? <HeardVideo /> : null}</Head>
+                <Scroller key="music">
+                  <div>
+                    <MusicLibrary
+                      mapId={mapId}
+                      items={ofUsage("music")}
+                      music={music}
+                      change={change}
+                    />
+                    {music?.videoId && !isVideoHeard ? (
+                      <MutedVideo status={music.status} output={state.output} />
+                    ) : null}
+                  </div>
+                </Scroller>
+              </>
+            ) : (
               <SoundPads
                 key="effect"
                 usage="effect"
                 mapId={mapId}
                 items={ofUsage("effect")}
+                runs={effectRuns}
                 onPress={(effect) => change({ effect })}
               />
-            </>
-          )}
+            )}
+          </Library>
+          <RunningSounds
+            running={running}
+            video={isVideoHeard ? <HeardVideo /> : null}
+          >
+            <KeepMood isEmpty={!heard.musicId && ambiences.length === 0}>
+              <TitleButton
+                type="button"
+                onClick={() => change({ silence: true })}
+              >
+                <Icon.X boxSize="14px" />
+                Tout arrêter
+              </TitleButton>
+            </KeepMood>
+          </RunningSounds>
         </Sheet>
       ) : null}
       <Bar
@@ -560,7 +575,7 @@ const Volumes = (props: {
 const Bar = styled.div`
   position: absolute;
   left: 0;
-  right: var(--dock-width, 0px);
+  right: 0;
   bottom: 0;
   /* au-dessus du volet : les volumes s'ouvrent devant lui */
   z-index: ${ds.zIndex.aside + 2};
@@ -765,27 +780,34 @@ const Sheet = styled.section`
   bottom: calc(var(--sound-bar-height) + 8px);
   z-index: ${ds.zIndex.aside + 1};
   display: flex;
-  flex-direction: column;
-  gap: 14px;
   --free: calc(100% - 24px - var(--dock-width, 0px));
   /* à côté de l'aperçu épinglé tant qu'il reste assez de largeur */
-  width: min(680px, max(var(--free) - 300px, min(560px, var(--free))));
+  --library: min(680px, max(var(--free) - 564px, min(560px, var(--free))));
+  width: var(--library);
   /* l'ordre du tour reste visible et cliquable au-dessus */
   max-height: calc(100% - var(--sound-bar-height) - 88px);
-  padding: 14px;
   color: ${ds.colors.textPrimary};
   font-family: ${ds.font.sans};
   font-size: 13px;
+
+  /* « En cours » s'ajoute à droite : les sons, eux, ne bougent pas */
+  &[data-is-playing="true"] {
+    width: min(var(--free), var(--library) + 264px);
+  }
+
+  /* faute de largeur, il passe dessous : la liste perd de sa hauteur, mais
+     ses sons restent sous la souris */
+  &[data-is-stacked="true"] {
+    flex-direction: column;
+  }
 `;
 
-/** Ce qui joue ; vide, il ne prend pas de place. */
-const Head = styled.div`
+const Library = styled.div`
   display: flex;
-  flex-shrink: 0;
-  align-items: flex-start;
+  flex: 1;
+  flex-direction: column;
   gap: 14px;
-
-  &:empty {
-    display: none;
-  }
+  min-width: 0;
+  min-height: 0;
+  padding: 14px;
 `;

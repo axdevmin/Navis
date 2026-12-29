@@ -2,6 +2,7 @@ import * as React from "react";
 import styled from "@emotion/styled/macro";
 import type { StoreType } from "leva/dist/declarations/src/types";
 import { ds } from "./design-system";
+import { Range } from "./range";
 import * as Icon from "./feather-icons";
 import { controlBase, Kbd } from "./ui";
 import { TokenImageControl } from "./leva-plugin/leva-plugin-token-image";
@@ -328,7 +329,6 @@ export const TokenInspector = (props: {
                 <Row>
                   <RowLabel>Portée</RowLabel>
                   <RangeInput
-                    type="range"
                     aria-label="Portée de la lumière"
                     min={1}
                     max={15}
@@ -348,7 +348,6 @@ export const TokenInspector = (props: {
                   Vision
                 </RowLabel>
                 <RangeInput
-                  type="range"
                   aria-label="Portée de vision"
                   min={0}
                   max={12}
@@ -389,7 +388,6 @@ export const TokenInspector = (props: {
               <Row>
                 <RowLabel>Rotation</RowLabel>
                 <RangeInput
-                  type="range"
                   min={0}
                   max={360}
                   step={1}
@@ -724,7 +722,7 @@ const Select = styled.select`
   cursor: pointer;
 `;
 
-const RangeInput = styled.input`
+const RangeInput = styled(Range)`
   flex: 1;
   min-width: 0;
 `;

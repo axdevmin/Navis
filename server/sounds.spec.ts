@@ -428,9 +428,11 @@ test("un son retiré de Navis est remplacé dans ce que le MJ avait gardé", () 
       id: "peur",
       name: "Peur",
       musicId: null,
-      ambiences: ["racing-heart", "heartbeat", "rumble", "rain"],
-      volumes: { "racing-heart": 0.9, heartbeat: 0.4, rumble: 0.2 },
+      ambiences: ["racing-heart", "heartbeat", "rumble", "rain", "chains"],
+      volumes: { "racing-heart": 0.9, heartbeat: 0.4, rumble: 0.2, chains: 1 },
     },
+    // il n'en resterait rien : elle disparaît
+    { id: "pas", name: "Pas", musicId: null, ambiences: ["footsteps"] },
   ]);
   settings.set("soundState", {
     ...sounds.getState(),

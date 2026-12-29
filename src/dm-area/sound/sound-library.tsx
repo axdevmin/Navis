@@ -18,6 +18,7 @@ import { videoError, useVideoSlot } from "../../sound/local-sound";
 import { parseYouTubeLink } from "../../../server/youtube-links";
 import { getServerMessage } from "../../server-message";
 import { formatDuration } from "./format-duration";
+import { EffectProgress, EffectRun, EffectRuns } from "./effect-progress";
 import { Hint, Segment, Segments } from "./sound-ui";
 import { useSoundChange } from "./use-sound-change";
 import { soundBar_Query } from "./__generated__/soundBar_Query.graphql";
@@ -346,6 +347,7 @@ export const OwnSounds = (props: {
   mapId: string;
   items: ReadonlyArray<Item>;
   isOn?: (id: string) => boolean;
+  runs?: EffectRuns;
   onPress: (id: string) => void;
 }) => (
   <>
@@ -369,6 +371,7 @@ export const OwnSounds = (props: {
                 item={item}
                 mapId={props.mapId}
                 isOn={isOn}
+                run={props.runs?.get(item.id)}
                 icon={
                   isOn ? (
                     <Icon.Pause boxSize="14px" />
@@ -396,6 +399,8 @@ const SoundRow = (props: {
   item: Item;
   mapId: string;
   isOn: boolean;
+  /** Un bruitage qui n'a pas fini. */
+  run?: EffectRun;
   icon: React.ReactNode;
   actionLabel: string;
   onPress: () => Promise<unknown> | void;
@@ -444,6 +449,9 @@ const SoundRow = (props: {
             if (getIsMounted()) setIsStarting(false);
           }}
         >
+          {props.run ? (
+            <EffectProgress key={props.run.number} run={props.run} />
+          ) : null}
           {props.icon}
           <span>
             <strong>{item.title}</strong>
@@ -762,6 +770,7 @@ const Row = styled.div<{ isOn: boolean }>`
 `;
 
 const RowMain = styled.button`
+  position: relative;
   display: flex;
   flex: 1;
   align-items: center;
@@ -770,12 +779,20 @@ const RowMain = styled.button`
   min-height: 44px;
   padding: 4px 6px 4px 10px;
   border: none;
+  border-radius: inherit;
   background: none;
   color: ${ds.colors.textPrimary};
   font-family: ${ds.font.sans};
   font-size: 13px;
   text-align: left;
+  overflow: hidden;
   cursor: pointer;
+
+  > svg,
+  > span {
+    /* au-dessus de la progression */
+    position: relative;
+  }
 
   &[aria-busy="true"] {
     opacity: 0.6;

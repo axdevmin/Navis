@@ -4,46 +4,47 @@ import { ds } from "../../design-system";
 import { controlBase } from "../../ui";
 import * as Icon from "../../feather-icons";
 import { Input } from "../../input";
-import { BUILTIN_AMBIENCES, BUILTIN_EFFECTS } from "../../sound/builtin-sounds";
+import {
+  AmbienceGroup,
+  BUILTIN_AMBIENCES,
+  BUILTIN_EFFECTS,
+  EffectGroup,
+} from "../../sound/builtin-sounds";
 import { matchesSearch } from "../library/matches-search";
+import { EffectProgress, EffectRuns } from "./effect-progress";
 import { OwnSounds } from "./sound-library";
 import { Hint, Scroller } from "./sound-ui";
 import { soundBar_Query } from "./__generated__/soundBar_Query.graphql";
 
 type Item = soundBar_Query["response"]["soundLibrary"][number];
 
-const AMBIENCE_GROUPS = [
+/** « Où est-on, qui est là, que ressent-on ? » : ce qui dure. */
+const AMBIENCE_GROUPS: ReadonlyArray<{ id: AmbienceGroup; label: string }> = [
+  { id: "nature", label: "Nature et météo" },
   { id: "place", label: "Lieux" },
   { id: "people", label: "Voix et foule" },
-  { id: "stress", label: "Stress" },
-] as const;
+  { id: "tension", label: "Tension" },
+];
 
-const EFFECT_GROUPS = [
-  { id: "scene", label: "Dans la scène" },
-  { id: "danger", label: "Danger" },
+/** « Que se passe-t-il ? » : ce qui se joue une fois, le combat d'abord. */
+const EFFECT_GROUPS: ReadonlyArray<{ id: EffectGroup; label: string }> = [
+  { id: "combat", label: "Combat" },
+  { id: "creature", label: "Créatures" },
+  { id: "explore", label: "Exploration" },
+  { id: "drama", label: "Coups de théâtre" },
   { id: "people", label: "Voix et foule" },
-] as const;
+];
 
 type PadSound = {
   id: string;
   label: string;
   group: string;
   words?: string;
-  hint?: string;
-};
-
-/** La météo de la carte s'entend comme une ambiance de plus. */
-export const WEATHER_PAD: PadSound = {
-  id: "weather",
-  label: "Météo",
-  group: "place",
-  words: "pluie vent orage neige temps carte",
-  hint: "Pluie, vent, orage : ce que montre la carte",
 };
 
 /**
- * Un son de plus « En cours » repousse la liste : elle défile d'autant, et le
- * bouton suivant reste sous le pointeur.
+ * Le volet change de hauteur avec ce qui joue : la liste défile d'autant, et
+ * le bouton suivant reste sous le pointeur.
  */
 const useSteadyScroll = (ref: React.RefObject<HTMLElement>) => {
   const topRef = React.useRef<number | null>(null);
@@ -65,13 +66,15 @@ export const SoundPads = (props: {
   mapId: string;
   /** Les sons du MJ, de cette sorte. */
   items: ReadonlyArray<Item>;
-  /** Ce qui joue ; un effet, lui, ne dure pas. */
+  /** Les ambiances qui tournent. */
   isOn?: (sound: string) => boolean;
+  /** Les bruitages qui n'ont pas fini. */
+  runs?: EffectRuns;
   onPress: (sound: string) => void;
   /** Avant les sons, tant qu'on ne cherche rien. */
   children?: React.ReactNode;
 }): React.ReactElement => {
-  const { usage, items, isOn, onPress } = props;
+  const { usage, items, isOn, runs, onPress } = props;
   const [search, setSearch] = React.useState("");
   const listRef = React.useRef<HTMLDivElement>(null);
   useSteadyScroll(listRef);
@@ -79,23 +82,25 @@ export const SoundPads = (props: {
   const [height, setHeight] = React.useState(0);
   const groups = usage === "ambience" ? AMBIENCE_GROUPS : EFFECT_GROUPS;
   const sounds: ReadonlyArray<PadSound> =
-    usage === "ambience"
-      ? [WEATHER_PAD, ...BUILTIN_AMBIENCES]
-      : BUILTIN_EFFECTS;
+    usage === "ambience" ? BUILTIN_AMBIENCES : BUILTIN_EFFECTS;
 
   const renderPads = (pads: ReadonlyArray<PadSound>, isFound = false) => (
     <Pads data-found={isFound}>
-      {pads.map(({ id, label, hint }) => (
-        <Pad
-          key={id}
-          type="button"
-          title={hint ?? label}
-          aria-pressed={isOn?.(id)}
-          onClick={() => onPress(id)}
-        >
-          <span>{label}</span>
-        </Pad>
-      ))}
+      {pads.map(({ id, label }) => {
+        const run = runs?.get(id);
+        return (
+          <Pad
+            key={id}
+            type="button"
+            title={label}
+            aria-pressed={isOn?.(id)}
+            onClick={() => onPress(id)}
+          >
+            {run ? <EffectProgress key={run.number} run={run} /> : null}
+            <span>{label}</span>
+          </Pad>
+        );
+      })}
     </Pads>
   );
 
@@ -169,6 +174,11 @@ export const SoundPads = (props: {
           )
         ) : (
           <>
+            <Hint>
+              {usage === "ambience"
+                ? "Une ambiance tourne en fond jusqu'à ce que vous l'arrêtiez ; plusieurs se superposent."
+                : "Un bruitage se joue une fois ; son bouton se remplit jusqu'à la fin du son."}
+            </Hint>
             {props.children}
             {groups.map(({ id: group, label: title }) => (
               <section key={group} aria-label={title}>
@@ -182,6 +192,7 @@ export const SoundPads = (props: {
                 mapId={props.mapId}
                 items={items}
                 isOn={isOn}
+                runs={runs}
                 onPress={onPress}
               />
             </div>
@@ -230,14 +241,18 @@ const Pads = styled.div`
 
 const Pad = styled.button`
   ${controlBase}
+  position: relative;
   justify-content: center;
   min-width: 0;
   height: 38px;
+  overflow: hidden;
   padding: 0 4px;
   background: ${ds.colors.hover};
   color: ${ds.colors.textPrimary};
 
   > span {
+    /* au-dessus de la progression */
+    position: relative;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;

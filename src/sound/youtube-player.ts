@@ -73,6 +73,7 @@ export class YouTubePlayer {
   private events: {
     onError: (message: string | null) => void;
     onBlocked: (isBlocked: boolean) => void;
+    onDuration: (videoId: string, seconds: number) => void;
   };
 
   constructor(host: HTMLElement, events: YouTubePlayer["events"]) {
@@ -193,6 +194,7 @@ export class YouTubePlayer {
       // le lecteur reprend parfois après une pause demandée entre-temps
       if (!music.isPlaying) player.pauseVideo();
       const duration = player.getDuration();
+      if (duration > 0) this.events.onDuration(music.videoId, duration);
       // ouverte tard sur une vidéo courte, qui a déjà bouclé
       if (
         music.isLooping &&

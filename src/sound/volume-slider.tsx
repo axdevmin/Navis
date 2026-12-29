@@ -3,6 +3,7 @@ import styled from "@emotion/styled/macro";
 import { ds } from "../design-system";
 import { controlBase } from "../ui";
 import * as Icon from "../feather-icons";
+import { Range } from "../range";
 
 const SEND_EVERY_MS = 120;
 
@@ -44,7 +45,6 @@ export const useVolumeDrag = (
 
   const value = Math.round((dragged ?? volume) * 100);
   return {
-    type: "range",
     min: 0,
     max: 100,
     value,
@@ -93,7 +93,7 @@ export const VolumeSlider = (props: {
       {props.menu}
       <label>
         <span>{props.label}</span>
-        <input {...slider} />
+        <Range {...slider} />
         <output>{props.isMuted ? "coupé" : `${slider.value} %`}</output>
       </label>
     </Container>
@@ -136,7 +136,6 @@ const Container = styled.div<{ isMuted: boolean }>`
     min-width: 0;
     height: 24px;
     margin: 0;
-    accent-color: ${ds.colors.accent};
     opacity: ${(p) => (p.isMuted ? 0.4 : 1)};
     cursor: pointer;
   }

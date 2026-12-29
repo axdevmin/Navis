@@ -72,6 +72,7 @@ export const KeepMood = (props: {
     return (
       <>
         <strong>En cours</strong>
+        {props.children}
         {props.isEmpty ? null : (
           <TitleButton
             type="button"
@@ -82,7 +83,6 @@ export const KeepMood = (props: {
             Garder cette ambiance
           </TitleButton>
         )}
-        {props.children}
       </>
     );
   }

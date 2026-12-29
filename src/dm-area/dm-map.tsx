@@ -27,6 +27,7 @@ const NumberDecrementStepperLoose = loose(NumberDecrementStepper);
 import graphql from "babel-plugin-relay/macro";
 import { ReactRelayContext, useFragment, useMutation } from "relay-hooks";
 import * as Icon from "../feather-icons";
+import { Range } from "../range";
 import { Toolbar } from "../toolbar";
 import type { MapTool } from "../map-tools/map-tool";
 import { DragPanZoomMapTool } from "../map-tools/drag-pan-zoom-map-tool";
@@ -202,8 +203,7 @@ const BrushSettings = (): React.ReactElement => {
     <>
       <FogRange>
         Taille
-        <input
-          type="range"
+        <Range
           aria-label="Taille du pinceau"
           min={1}
           max={300}
@@ -262,7 +262,6 @@ const FogRange = styled.label`
   > input {
     flex: 1;
     min-width: 0;
-    accent-color: ${ds.colors.accent};
   }
 
   > span {
@@ -1788,6 +1787,7 @@ export const DmMap = (props: {
     effects: map.effects as ReadonlyArray<MapEffect> | undefined,
     // sans grille, une case vaut ce que valent les tokens
     cellSize: map.grid?.columnWidth ?? 50,
+    close: () => setActiveToolId(DragPanZoomMapTool.id),
   });
 
   // --- Pièces --------------------------------------------------------------
@@ -2900,7 +2900,13 @@ export const DmMap = (props: {
                     record={roomTool}
                     isActive={userSelectedTool === RoomMapTool}
                     shortcut="4"
-                    setActiveTool={() => setActiveToolId(RoomMapTool.id)}
+                    setActiveTool={() =>
+                      setActiveToolId(
+                        userSelectedTool === RoomMapTool
+                          ? DragPanZoomMapTool.id
+                          : RoomMapTool.id
+                      )
+                    }
                   />
                   <ToolButton
                     record={pointTool}
@@ -2912,7 +2918,13 @@ export const DmMap = (props: {
                     record={effectTool}
                     isActive={userSelectedTool === EffectMapTool}
                     shortcut="6"
-                    setActiveTool={() => setActiveToolId(EffectMapTool.id)}
+                    setActiveTool={() =>
+                      setActiveToolId(
+                        userSelectedTool === EffectMapTool
+                          ? DragPanZoomMapTool.id
+                          : EffectMapTool.id
+                      )
+                    }
                   />
                   <WeatherButton map={map} />
                   <DiceButton mapId={map.id} />
@@ -3074,7 +3086,10 @@ const Rail = styled.div`
   }
 `;
 
-/** Toute la place sous la barre du haut : le son s'y ouvre depuis le bas. */
+/**
+ * À droite du rail, jusqu'au bord : le son s'y ouvre depuis le bas. Le volet
+ * de droite se pose au-dessus de la barre, sans la déplacer.
+ */
 const SoundArea = styled.div`
   position: absolute;
   top: ${TOP_BAR_HEIGHT}px;

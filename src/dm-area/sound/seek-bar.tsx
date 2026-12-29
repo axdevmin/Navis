@@ -1,6 +1,7 @@
 import * as React from "react";
 import styled from "@emotion/styled/macro";
 import { ds } from "../../design-system";
+import { Range } from "../../range";
 import { formatDuration } from "./format-duration";
 
 /** Où en est la musique ; on la déplace en lâchant le curseur. */
@@ -34,8 +35,7 @@ export const SeekBar = (props: {
   return (
     <Container>
       <span>{formatDuration(value)}</span>
-      <input
-        type="range"
+      <Range
         aria-label="Position dans la musique"
         aria-valuetext={`${formatDuration(value)} sur ${formatDuration(
           duration
@@ -69,7 +69,6 @@ const Container = styled.div`
     min-width: 0;
     height: 20px;
     margin: 0;
-    accent-color: ${ds.colors.accent};
     cursor: pointer;
   }
 `;

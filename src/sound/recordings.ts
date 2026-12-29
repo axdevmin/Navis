@@ -8,7 +8,7 @@ import { buildUrl } from "../public-url";
 export type Voice = { output: AudioNode; stop: () => void };
 
 /** Gardés un an par les navigateurs : à changer avec un enregistrement. */
-const VERSION = 2;
+const VERSION = 3;
 /**
  * Marge au début et à la fin d'une boucle, où le son continue de tourner : le
  * raccord tombe juste, même si le décodeur décale le fichier d'un rien.
@@ -21,6 +21,9 @@ const EFFECT_ATTEMPTS = 3;
 /** Au-delà, un effet arriverait après la bataille : mieux vaut se taire. */
 const LATEST_EFFECT_MS = 2500;
 
+export const getRecordingUrl = (name: string) =>
+  buildUrl(`/sounds/${name}.m4a?v=${VERSION}`);
+
 const wait = (ms: number) =>
   new Promise((resolve) => window.setTimeout(resolve, ms));
 
@@ -31,7 +34,7 @@ const download = async (
   for (let attempt = 1; ; attempt++) {
     let response: Response | null = null;
     try {
-      response = await fetch(buildUrl(`/sounds/${name}.m4a?v=${VERSION}`));
+      response = await fetch(getRecordingUrl(name));
       if (response.ok) return await response.arrayBuffer();
     } catch (error) {
       console.error(error);
