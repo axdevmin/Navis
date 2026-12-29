@@ -203,7 +203,9 @@ const PlayerMap = (props: {
   React.useEffect(() => {
     const listener = () => {
       if (document.hidden === false) {
-        currentMap.retry();
+        // depuis ce qu'on a déjà : sinon la carte se ferme et se rouvre à
+        // chaque retour sur l'onglet, ou téléphone déverrouillé
+        currentMap.retry(undefined, { fetchPolicy: "store-and-network" });
       }
     };
 
