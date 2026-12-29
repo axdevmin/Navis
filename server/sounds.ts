@@ -1,6 +1,8 @@
 import { randomUUID } from "crypto";
 import * as fs from "fs-extra";
 import * as path from "path";
+import omit from "lodash/omit";
+import pick from "lodash/pick";
 import uniqBy from "lodash/uniqBy";
 import type { Settings } from "./settings";
 import {
@@ -66,6 +68,8 @@ export type SoundState = {
   musicRevision: number;
   /** Sons fournis (« fire ») ou ajoutés (identifiant du son). */
   ambiences: Array<string>;
+  /** Le volume choisi pour un son, retrouvé quand on le relance. */
+  ambienceVolumes: Record<string, number>;
   /** Les derniers sons brefs, du plus ancien au plus récent. */
   effects: Array<{ id: number; sound: string }>;
   /** Numéro du dernier son bref ; ne redescend pas si on en supprime un. */
@@ -85,6 +89,7 @@ export const defaultSoundState: SoundState = {
   music: null,
   musicRevision: 0,
   ambiences: [],
+  ambienceVolumes: {},
   effects: [],
   lastEffectId: 0,
   isWeatherOn: false,
@@ -144,6 +149,8 @@ export type SoundChange = {
   /** Aller à cette seconde du titre. */
   seek?: number;
   ambience?: { sound: string; isOn: boolean };
+  /** Sans effet sur un son arrêté entre-temps : il ne repart pas. */
+  ambienceVolume?: { sound: string; volume: number };
   /** Une ambiance prête remplace les ambiances en cours, ou s'arrête. */
   mood?: { id: string; isOn: boolean };
   effect?: string;
@@ -619,8 +626,12 @@ export class Sounds {
     name?: string;
     isReplaced?: boolean;
   }): SoundMood {
-    const { music, ambiences } = this.getState();
-    const heard = { musicId: music?.itemId ?? null, ambiences };
+    const { music, ambiences, ambienceVolumes } = this.getState();
+    const heard = {
+      musicId: music?.itemId ?? null,
+      ambiences,
+      volumes: pick(ambienceVolumes, ambiences),
+    };
     const moods = this.listMoods();
     const existing = params.id ? this.requireMood(params.id) : null;
     const name = (params.name ?? "").trim().slice(0, MAX_MOOD_NAME_LENGTH);
@@ -639,7 +650,7 @@ export class Sounds {
       name: name || existing!.name,
       ...(isCaptured
         ? heard
-        : { musicId: existing!.musicId, ambiences: existing!.ambiences }),
+        : pick(existing!, ["musicId", "ambiences", "volumes"])),
     };
     this.settings.set(
       "soundMoods",
@@ -686,6 +697,7 @@ export class Sounds {
       ...state,
       music: state.music?.itemId === id ? null : state.music,
       ambiences: state.ambiences.filter((sound) => sound !== id),
+      ambienceVolumes: omit(state.ambienceVolumes, id),
       effects: state.effects.filter(({ sound }) => sound !== id),
     });
   }
@@ -761,10 +773,27 @@ export class Sounds {
     if (change.ambience) {
       const { sound, isOn } = change.ambience;
       if (isOn) this.checkSound(sound, "ambience");
+      // baissé à zéro puis relancé : c'est pour l'entendre
+      if (
+        isOn &&
+        !next.ambiences.includes(sound) &&
+        next.ambienceVolumes[sound] === 0
+      ) {
+        next.ambienceVolumes = omit(next.ambienceVolumes, sound);
+      }
       next.ambiences = [
         ...next.ambiences.filter((other) => other !== sound),
         ...(isOn ? [sound] : []),
       ].slice(-MAX_AMBIENCES);
+    }
+    if (change.ambienceVolume) {
+      const { sound, volume } = change.ambienceVolume;
+      if (next.ambiences.includes(sound) && Number.isFinite(volume)) {
+        next.ambienceVolumes = {
+          ...next.ambienceVolumes,
+          [sound]: Math.min(1, Math.max(0, volume)),
+        };
+      }
     }
     if (change.mood) {
       const mood = this.requireMood(change.mood.id);
@@ -777,6 +806,11 @@ export class Sounds {
         if (isSameMusic) next.music = null;
       } else {
         next.ambiences = mood.ambiences.slice(-MAX_AMBIENCES);
+        // telle qu'elle a été gardée, quoi qu'on ait réglé depuis
+        next.ambienceVolumes = {
+          ...omit(next.ambienceVolumes, mood.ambiences),
+          ...mood.volumes,
+        };
         const item = mood.musicId ? this.get(mood.musicId) : null;
         const track = item ? this.getTracks(item)[0] ?? null : null;
         // titres encore inconnus : les ambiances partent quand même

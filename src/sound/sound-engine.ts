@@ -1,14 +1,33 @@
-import { BUILTIN_AMBIENCES, BUILTIN_EFFECTS, Voice } from "./synth";
+import { BUILTIN_AMBIENCES, BUILTIN_EFFECTS } from "./builtin-sounds";
+import { loopRecording, preloadTakes } from "./recordings";
+import type { Voice } from "./synth";
+import { AMBIENCE_VOLUME } from "../../server/sound-moods";
 import { getWeatherLayers, HeardWeather } from "./weather-sound";
 
 export type Channel = "master" | "music" | "weather" | "ambience" | "effects";
 export type Levels = Record<Channel, number>;
 
-const FADE_SECONDS = 1.2;
+/** D'un lieu à l'autre, le temps de tourner la tête. */
+const FADE_SECONDS = 1.8;
 /** Part de la musique qui reste pendant un effet. */
 const DUCKED = 0.35;
 
-type Playing = { voice: Voice; fader: GainNode };
+/**
+ * Les ambiances sont enregistrées plus bas qu'une musique de YouTube : ce qu'il
+ * faut pour les entendre derrière elle, curseurs au même endroit.
+ */
+const BACKGROUND_GAIN = 1.8;
+const CHANNEL_GAINS: Record<Channel, number> = {
+  master: 1,
+  music: 1,
+  weather: BACKGROUND_GAIN,
+  ambience: BACKGROUND_GAIN,
+  effects: 1,
+};
+
+/** `resume` : ce qu'il faut relancer quand le navigateur retenait le son. */
+type EngineVoice = Voice & { resume?: () => void };
+type Playing = { voice: EngineVoice; fader: GainNode };
 
 /** Le curseur est une sensation, pas une puissance : on l'élève au carré. */
 export const toLoudness = (volume: number) => volume * volume;
@@ -40,8 +59,11 @@ export class SoundEngine {
     this.getFileUrl = getFileUrl;
     const { ctx } = this;
     const limiter = ctx.createDynamicsCompressor();
-    limiter.threshold.value = -8;
-    limiter.ratio.value = 12;
+    // un vrai plafond : le coude d'origine laissait saturer les sons forts
+    limiter.threshold.value = -3;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.002;
     limiter.connect(ctx.destination);
     const create = (output: AudioNode) => {
       const bus = ctx.createGain();
@@ -60,6 +82,9 @@ export class SoundEngine {
       effects: create(master),
     };
     ctx.onstatechange = () => this.onStateChange();
+    preloadTakes(BUILTIN_EFFECTS.flatMap(({ takes }) => takes)).catch(
+      console.error
+    );
   }
 
   /** Le navigateur attend un geste avant de laisser sortir le son. */
@@ -68,6 +93,10 @@ export class SoundEngine {
   }
 
   resume() {
+    // déjà en marche : rien n'a pu être retenu
+    if (this.isBlocked) {
+      this.ambiences.forEach(({ voice }) => voice.resume?.());
+    }
     this.ctx.resume().catch(console.error);
     if (this.music?.element.dataset.wanted === "true") {
       this.music.element.play().catch(() => undefined);
@@ -78,7 +107,7 @@ export class SoundEngine {
     const at = this.ctx.currentTime;
     (Object.keys(levels) as Array<Channel>).forEach((channel) =>
       this.buses[channel].gain.setTargetAtTime(
-        toLoudness(levels[channel]),
+        toLoudness(levels[channel]) * CHANNEL_GAINS[channel],
         at,
         0.05
       )
@@ -97,31 +126,37 @@ export class SoundEngine {
     }
   }
 
-  private start(bus: AudioNode, voice: Voice): Playing {
+  private start(bus: AudioNode, voice: EngineVoice, level: number): Playing {
     const fader = this.ctx.createGain();
-    const at = this.ctx.currentTime;
-    fader.gain.setValueAtTime(0, at);
-    fader.gain.linearRampToValueAtTime(1, at + FADE_SECONDS);
+    fader.gain.value = 0;
     voice.output.connect(fader);
     fader.connect(bus);
-    return { voice, fader };
+    const playing = { voice, fader };
+    this.moveTo(playing, level, FADE_SECONDS / 3);
+    return playing;
+  }
+
+  private moveTo({ fader }: Playing, level: number, seconds: number) {
+    fader.gain.setTargetAtTime(level, this.ctx.currentTime, seconds);
   }
 
   private fadeOut(playing: Playing) {
-    const at = this.ctx.currentTime;
-    playing.fader.gain.cancelScheduledValues(at);
-    playing.fader.gain.setTargetAtTime(0, at, FADE_SECONDS / 4);
+    this.moveTo(playing, 0, FADE_SECONDS / 4);
     window.setTimeout(() => {
       playing.voice.stop();
       playing.fader.disconnect();
     }, FADE_SECONDS * 1500);
   }
 
-  /** Démarre ce qui manque, éteint ce qui est de trop. */
+  /** Démarre ce qui manque, éteint ce qui est de trop, ajuste le reste. */
   private sync(
     current: Map<string, Playing>,
     bus: AudioNode,
-    wanted: ReadonlyArray<{ key: string; create: () => Voice }>
+    wanted: ReadonlyArray<{
+      key: string;
+      level: number;
+      create: () => EngineVoice;
+    }>
   ) {
     const keys = new Set(wanted.map(({ key }) => key));
     current.forEach((playing, key) => {
@@ -129,8 +164,10 @@ export class SoundEngine {
       this.fadeOut(playing);
       current.delete(key);
     });
-    wanted.forEach(({ key, create }) => {
-      if (!current.has(key)) current.set(key, this.start(bus, create()));
+    wanted.forEach(({ key, level, create }) => {
+      const playing = current.get(key);
+      if (playing) this.moveTo(playing, level, 0.1);
+      else current.set(key, this.start(bus, create(), level));
     });
   }
 
@@ -140,8 +177,9 @@ export class SoundEngine {
       this.buses.weather,
       (weather ? getWeatherLayers(weather) : []).map((layer) => ({
         key: layer.key,
+        level: layer.level,
         create: () => {
-          const voice = layer.create(this.ctx);
+          const voice = loopRecording(this.ctx, layer.recording);
           if (!layer.isMuffled) return voice;
           const wall = this.ctx.createBiquadFilter();
           wall.type = "lowpass";
@@ -153,12 +191,13 @@ export class SoundEngine {
     );
   }
 
-  setAmbiences(sounds: ReadonlyArray<string>) {
+  setAmbiences(sounds: ReadonlyArray<{ sound: string; volume: number }>) {
     this.sync(
       this.ambiences,
       this.buses.ambience,
-      sounds.map((sound) => ({
+      sounds.map(({ sound, volume }) => ({
         key: sound,
+        level: toLoudness(volume / AMBIENCE_VOLUME),
         create: () => {
           const builtin = BUILTIN_AMBIENCES.find(({ id }) => id === sound);
           return builtin ? builtin.create(this.ctx) : this.loopFile(sound);
@@ -167,13 +206,17 @@ export class SoundEngine {
     );
   }
 
-  private loopFile(id: string): Voice {
+  private loopFile(id: string): EngineVoice {
     const element = this.createElement(id);
     element.loop = true;
     const output = this.ctx.createMediaElementSource(element);
-    element.play().catch(console.error);
+    const play = () => {
+      element.play().catch(console.error);
+    };
+    play();
     return {
       output,
+      resume: play,
       stop: () => {
         element.pause();
         element.removeAttribute("src");
@@ -188,12 +231,12 @@ export class SoundEngine {
     return element;
   }
 
-  playEffect(sound: string, isDucking: boolean) {
+  playEffect(sound: string, number: number, isDucking: boolean) {
     // sans geste, les effets s'entasseraient et partiraient tous d'un coup
     if (this.isBlocked) return;
     const builtin = BUILTIN_EFFECTS.find(({ id }) => id === sound);
     if (builtin) {
-      builtin.play(this.buses.effects);
+      builtin.play(this.buses.effects, number);
       if (isDucking) this.duck(builtin.seconds);
       return;
     }

@@ -48,6 +48,9 @@ export const localSound = createSharedValue<LocalSound>(read(), (value) => {
 export const updateLocalSound = (patch: Partial<LocalSound>) =>
   localSound.set({ ...localSound.get(), ...patch });
 
+/** Le temps qu'il fait sur la carte en jeu ne fait aucun bruit. */
+export const isWeatherQuiet = createSharedValue<boolean>(false);
+
 /** Ce qui empêche la vidéo du MJ de se lire ; null : tout va bien. */
 export const videoError = createSharedValue<string | null>(null);
 

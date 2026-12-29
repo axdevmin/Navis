@@ -41,6 +41,83 @@ export type Mood = {
   ambiences: ReadonlyArray<string>;
 };
 
+const useSaveMood = () => {
+  const [mutate, { loading: isSaving }] =
+    useMutation<soundMoods_SaveMutation>(SaveMutation);
+  const showError = useErrorToast();
+  /** Vrai si l'ambiance est enregistrée. */
+  const save = (input: { id?: string; name?: string; isReplaced?: boolean }) =>
+    mutate({ variables: { input } }).then(
+      () => true,
+      (error) => {
+        showError(
+          getServerMessage(error, "L'ambiance n'a pas été enregistrée.")
+        )(error);
+        return false;
+      }
+    );
+  return { save, isSaving };
+};
+
+/** Faire de ce qui joue, volumes compris, une ambiance prête. */
+export const KeepMood = (props: {
+  /** Ni musique ni ambiance : la météo, elle, vient de la carte. */
+  isEmpty: boolean;
+  /** Le reste de la ligne, remplacé le temps de donner un nom. */
+  children: React.ReactNode;
+}): React.ReactElement => {
+  const [draft, setDraft] = React.useState<string | null>(null);
+  const { save, isSaving } = useSaveMood();
+  if (draft === null) {
+    return (
+      <>
+        <strong>En cours</strong>
+        {props.isEmpty ? null : (
+          <TitleButton
+            type="button"
+            title="En faire une ambiance prête, volumes compris"
+            onClick={() => setDraft("")}
+          >
+            <Icon.Plus boxSize="14px" />
+            Garder cette ambiance
+          </TitleButton>
+        )}
+        {props.children}
+      </>
+    );
+  }
+  return (
+    <Form
+      onSubmit={async (ev) => {
+        ev.preventDefault();
+        if (draft.trim() === "" || isSaving) return;
+        if (await save({ name: draft })) setDraft(null);
+      }}
+    >
+      <Input
+        autoFocus
+        value={draft}
+        maxLength={MAX_MOOD_NAME_LENGTH}
+        placeholder="Nom de cette ambiance"
+        aria-label="Nom de cette ambiance"
+        onChange={(ev) => setDraft(ev.target.value)}
+        onKeyDown={(ev) => {
+          if (ev.key !== "Escape") return;
+          // referme le champ, pas tout le volet
+          ev.stopPropagation();
+          setDraft(null);
+        }}
+      />
+      <TitleButton type="submit" disabled={draft.trim() === "" || isSaving}>
+        Garder
+      </TitleButton>
+      <TitleButton type="button" onClick={() => setDraft(null)}>
+        Annuler
+      </TitleButton>
+    </Form>
+  );
+};
+
 /** Les ambiances prêtes : un clic lance tous leurs sons. */
 export const SoundMoods = (props: {
   moods: ReadonlyArray<Mood>;
@@ -50,24 +127,11 @@ export const SoundMoods = (props: {
 }): React.ReactElement => {
   const { heard, change } = props;
   const [isEditing, setIsEditing] = React.useState(false);
-  const [draft, setDraft] = React.useState<string | null>(null);
-  const [mutateSave, { loading: isSaving }] =
-    useMutation<soundMoods_SaveMutation>(SaveMutation);
+  const { save } = useSaveMood();
   const [mutateDelete] = useMutation<soundMoods_DeleteMutation>(DeleteMutation);
   const showError = useErrorToast();
   const [dialog, confirm] = useConfirmationDialog();
   const isSilent = heard.musicId === null && heard.ambiences.length === 0;
-
-  const save = (input: { id?: string; name?: string; isReplaced?: boolean }) =>
-    mutateSave({ variables: { input } }).then(
-      () => true,
-      (error) => {
-        showError(
-          getServerMessage(error, "L'ambiance n'a pas été enregistrée.")
-        )(error);
-        return false;
-      }
-    );
 
   return (
     <section aria-label="Ambiances prêtes">
@@ -77,10 +141,7 @@ export const SoundMoods = (props: {
         <TitleButton
           type="button"
           aria-pressed={isEditing}
-          onClick={() => {
-            setIsEditing(!isEditing);
-            setDraft(null);
-          }}
+          onClick={() => setIsEditing(!isEditing)}
         >
           {isEditing ? "Terminé" : "Modifier"}
         </TitleButton>
@@ -170,41 +231,6 @@ export const SoundMoods = (props: {
           })}
         </Grid>
       )}
-      {isEditing || isSilent ? null : draft === null ? (
-        <TitleButton type="button" onClick={() => setDraft("")}>
-          <Icon.Plus boxSize="14px" />
-          Garder ce qui joue
-        </TitleButton>
-      ) : (
-        <Form
-          onSubmit={async (ev) => {
-            ev.preventDefault();
-            if (draft.trim() === "" || isSaving) return;
-            if (await save({ name: draft })) setDraft(null);
-          }}
-        >
-          <Input
-            autoFocus
-            value={draft}
-            maxLength={MAX_MOOD_NAME_LENGTH}
-            placeholder="Nom de cette ambiance"
-            aria-label="Nom de cette ambiance"
-            onChange={(ev) => setDraft(ev.target.value)}
-            onKeyDown={(ev) => {
-              if (ev.key !== "Escape") return;
-              // referme le champ, pas tout le volet
-              ev.stopPropagation();
-              setDraft(null);
-            }}
-          />
-          <TitleButton type="submit" disabled={draft.trim() === "" || isSaving}>
-            Garder
-          </TitleButton>
-          <TitleButton type="button" onClick={() => setDraft(null)}>
-            Annuler
-          </TitleButton>
-        </Form>
-      )}
     </section>
   );
 };
@@ -218,20 +244,20 @@ const Title = styled.div`
   font-weight: 600;
 `;
 
-const TitleButton = styled.button`
+export const TitleButton = styled.button`
   ${controlBase}
   flex-shrink: 0;
   gap: 5px;
   height: 28px;
   padding: 0 8px;
   font-size: 12px;
+  white-space: nowrap;
 `;
 
 const Grid = styled.div`
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: 6px;
-  margin-bottom: 4px;
 `;
 
 const Card = styled.button`
@@ -308,6 +334,7 @@ const DeleteButton = styled.button`
 
 const Form = styled.form`
   display: flex;
+  flex: 1;
   align-items: center;
   gap: 4px;
 

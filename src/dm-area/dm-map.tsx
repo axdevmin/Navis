@@ -135,7 +135,7 @@ import { DmPresence } from "./dm-presence";
 import { SoundBar, SoundSection } from "./sound/sound-bar";
 import { SoundBoundary } from "../sound/sound-boundary";
 import { useSoundChange } from "./sound/use-sound-change";
-import { BUILTIN_EFFECTS } from "../sound/synth";
+import { useSoundCommands } from "./sound/use-sound-commands";
 import { ToggleRow } from "../token-inspector";
 import { PlayersScreen, SyncMode } from "./players-screen";
 import { Preparation } from "./preparation";
@@ -1999,6 +1999,7 @@ export const DmMap = (props: {
   >(null);
   const rollDice = useRollDice(map.id);
   const changeSound = useSoundChange();
+  const soundCommands = useSoundCommands(changeSound);
   const [endCombat] = useMutation<dmMap_CombatEndMutation>(CombatEndMutation);
   const [updateWeather] = useMutation<weatherControls_mapUpdateWeatherMutation>(
     MapUpdateWeatherMutation
@@ -2277,14 +2278,6 @@ export const DmMap = (props: {
       keywords: "couper musique ambiance stop muet",
       run: () => changeSound({ silence: true }),
     },
-    ...BUILTIN_EFFECTS.map(({ id, label }) => ({
-      id: `effect:${id}`,
-      title: `Effet : ${label}`,
-      group: "Son",
-      icon: <Icon.Volume boxSize="16px" />,
-      keywords: "bruit son jouer",
-      run: () => changeSound({ effect: id }),
-    })),
     {
       id: "rest",
       title: "Repos du groupe",
@@ -2370,6 +2363,8 @@ export const DmMap = (props: {
       danger: true,
       run: props.onLogout,
     },
+    // en dernier : une autre commande du même nom passe devant
+    ...soundCommands,
   ];
 
   const isConfiguringGridOverride = toolOverride === ConfigureGridMapTool;

@@ -13,7 +13,7 @@ import {
   Sounds,
   SoundUsage,
 } from "../../sounds";
-import type { SoundMood } from "../../sound-moods";
+import { AMBIENCE_VOLUME, SoundMood } from "../../sound-moods";
 import type { Track } from "../../youtube-audio";
 
 const asDm = <T>(
@@ -203,6 +203,14 @@ const GraphQLSoundNameType = t.objectType<{ sound: string; title: string }>({
   ],
 });
 
+const GraphQLSoundVolumeType = t.objectType<{ sound: string; volume: number }>({
+  name: "SoundVolume",
+  fields: () => [
+    t.field({ name: "sound", type: t.NonNull(t.String) }),
+    t.field({ name: "volume", type: t.NonNull(t.Float) }),
+  ],
+});
+
 const GraphQLMixerChannelStateType = t.objectType<{
   name: MixerChannel;
   volume: number;
@@ -258,6 +266,16 @@ const GraphQLSoundStateType = t.objectType<ReturnType<typeof getStateFor>>({
     t.field({
       name: "ambiences",
       type: t.NonNull(t.List(t.NonNull(t.String))),
+    }),
+    t.field({
+      name: "ambienceVolumes",
+      description: "Celui de chaque ambiance en cours, de 0 à 1.",
+      type: t.NonNull(t.List(t.NonNull(GraphQLSoundVolumeType))),
+      resolve: ({ ambiences, ambienceVolumes }) =>
+        ambiences.map((sound) => ({
+          sound,
+          volume: ambienceVolumes[sound] ?? AMBIENCE_VOLUME,
+        })),
     }),
     t.field({
       name: "effects",
@@ -336,6 +354,14 @@ const GraphQLSoundAmbienceInput = t.inputObjectType({
   }),
 });
 
+const GraphQLSoundVolumeInput = t.inputObjectType({
+  name: "SoundVolumeInput",
+  fields: () => ({
+    sound: { type: t.NonNullInput(t.String) },
+    volume: { type: t.NonNullInput(t.Float) },
+  }),
+});
+
 const GraphQLSoundMoodInput = t.inputObjectType({
   name: "SoundMoodInput",
   fields: () => ({
@@ -380,6 +406,7 @@ export const mutationFields = [
               stop: { type: t.Boolean },
               skip: { type: t.Int },
               ambience: { type: GraphQLSoundAmbienceInput },
+              ambienceVolume: { type: GraphQLSoundVolumeInput },
               mood: { type: GraphQLSoundMoodInput },
               effect: { type: t.String },
               silence: { type: t.Boolean },
@@ -412,6 +439,7 @@ export const mutationFields = [
               stop: input.stop ?? undefined,
               skip: input.skip ?? undefined,
               ambience: input.ambience ?? undefined,
+              ambienceVolume: input.ambienceVolume ?? undefined,
               mood: input.mood ?? undefined,
               effect: input.effect ?? undefined,
               silence: input.silence ?? undefined,

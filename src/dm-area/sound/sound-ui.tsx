@@ -33,3 +33,18 @@ export const Hint = styled.p`
   font-size: 12px;
   line-height: 1.5;
 `;
+
+/** Ce qui joue reste en vue pendant qu'on parcourt les sons. */
+export const Scroller = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  margin: 0 -14px -14px;
+  padding: 0 14px 14px;
+  overflow-y: auto;
+
+  > * {
+    flex-shrink: 0;
+  }
+`;

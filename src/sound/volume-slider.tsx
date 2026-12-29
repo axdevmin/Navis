@@ -6,22 +6,17 @@ import * as Icon from "../feather-icons";
 
 const SEND_EVERY_MS = 120;
 
-/** Un volume et son bouton pour couper. Le curseur ne remonte pas le son coupé. */
-export const VolumeSlider = (props: {
-  label: string;
-  volume: number;
-  isMuted: boolean;
-  /** Le curseur seul : son nom et sa valeur ne sont que lus. */
-  isCompact?: boolean;
-  /** Collé à l'icône : de quoi régler les autres volumes. */
-  menu?: React.ReactNode;
-  onVolume: (volume: number) => void;
-  onMuted: (isMuted: boolean) => void;
-}): React.ReactElement => {
-  // pendant le geste, le curseur suit la main et non les réponses du serveur
+/**
+ * Pendant le geste, le curseur suit la main et non les réponses du serveur, qui
+ * n'est prévenu que de temps en temps.
+ */
+export const useVolumeDrag = (
+  volume: number,
+  onVolume: (volume: number) => void
+) => {
   const [dragged, setDragged] = React.useState<number | null>(null);
-  const onVolumeRef = React.useRef(props.onVolume);
-  onVolumeRef.current = props.onVolume;
+  const onVolumeRef = React.useRef(onVolume);
+  onVolumeRef.current = onVolume;
   const timerRef = React.useRef(0);
   const pendingRef = React.useRef<number | null>(null);
 
@@ -39,15 +34,45 @@ export const VolumeSlider = (props: {
   // rend la main qu'à la dernière, ou au bout d'un moment
   React.useEffect(() => {
     if (dragged === null) return;
-    if (Math.abs(props.volume - dragged) < 0.001) {
+    if (Math.abs(volume - dragged) < 0.001) {
       if (pendingRef.current === null) setDragged(null);
       return;
     }
     const timer = window.setTimeout(() => setDragged(null), 2000);
     return () => window.clearTimeout(timer);
-  }, [props.volume, dragged]);
+  }, [volume, dragged]);
 
-  const value = Math.round((dragged ?? props.volume) * 100);
+  const value = Math.round((dragged ?? volume) * 100);
+  return {
+    type: "range",
+    min: 0,
+    max: 100,
+    value,
+    "aria-valuetext": `${value} %`,
+    onChange: (ev: React.ChangeEvent<HTMLInputElement>) => {
+      const next = Number(ev.target.value) / 100;
+      setDragged(next);
+      pendingRef.current = next;
+      if (!timerRef.current) {
+        timerRef.current = window.setTimeout(flush, SEND_EVERY_MS);
+      }
+    },
+  };
+};
+
+/** Un volume et son bouton pour couper. Le curseur ne remonte pas le son coupé. */
+export const VolumeSlider = (props: {
+  label: string;
+  volume: number;
+  isMuted: boolean;
+  /** Le curseur seul : son nom et sa valeur ne sont que lus. */
+  isCompact?: boolean;
+  /** Collé à l'icône : de quoi régler les autres volumes. */
+  menu?: React.ReactNode;
+  onVolume: (volume: number) => void;
+  onMuted: (isMuted: boolean) => void;
+}): React.ReactElement => {
+  const slider = useVolumeDrag(props.volume, props.onVolume);
   return (
     <Container isMuted={props.isMuted} data-compact={props.isCompact}>
       <Mute
@@ -68,22 +93,8 @@ export const VolumeSlider = (props: {
       {props.menu}
       <label>
         <span>{props.label}</span>
-        <input
-          type="range"
-          min={0}
-          max={100}
-          value={value}
-          aria-valuetext={`${value} %`}
-          onChange={(ev) => {
-            const next = Number(ev.target.value) / 100;
-            setDragged(next);
-            pendingRef.current = next;
-            if (!timerRef.current) {
-              timerRef.current = window.setTimeout(flush, SEND_EVERY_MS);
-            }
-          }}
-        />
-        <output>{props.isMuted ? "coupé" : `${value} %`}</output>
+        <input {...slider} />
+        <output>{props.isMuted ? "coupé" : `${slider.value} %`}</output>
       </label>
     </Container>
   );

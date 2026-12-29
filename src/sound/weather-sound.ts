@@ -1,5 +1,4 @@
 import type { TimeOfDay, WeatherType } from "../weather-types";
-import { BUILTIN_AMBIENCES, rain, storm, Voice, wind } from "./synth";
 
 export type HeardWeather = {
   type: WeatherType;
@@ -8,46 +7,38 @@ export type HeardWeather = {
 };
 
 type Layer = {
-  /** Change quand le son doit être refait. */
+  /** Change quand un autre enregistrement doit prendre la suite. */
   key: string;
+  recording: string;
+  /** 1 : le niveau de l'enregistrement. */
+  level: number;
   /** Entendu de l'intérieur : étouffé par les murs. */
   isMuffled: boolean;
-  create: (ctx: BaseAudioContext) => Voice;
 };
-
-const night = BUILTIN_AMBIENCES.find(({ id }) => id === "night")!;
 
 /** Ce que l'on entend du temps qu'il fait ; vide : rien. */
 export const getWeatherLayers = (weather: HeardWeather): Array<Layer> => {
   const intensity = Math.min(1, Math.max(0, weather.intensity));
-  // par paliers : bouger le curseur ne relance pas le son à chaque pixel
-  const level = Math.round(intensity * 5) / 5;
   const isMuffled = weather.timeOfDay === "indoor";
-  const layers: Array<Layer> = [];
-  const add = (name: string, create: Layer["create"]) =>
-    layers.push({ key: `${name}:${level}:${isMuffled}`, isMuffled, create });
+  const layer = (recording: string, level: number): Array<Layer> => [
+    { key: `${recording}:${isMuffled}`, recording, level, isMuffled },
+  ];
 
   switch (weather.type) {
     case "rain":
     case "bloodRain":
-      add("rain", (ctx) => rain(ctx, level));
-      break;
+      return intensity > 0.6
+        ? layer("rain-heavy", 0.6 + intensity * 0.6)
+        : layer("rain", 0.5 + intensity);
     case "storm":
-      add("storm", (ctx) => storm(ctx, level));
-      break;
+      return layer("storm", 0.5 + intensity * 0.7);
     case "wind":
-      add("wind", (ctx) => wind(ctx, level));
-      break;
+      return layer("wind", 0.3 + intensity);
     case "snow":
-      add("snow", (ctx) => wind(ctx, level * 0.5));
-      break;
+      return layer("wind", 0.2 + intensity * 0.4);
     case "fog":
-      add("fog", (ctx) => wind(ctx, 0.1));
-      break;
+      return layer("wind", 0.2);
   }
   // les grillons se taisent sous la pluie
-  if (weather.timeOfDay === "night" && layers.length === 0) {
-    layers.push({ key: "night", isMuffled: false, create: night.create });
-  }
-  return layers;
+  return weather.timeOfDay === "night" ? layer("night", 0.9) : [];
 };

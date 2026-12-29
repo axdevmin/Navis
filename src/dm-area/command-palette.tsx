@@ -25,6 +25,8 @@ export type PaletteCommand = {
   keywords?: string;
   shortcut?: ReadonlyArray<string>;
   danger?: boolean;
+  /** Trop nombreuses pour la liste de départ : il faut les chercher. */
+  isSearchOnly?: boolean;
   run: () => void;
 };
 
@@ -84,13 +86,13 @@ export const CommandPalette = (props: {
     { skip: !hasRemoteQuery }
   );
   const entries = React.useMemo<Array<Entry>>(() => {
-    const result: Array<Entry> = props.commands.filter(
-      (command) =>
-        trimmedQuery === "" ||
-        matches(
-          `${command.title} ${command.group} ${command.keywords ?? ""}`,
-          trimmedQuery
-        )
+    const result: Array<Entry> = props.commands.filter((command) =>
+      trimmedQuery === ""
+        ? !command.isSearchOnly
+        : matches(
+            `${command.title} ${command.group} ${command.keywords ?? ""}`,
+            trimmedQuery
+          )
     );
 
     // Les résultats distants ne valent que pour la recherche en cours.

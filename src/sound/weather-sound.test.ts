@@ -26,9 +26,18 @@ test("à l'intérieur, l'orage est étouffé", () => {
   expect(layer.isMuffled).toBe(true);
 });
 
-test("un petit changement d'intensité ne relance pas le son", () => {
-  const key = (intensity: number) =>
-    getWeatherLayers(weather({ type: "rain", intensity }))[0].key;
-  expect(key(0.5)).toBe(key(0.55));
-  expect(key(0.2)).not.toBe(key(0.9));
+test("la pluie monte avec l'intensité, puis change d'enregistrement", () => {
+  const rain = (intensity: number) =>
+    getWeatherLayers(weather({ type: "rain", intensity }))[0];
+  // bouger le curseur ne relance pas le son
+  expect(rain(0.5).key).toBe(rain(0.2).key);
+  expect(rain(0.5).level).toBeGreaterThan(rain(0.2).level);
+  expect(rain(0.9).recording).toBe("rain-heavy");
+});
+
+test("la neige et le brouillard se devinent, le vent s'entend", () => {
+  const level = (type: HeardWeather["type"]) =>
+    getWeatherLayers(weather({ type }))[0].level;
+  expect(level("snow")).toBeLessThan(level("wind"));
+  expect(level("fog")).toBeLessThan(level("snow"));
 });

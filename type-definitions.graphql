@@ -828,6 +828,11 @@ type SoundState {
   names: [SoundName!]!
   isTitleShown: Boolean!
   ambiences: [String!]!
+
+  """
+  Celui de chaque ambiance en cours, de 0 à 1.
+  """
+  ambienceVolumes: [SoundVolume!]!
   effects: [PlayedEffect!]!
   isWeatherOn: Boolean!
   isDucking: Boolean!
@@ -900,6 +905,11 @@ Le nom d'une ambiance ou d'un effet ajouté par le MJ.
 type SoundName {
   sound: String!
   title: String!
+}
+
+type SoundVolume {
+  sound: String!
+  volume: Float!
 }
 
 type PlayedEffect {
@@ -1788,6 +1798,7 @@ input SoundChangeInput {
   stop: Boolean
   skip: Int
   ambience: SoundAmbienceInput
+  ambienceVolume: SoundVolumeInput
   mood: SoundMoodInput
   effect: String
   silence: Boolean
@@ -1800,6 +1811,11 @@ input SoundChangeInput {
 input SoundAmbienceInput {
   sound: String!
   isOn: Boolean!
+}
+
+input SoundVolumeInput {
+  sound: String!
+  volume: Float!
 }
 
 input SoundMoodInput {

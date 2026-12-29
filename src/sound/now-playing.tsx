@@ -1,7 +1,7 @@
 import * as React from "react";
 import graphql from "babel-plugin-relay/macro";
 import { useLiveQuery } from "../hooks/use-live-query";
-import { BUILTIN_AMBIENCES, BUILTIN_EFFECTS } from "./synth";
+import { BUILTIN_AMBIENCES, BUILTIN_EFFECTS } from "./builtin-sounds";
 import { isHeardOn, SoundScreen } from "./sound-output";
 import { nowPlaying_Query } from "./__generated__/nowPlaying_Query.graphql";
 

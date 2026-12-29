@@ -1,5 +1,5 @@
 import { DEFAULT_MOODS } from "./sound-moods";
-import { BUILTIN_AMBIENCES } from "../src/sound/synth";
+import { BUILTIN_AMBIENCES } from "../src/sound/builtin-sounds";
 import * as fs from "fs-extra";
 import * as os from "os";
 import * as path from "path";
@@ -384,7 +384,51 @@ test("garder ce qui joue, le relancer, puis supprimer sa musique", async () => {
 
 test("les ambiances fournies n'utilisent que des sons qui existent", () => {
   const known = BUILTIN_AMBIENCES.map(({ id }) => id);
-  DEFAULT_MOODS.forEach(({ ambiences }) =>
-    ambiences.forEach((sound) => expect(known).toContain(sound))
+  DEFAULT_MOODS.forEach(({ ambiences, volumes }) => {
+    ambiences.forEach((sound) => expect(known).toContain(sound));
+    // un volume pour un son absent ne servirait à rien
+    Object.keys(volumes ?? {}).forEach((sound) =>
+      expect(ambiences).toContain(sound)
+    );
+  });
+});
+
+test("le volume d'une ambiance suit la séance, l'ambiance prête et l'oubli", async () => {
+  const getVolume = (sound: string) => sounds.getState().ambienceVolumes[sound];
+  sounds.change({ ambience: { sound: "rain", isOn: true } });
+  sounds.change({ ambienceVolume: { sound: "rain", volume: 0.3 } });
+  expect(getVolume("rain")).toBe(0.3);
+  // le curseur parle encore après l'arrêt : le son ne repart pas
+  sounds.change({ ambience: { sound: "rain", isOn: false } });
+  const after = sounds.change({
+    ambienceVolume: { sound: "rain", volume: 0.9 },
+  });
+  expect(after.ambiences).toEqual([]);
+  expect(getVolume("rain")).toBe(0.3);
+  // baissé à zéro puis relancé : c'est pour l'entendre
+  sounds.change({ ambience: { sound: "wind", isOn: true } });
+  sounds.change({ ambienceVolume: { sound: "wind", volume: 0 } });
+  sounds.change({ ambience: { sound: "wind", isOn: false } });
+  sounds.change({ ambience: { sound: "wind", isOn: true } });
+  expect(getVolume("wind")).toBeUndefined();
+  sounds.change({ ambience: { sound: "wind", isOn: false } });
+  // relancé, il retrouve son volume ; hors bornes, il est ramené dedans
+  sounds.change({ ambience: { sound: "rain", isOn: true } });
+  sounds.change({ ambience: { sound: "sea", isOn: true } });
+  sounds.change({ ambienceVolume: { sound: "sea", volume: 7 } });
+  const mood = sounds.saveMood({ name: "Rivage" });
+  expect(mood.volumes).toEqual({ rain: 0.3, sea: 1 });
+  // l'ambiance prête revient telle qu'elle a été gardée
+  sounds.change({ ambienceVolume: { sound: "rain", volume: 0.8 } });
+  sounds.change({ mood: { id: mood.id, isOn: true } });
+  expect(getVolume("rain")).toBe(0.3);
+  // renommée, elle garde ses volumes
+  expect(sounds.saveMood({ id: mood.id, name: "Côte" }).volumes).toEqual(
+    mood.volumes
   );
+  // sans volume gardé, le volume habituel
+  sounds.change({ ambience: { sound: "crowd", isOn: true } });
+  sounds.change({ ambienceVolume: { sound: "crowd", volume: 0.1 } });
+  sounds.change({ mood: { id: "tavern", isOn: true } });
+  expect(getVolume("crowd")).toBeUndefined();
 });

@@ -6,17 +6,18 @@ import { controlBase, floatingSurface } from "../../ui";
 import * as Icon from "../../feather-icons";
 import { useLiveQuery } from "../../hooks/use-live-query";
 import { useOnClickOutside } from "../../hooks/use-on-click-outside";
-import { usePersistedState } from "../../hooks/use-persisted-state";
-import { BUILTIN_AMBIENCES, BUILTIN_EFFECTS } from "../../sound/synth";
+import { BUILTIN_AMBIENCES } from "../../sound/builtin-sounds";
 import { describeNowPlaying, useNowPlaying } from "../../sound/now-playing";
+import { isWeatherQuiet } from "../../sound/local-sound";
 import { OutputDevice } from "../../sound/output-device";
 import { VolumeSlider } from "../../sound/volume-slider";
 import { ToggleRow } from "../../token-inspector";
-import { isMoodPlaying } from "../../../server/sound-moods";
-import { SoundMoods } from "./sound-moods";
-import { MusicLibrary, MutedVideo, OwnSounds } from "./sound-library";
-import { HeardVideo, MusicNow, RunningAmbiences } from "./sound-now";
-import { Hint, Segment, Segments } from "./sound-ui";
+import { AMBIENCE_VOLUME, isMoodPlaying } from "../../../server/sound-moods";
+import { KeepMood, SoundMoods, TitleButton } from "./sound-moods";
+import { MusicLibrary, MutedVideo } from "./sound-library";
+import { HeardVideo, MusicNow, RunningSounds } from "./sound-now";
+import { SoundPads, WEATHER_PAD } from "./sound-pads";
+import { Hint, Scroller, Segment, Segments } from "./sound-ui";
 import { useSoundChange } from "./use-sound-change";
 import { soundBar_Query } from "./__generated__/soundBar_Query.graphql";
 
@@ -46,6 +47,10 @@ const Query = graphql`
       output
       isTitleShown
       ambiences
+      ambienceVolumes {
+        sound
+        volume
+      }
       isWeatherOn
       isDucking
       music {
@@ -94,12 +99,6 @@ const CHANNEL_LABELS: Record<string, string> = {
   effects: "Effets",
 };
 
-const EFFECT_GROUPS = [
-  { id: "scene", label: "Dans la scène" },
-  { id: "danger", label: "Danger" },
-  { id: "people", label: "Gens" },
-] as const;
-
 const SECTIONS = [
   { id: "ambience", label: "Ambiances", icon: Icon.Wind },
   { id: "music", label: "Musique", icon: Icon.Music },
@@ -120,6 +119,7 @@ export const SoundBar = (props: {
   const { data } = useLiveQuery<soundBar_Query>(Query);
   const change = useSoundChange();
   const playing = useNowPlaying("dm");
+  const isQuiet = isWeatherQuiet.use();
   const { mapId, section, setSection } = props;
   const sectionsRef = React.useRef<HTMLDivElement>(null);
 
@@ -171,12 +171,28 @@ export const SoundBar = (props: {
   const isVideoHeard =
     music?.videoId != null && music.status === "error" && state.output === "dm";
 
+  const ofChannel = (name: "music" | "weather") => ({
+    volume: mixer.find((channel) => channel.name === name)?.volume ?? 1,
+    onVolume: (volume: number) => change({ channel: { name, volume } }),
+  });
   const running = [
+    ...(music
+      ? [
+          {
+            id: "music",
+            label: music.trackTitle ?? music.title ?? "Musique",
+            ...ofChannel("music"),
+            stop: () => change({ stop: true }),
+          },
+        ]
+      : []),
     ...(state.isWeatherOn
       ? [
           {
             id: "weather",
             label: "Météo",
+            ...ofChannel("weather"),
+            note: isQuiet ? "Temps calme" : undefined,
             stop: () => change({ isWeatherOn: false }),
           },
         ]
@@ -184,14 +200,28 @@ export const SoundBar = (props: {
     ...ambiences.map((sound) => ({
       id: sound,
       label: getName(sound) ?? "Ambiance",
+      volume:
+        state.ambienceVolumes?.find((it) => it.sound === sound)?.volume ??
+        AMBIENCE_VOLUME,
+      onVolume: (volume: number) =>
+        change({ ambienceVolume: { sound, volume } }),
       stop: () => change({ ambience: { sound, isOn: false } }),
     })),
   ];
+  const isOn = (sound: string) =>
+    sound === WEATHER_PAD.id ? state.isWeatherOn : ambiences.includes(sound);
   const text = playing
     ? describeNowPlaying(playing)
     : state.isWeatherOn
-    ? "Météo de la carte"
+    ? isQuiet
+      ? "Météo : temps calme"
+      : "Météo de la carte"
     : "";
+  /** Là où se règle ce que dit la barre. */
+  const nowSection =
+    music && ambiences.length === 0 && !state.isWeatherOn
+      ? "music"
+      : "ambience";
   const isMuted = mixer.some(
     ({ name, isMuted }) => name === "master" && isMuted
   );
@@ -224,23 +254,39 @@ export const SoundBar = (props: {
             <>
               <Head>
                 {isVideoHeard ? <HeardVideo /> : null}
-                <RunningAmbiences running={running} />
+                <RunningSounds running={running}>
+                  <KeepMood isEmpty={!heard.musicId && ambiences.length === 0}>
+                    <TitleButton
+                      type="button"
+                      onClick={() => change({ silence: true })}
+                    >
+                      <Icon.X boxSize="14px" />
+                      Tout arrêter
+                    </TitleButton>
+                  </KeepMood>
+                </RunningSounds>
               </Head>
-              <Scroller key="ambience">
+              <SoundPads
+                key="ambience"
+                usage="ambience"
+                mapId={mapId}
+                items={ofUsage("ambience")}
+                isOn={isOn}
+                onPress={(sound) =>
+                  change(
+                    sound === WEATHER_PAD.id
+                      ? { isWeatherOn: !state.isWeatherOn }
+                      : { ambience: { sound, isOn: !isOn(sound) } }
+                  )
+                }
+              >
                 <SoundMoods
                   moods={data.soundMoods ?? []}
                   heard={heard}
                   getName={getName}
                   change={change}
                 />
-                <Ambiences
-                  mapId={mapId}
-                  items={ofUsage("ambience")}
-                  ambiences={ambiences}
-                  isWeatherOn={state.isWeatherOn}
-                  change={change}
-                />
-              </Scroller>
+              </SoundPads>
             </>
           ) : section === "music" ? (
             <>
@@ -272,35 +318,13 @@ export const SoundBar = (props: {
           ) : (
             <>
               <Head>{isVideoHeard ? <HeardVideo /> : null}</Head>
-              <Scroller key="effect">
-                {EFFECT_GROUPS.map(({ id: group, label: title }) => (
-                  <section key={group} aria-label={title}>
-                    <GroupTitle>{title}</GroupTitle>
-                    <Pads>
-                      {BUILTIN_EFFECTS.filter((it) => it.group === group).map(
-                        ({ id, label }) => (
-                          <Pad
-                            key={id}
-                            type="button"
-                            title={label}
-                            onClick={() => change({ effect: id })}
-                          >
-                            <span>{label}</span>
-                          </Pad>
-                        )
-                      )}
-                    </Pads>
-                  </section>
-                ))}
-                <div>
-                  <OwnSounds
-                    usage="effect"
-                    mapId={mapId}
-                    items={ofUsage("effect")}
-                    onPress={(id) => change({ effect: id })}
-                  />
-                </div>
-              </Scroller>
+              <SoundPads
+                key="effect"
+                usage="effect"
+                mapId={mapId}
+                items={ofUsage("effect")}
+                onPress={(effect) => change({ effect })}
+              />
             </>
           )}
         </Sheet>
@@ -353,7 +377,14 @@ export const SoundBar = (props: {
               <Icon.SkipForward boxSize="16px" />
             </SquareButton>
           ) : null}
-          <NowText title={text} data-testid="sound-now">
+          <NowText
+            type="button"
+            title={text || "Choisir une ambiance"}
+            data-testid="sound-now"
+            onClick={() =>
+              setSection(section === nowSection ? null : nowSection)
+            }
+          >
             {mood ? <strong>{mood.name}</strong> : null}
             <span>{text || "Rien ne joue"}</span>
             {problem ? (
@@ -373,7 +404,6 @@ export const SoundBar = (props: {
 };
 
 type State = soundBar_Query["response"]["soundState"];
-type Item = soundBar_Query["response"]["soundLibrary"][number];
 type Change = ReturnType<typeof useSoundChange>;
 
 /** Un bouton de la barre et ce qui s'ouvre au-dessus de lui. */
@@ -527,85 +557,6 @@ const Volumes = (props: {
   );
 };
 
-const SHELVES = [
-  { id: "place", label: "Lieux" },
-  { id: "people", label: "Gens" },
-  { id: "stress", label: "Stress" },
-  { id: "own", label: "Mes sons" },
-] as const;
-type Shelf = typeof SHELVES[number]["id"];
-
-/** Les sons qui durent, à superposer un par un. */
-const Ambiences = (props: {
-  mapId: string;
-  items: ReadonlyArray<Item>;
-  ambiences: ReadonlyArray<string>;
-  isWeatherOn: boolean;
-  change: Change;
-}) => {
-  const { ambiences, change } = props;
-  const [shelf, setShelf] = usePersistedState<Shelf>("dmSoundShelf", {
-    encode: String,
-    decode: (value) => SHELVES.find(({ id }) => id === value)?.id ?? "place",
-  });
-  const toggle = (sound: string) =>
-    change({ ambience: { sound, isOn: !ambiences.includes(sound) } });
-  return (
-    <section aria-label="Sons à superposer">
-      <ShelfTabs role="tablist" aria-label="Sons à superposer">
-        {SHELVES.map(({ id, label }) => (
-          <Segment
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={shelf === id}
-            onClick={() => setShelf(id)}
-          >
-            {label}
-          </Segment>
-        ))}
-      </ShelfTabs>
-      <div role="tabpanel">
-        {shelf === "own" ? (
-          <OwnSounds
-            usage="ambience"
-            mapId={props.mapId}
-            items={props.items}
-            isOn={(id) => ambiences.includes(id)}
-            onPress={toggle}
-          />
-        ) : (
-          <Pads>
-            {shelf === "place" ? (
-              <Pad
-                type="button"
-                aria-pressed={props.isWeatherOn}
-                title="Pluie, vent, orage : ce que montre la carte"
-                onClick={() => change({ isWeatherOn: !props.isWeatherOn })}
-              >
-                <span>Météo</span>
-              </Pad>
-            ) : null}
-            {BUILTIN_AMBIENCES.filter(({ group }) => group === shelf).map(
-              ({ id, label }) => (
-                <Pad
-                  key={id}
-                  type="button"
-                  aria-pressed={ambiences.includes(id)}
-                  title={label}
-                  onClick={() => toggle(id)}
-                >
-                  <span>{label}</span>
-                </Pad>
-              )
-            )}
-          </Pads>
-        )}
-      </div>
-    </section>
-  );
-};
-
 const Bar = styled.div`
   position: absolute;
   left: 0;
@@ -688,13 +639,14 @@ const PlayButton = styled(SquareButton)`
   }
 `;
 
-const NowText = styled.div`
-  display: flex;
-  align-items: baseline;
+const NowText = styled.button`
+  ${controlBase}
+  flex-shrink: 1;
   gap: 8px;
   min-width: 0;
-  padding: 0 6px;
-  color: ${ds.colors.textSecondary};
+  height: 36px;
+  padding: 0 8px;
+  font-weight: 400;
   white-space: nowrap;
 
   > small,
@@ -835,83 +787,5 @@ const Head = styled.div`
 
   &:empty {
     display: none;
-  }
-`;
-
-const GroupTitle = styled.h3`
-  margin: 0 0 6px;
-  color: ${ds.colors.textSecondary};
-  font-size: 13px;
-  font-weight: 600;
-`;
-
-/** Ce qui joue reste en vue pendant qu'on parcourt les sons. */
-const Scroller = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-height: 0;
-  margin: 0 -14px -14px;
-  padding: 0 14px 14px;
-  overflow-y: auto;
-
-  > * {
-    flex-shrink: 0;
-  }
-`;
-
-const ShelfTabs = styled(Segments)`
-  width: fit-content;
-  max-width: 100%;
-  margin-bottom: 8px;
-`;
-
-const Pads = styled.div`
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
-  gap: 6px;
-`;
-
-const Pad = styled.button`
-  ${controlBase}
-  justify-content: center;
-  gap: 8px;
-  min-width: 0;
-  height: 38px;
-  padding: 0 4px;
-  background: ${ds.colors.hover};
-  color: ${ds.colors.textPrimary};
-
-  > span {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  > svg,
-  > small {
-    flex-shrink: 0;
-    color: ${ds.colors.textSecondary};
-    font-size: 12px;
-  }
-
-  > svg:first-of-type + span {
-    flex: 1;
-    text-align: left;
-  }
-
-  &:hover {
-    background: ${ds.colors.selected};
-  }
-
-  &:active {
-    background: ${ds.colors.surfaceActive};
-  }
-
-  &[aria-pressed="true"] {
-    box-shadow: inset 0 0 0 1px ${ds.colors.accentBorder};
-    background: ${ds.colors.accentMuted};
-    color: ${ds.colors.accent};
   }
 `;

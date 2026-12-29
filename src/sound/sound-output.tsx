@@ -9,9 +9,16 @@ import { buildApiUrl } from "../public-url";
 import { useFragment } from "relay-hooks";
 import { useLiveQuery } from "../hooks/use-live-query";
 import type { TimeOfDay, WeatherType } from "../weather-types";
+import { AMBIENCE_VOLUME } from "../../server/sound-moods";
 import { Levels, SoundEngine } from "./sound-engine";
 import { YouTubePlayer } from "./youtube-player";
-import { localSound, videoError, videoSlot } from "./local-sound";
+import {
+  isWeatherQuiet,
+  localSound,
+  videoError,
+  videoSlot,
+} from "./local-sound";
+import { getWeatherLayers, HeardWeather } from "./weather-sound";
 import { soundOutput_Query } from "./__generated__/soundOutput_Query.graphql";
 import { soundOutput_MapFragment$key } from "./__generated__/soundOutput_MapFragment.graphql";
 
@@ -21,6 +28,10 @@ const SoundQuery = graphql`
       output
       musicRevision
       ambiences
+      ambienceVolumes {
+        sound
+        volume
+      }
       isWeatherOn
       isDucking
       music {
@@ -167,21 +178,33 @@ export const SoundOutput = (props: {
     weather?.timeOfDay,
   ];
   React.useEffect(() => {
-    engineRef.current?.setWeather(
-      isWeatherOn && type && intensity !== undefined && timeOfDay
+    const heard: HeardWeather | null =
+      type && intensity !== undefined && timeOfDay
         ? {
             type: type as WeatherType,
             intensity,
             timeOfDay: timeOfDay as TimeOfDay,
           }
-        : null
-    );
-  }, [isWeatherOn, type, intensity, timeOfDay, isActive]);
+        : null;
+    engineRef.current?.setWeather(isWeatherOn ? heard : null);
+    // l'écran du MJ connaît la carte en jeu, même si le son sort ailleurs
+    if (props.screen === "dm") {
+      isWeatherQuiet.set(!heard || getWeatherLayers(heard).length === 0);
+    }
+  }, [isWeatherOn, type, intensity, timeOfDay, isActive, props.screen]);
 
-  const ambiences = state?.ambiences.join(" ") ?? "";
+  const ambiences = state?.ambiences;
+  const volumes = state?.ambienceVolumes;
   React.useEffect(() => {
-    engineRef.current?.setAmbiences(ambiences ? ambiences.split(" ") : []);
-  }, [ambiences, isActive]);
+    engineRef.current?.setAmbiences(
+      (ambiences ?? []).map((sound) => ({
+        sound,
+        volume:
+          // une autre requête peut annoncer un son avant son volume
+          volumes?.find((it) => it.sound === sound)?.volume ?? AMBIENCE_VOLUME,
+      }))
+    );
+  }, [ambiences, volumes, isActive]);
 
   const lastEffectRef = React.useRef<number | null>(null);
   const effects = state?.effects;
@@ -198,8 +221,8 @@ export const SoundOutput = (props: {
     if (last !== null) {
       effects
         .filter(({ number }) => number > last)
-        .forEach(({ sound }) =>
-          engineRef.current?.playEffect(sound, isDucking)
+        .forEach(({ sound, number }) =>
+          engineRef.current?.playEffect(sound, number, isDucking)
         );
     }
     // sans garder l'ancien maximum : une sauvegarde restaurée repart plus bas
@@ -280,7 +303,7 @@ export const SoundOutput = (props: {
         // choisi exprès par le MJ : débloqué d'avance, le premier effet passe
         (props.screen !== "dm" ||
           (status === "ready" && isPlaying) ||
-          ambiences !== "" ||
+          (ambiences ?? []).length > 0 ||
           isWeatherOn)));
 
   return (

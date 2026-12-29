@@ -4,6 +4,7 @@ import { ds } from "../../design-system";
 import { controlBase } from "../../ui";
 import * as Icon from "../../feather-icons";
 import { useVideoSlot } from "../../sound/local-sound";
+import { useVolumeDrag } from "../../sound/volume-slider";
 import { SeekBar } from "./seek-bar";
 import type { useSoundChange } from "./use-sound-change";
 
@@ -88,33 +89,61 @@ export const MusicNow = (props: {
 /** Quand le serveur n'a pas la piste, la vidéo donne le son : elle se pose ici. */
 export const HeardVideo = () => <VideoSlot ref={useVideoSlot()} />;
 
-/** Les ambiances en cours ; un clic arrête celle qu'on ne veut plus. */
-export const RunningAmbiences = (props: {
-  running: ReadonlyArray<{ id: string; label: string; stop: () => void }>;
+type Running = {
+  id: string;
+  label: string;
+  volume: number;
+  /** À la place du volume, quand il n'y a rien à régler. */
+  note?: string;
+  onVolume: (volume: number) => void;
+  stop: () => void;
+};
+
+/** Tout ce qu'on entend, chacun avec son volume et de quoi l'arrêter. */
+export const RunningSounds = (props: {
+  running: ReadonlyArray<Running>;
+  children: React.ReactNode;
 }): React.ReactElement | null =>
   props.running.length === 0 ? null : (
-    <Running aria-label="Ambiances en cours">
-      {props.running.map(({ id, label, stop }) => (
-        <li key={id}>
-          <button
-            type="button"
-            title={`Arrêter : ${label}`}
-            aria-label={`Arrêter : ${label}`}
-            onClick={stop}
-          >
-            {label}
-            <Icon.X boxSize="12px" />
-          </button>
-        </li>
-      ))}
-    </Running>
+    <RunningSection aria-label="Ce qui joue">
+      <RunningHead>{props.children}</RunningHead>
+      <RunningList>
+        {props.running.map((sound) => (
+          <RunningRow key={sound.id} {...sound} />
+        ))}
+      </RunningList>
+    </RunningSection>
   );
+
+const RunningRow = (props: Running) => {
+  const slider = useVolumeDrag(props.volume, props.onVolume);
+  return (
+    <li>
+      <label title={props.label}>
+        <span>{props.label}</span>
+        {props.note ? (
+          <small>{props.note}</small>
+        ) : (
+          <input {...slider} aria-label={`Volume : ${props.label}`} />
+        )}
+      </label>
+      <button
+        type="button"
+        title={`Arrêter : ${props.label}`}
+        aria-label={`Arrêter : ${props.label}`}
+        onClick={props.stop}
+      >
+        <Icon.X boxSize="14px" />
+      </button>
+    </li>
+  );
+};
 
 /** La vidéo qui donne le son se pose ici, sans rien recouvrir. */
 const VideoSlot = styled.div`
-  flex-shrink: 0;
-  width: 320px;
-  max-width: 100%;
+  /* YouTube demande au moins 200 px */
+  flex: 0 20 320px;
+  min-width: 240px;
   height: 200px;
   border-radius: ${ds.radii.md};
   background: #000;
@@ -176,21 +205,75 @@ const IconButton = styled.button`
   padding: 0;
 `;
 
-const Running = styled.ul`
+const RunningSection = styled.section`
+  flex: 1 1 340px;
+  min-width: 0;
+`;
+
+const RunningHead = styled.div`
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 4px;
+  min-height: 32px;
+
+  > strong {
+    margin-right: auto;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+`;
+
+const RunningList = styled.ul`
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 2px 16px;
   margin: 0;
   padding: 0;
   list-style: none;
 
+  > li {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  label {
+    display: grid;
+    flex: 1;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    color: ${ds.colors.accent};
+  }
+
+  label > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  small {
+    color: ${ds.colors.textSecondary};
+    font-size: 12px;
+  }
+
+  input {
+    width: 100%;
+    min-width: 0;
+    height: 24px;
+    margin: 0;
+    accent-color: ${ds.colors.accent};
+    cursor: pointer;
+  }
+
   button {
     ${controlBase}
-    gap: 5px;
-    height: 28px;
-    padding: 0 8px;
-    background: ${ds.colors.accentMuted};
-    color: ${ds.colors.accent};
-    font-size: 12px;
+    flex-shrink: 0;
+    justify-content: center;
+    width: 32px;
+    padding: 0;
   }
 `;
