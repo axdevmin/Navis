@@ -11,6 +11,8 @@ export const VolumeSlider = (props: {
   label: string;
   volume: number;
   isMuted: boolean;
+  /** Le curseur seul : son nom et sa valeur ne sont que lus. */
+  isCompact?: boolean;
   onVolume: (volume: number) => void;
   onMuted: (isMuted: boolean) => void;
 }): React.ReactElement => {
@@ -45,7 +47,7 @@ export const VolumeSlider = (props: {
 
   const value = Math.round((dragged ?? props.volume) * 100);
   return (
-    <Container isMuted={props.isMuted}>
+    <Container isMuted={props.isMuted} data-compact={props.isCompact}>
       <Mute
         type="button"
         data-muted={props.isMuted}
@@ -98,6 +100,27 @@ const Container = styled.div<{ isMuted: boolean }>`
     align-items: center;
     gap: 8px;
     min-width: 0;
+  }
+
+  &[data-compact="true"] {
+    > label {
+      grid-template-columns: 1fr;
+    }
+
+    span,
+    output {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    @media (max-width: 720px) {
+      > label {
+        display: none;
+      }
+    }
   }
 
   input {

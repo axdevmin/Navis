@@ -132,6 +132,7 @@ import {
   getActiveDockTab,
 } from "./dm-dock";
 import { DmPresence } from "./dm-presence";
+import { SoundBar } from "./sound/sound-bar";
 import { SoundBadge } from "./sound/sound-badge";
 import { SoundBoundary } from "../sound/sound-boundary";
 import { useSoundChange } from "./sound/use-sound-change";
@@ -1982,6 +1983,11 @@ export const DmMap = (props: {
     setIsPreparing(false);
     setDock({ tab, isTokenForced: false });
   };
+  const [isSoundOpen, setIsSoundOpen] = React.useState(false);
+  const openSound = () => {
+    setIsPreparing(false);
+    setIsSoundOpen(true);
+  };
   const [libraryShelf, setLibraryShelf] =
     React.useState<LibraryShelf>("characters");
   const openLibrary = (shelf: LibraryShelf) => {
@@ -2250,10 +2256,18 @@ export const DmMap = (props: {
         ]),
     {
       id: "sound",
-      title: "Son et musique",
-      group: "Ouvrir",
+      title: "Changer le son",
+      group: "Son",
       icon: <Icon.Music boxSize="16px" />,
-      keywords: "youtube playlist ambiance volume enceinte",
+      keywords: "musique ambiance volume stress bruit",
+      run: openSound,
+    },
+    {
+      id: "manage-sounds",
+      title: "Gérer mes sons",
+      group: "Son",
+      icon: <Icon.Music boxSize="16px" />,
+      keywords: "youtube playlist fichier enceinte sortie plateau joueurs",
       run: () => openDock("sound"),
     },
     {
@@ -2618,6 +2632,17 @@ export const DmMap = (props: {
                 expandedParticipantId={expandedParticipantId}
                 setExpandedParticipantId={setExpandedParticipantId}
               />
+              <SoundBoundary>
+                <SoundBar
+                  mapId={map.id}
+                  isOpen={isSoundOpen}
+                  setIsOpen={setIsSoundOpen}
+                  manage={() => {
+                    setIsSoundOpen(false);
+                    openDock("sound");
+                  }}
+                />
+              </SoundBoundary>
             </>
           )}
           {shared && (isPreparing || isConfiguringGridOverride) ? (
@@ -2638,9 +2663,11 @@ export const DmMap = (props: {
                   <MapTitleText>{map.title}</MapTitleText>
                   <Icon.ChevronDown boxSize="14px" />
                 </MapTitleButton>
-                <SoundBoundary>
-                  <SoundBadge onOpen={() => openDock("sound")} />
-                </SoundBoundary>
+                {isPreparing ? (
+                  <SoundBoundary>
+                    <SoundBadge onOpen={openSound} />
+                  </SoundBoundary>
+                ) : null}
               </TopBarSide>
               <Modes role="radiogroup" aria-label="Moment de la partie">
                 {(
@@ -2794,6 +2821,8 @@ const TOP_BAR_HEIGHT = 56;
 const Screen = styled.div`
   --rail-width: 84px;
   --dock-width: 0px;
+  /* la barre de son, sous tout ce qui flotte en bas de la carte */
+  --sound-bar-height: 48px;
   /* la bande du combat évite les onglets du panneau fermé */
   --strip-end: 88px;
   position: absolute;
@@ -2820,7 +2849,7 @@ const Stage = styled.div`
   bottom: 0;
   overflow: hidden;
   /* le bouton des cartes animées, au-dessus de « Annuler » */
-  --animation-toggle-inset: auto auto 68px 12px;
+  --animation-toggle-inset: auto auto calc(var(--sound-bar-height) + 68px) 12px;
 
   [data-fullscreen] > & {
     top: 0;
@@ -2864,7 +2893,7 @@ const StripContainer = styled.div`
   /* en liste : à gauche, au-dessus de « Annuler » */
   &[data-layout="list"] {
     right: auto;
-    bottom: 116px;
+    bottom: calc(var(--sound-bar-height) + 116px);
     align-items: flex-start;
   }
 `;
@@ -2873,7 +2902,7 @@ const UndoBar = styled.div`
   ${floatingSurface}
   position: absolute;
   left: 12px;
-  bottom: 12px;
+  bottom: calc(var(--sound-bar-height) + 12px);
   z-index: ${ds.zIndex.toolbar};
   display: flex;
   max-width: calc(100% - 24px);

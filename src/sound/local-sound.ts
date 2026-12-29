@@ -1,3 +1,4 @@
+import * as React from "react";
 import { createSharedValue } from "./shared-value";
 
 /** Ce que chaque appareil règle pour lui-même, par-dessus les choix du MJ. */
@@ -50,5 +51,17 @@ export const updateLocalSound = (patch: Partial<LocalSound>) =>
 /** Ce qui empêche la vidéo du MJ de se lire ; null : tout va bien. */
 export const videoError = createSharedValue<string | null>(null);
 
-/** Où loger la vidéo quand le panneau Son est ouvert. */
+/** Où loger la vidéo : le dernier emplacement ouvert. */
 export const videoSlot = createSharedValue<HTMLElement | null>(null);
+let openSlots: Array<HTMLElement> = [];
+
+/** À donner en `ref` à un emplacement, dans le volet du son ou le panneau. */
+export const useVideoSlot = () => {
+  const ownRef = React.useRef<HTMLElement | null>(null);
+  return React.useCallback((element: HTMLElement | null) => {
+    openSlots = openSlots.filter((slot) => slot !== ownRef.current);
+    if (element) openSlots = [...openSlots, element];
+    ownRef.current = element;
+    videoSlot.set(openSlots[openSlots.length - 1] ?? null);
+  }, []);
+};

@@ -143,6 +143,9 @@ export const DmDock = (props: {
       : tab.id === "token"
       ? // sans token sélectionné, il n'aurait rien à montrer
         activeTab === "token" || selectedItems.size > 0
+      : tab.id === "sound"
+      ? // la barre du bas suffit pour jouer : il ne sert qu'à gérer ses sons
+        activeTab === "sound"
       : true
   );
   const hasBadge = (tab: DockTab) =>

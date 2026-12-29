@@ -2,6 +2,7 @@ import * as path from "path";
 import * as fs from "fs-extra";
 import type { CurrentSession, PastSession } from "./sessions";
 import type { SoundItem, SoundState } from "./sounds";
+import type { SoundMood } from "./sound-moods";
 
 type SettingsEntity = {
   currentMapId: string | null;
@@ -14,6 +15,8 @@ type SettingsEntity = {
   sounds: Array<SoundItem>;
   /** Ce qui se joue, et les volumes. */
   soundState: SoundState | null;
+  /** Ambiances prêtes ; null : celles fournies, jamais retouchées. */
+  soundMoods: Array<SoundMood> | null;
 };
 
 const defaultSettings: Readonly<SettingsEntity> = {
@@ -23,6 +26,7 @@ const defaultSettings: Readonly<SettingsEntity> = {
   pastSessions: [],
   sounds: [],
   soundState: null,
+  soundMoods: null,
 };
 
 export class Settings {

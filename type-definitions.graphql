@@ -204,6 +204,11 @@ type Query {
   Closed sessions, most recent first (DM only).
   """
   pastSessions: [PastSession!]!
+
+  """
+  Les ambiances prêtes du MJ (MJ seulement).
+  """
+  soundMoods: [SoundMood!]!
   soundState: SoundState!
 
   """
@@ -801,6 +806,20 @@ type PastRecording {
 }
 
 """
+Une ambiance prête : plusieurs sons lancés d'un clic.
+"""
+type SoundMood {
+  id: ID!
+  name: String!
+
+  """
+  Null : la musique en cours continue.
+  """
+  musicId: ID
+  ambiences: [String!]!
+}
+
+"""
 Ce qui se joue à la table.
 """
 type SoundState {
@@ -1173,6 +1192,12 @@ type Mutation {
   soundRefreshTracks(input: SoundRefreshTracksInput!): SoundItem!
   soundUpdate(input: SoundUpdateInput!): SoundItem!
   soundDelete(input: SoundDeleteInput!): Boolean!
+
+  """
+  Sans id, garde ce qui joue ; avec, renomme ou remplace par ce qui joue.
+  """
+  soundMoodSave(input: SoundMoodSaveInput!): SoundMood!
+  soundMoodDelete(input: SoundMoodDeleteInput!): Boolean!
 
   """
   Add a new character preset to the library.
@@ -1763,6 +1788,7 @@ input SoundChangeInput {
   stop: Boolean
   skip: Int
   ambience: SoundAmbienceInput
+  mood: SoundMoodInput
   effect: String
   silence: Boolean
   isWeatherOn: Boolean
@@ -1773,6 +1799,11 @@ input SoundChangeInput {
 
 input SoundAmbienceInput {
   sound: String!
+  isOn: Boolean!
+}
+
+input SoundMoodInput {
+  id: ID!
   isOn: Boolean!
 }
 
@@ -1806,6 +1837,16 @@ input SoundMapInput {
 }
 
 input SoundDeleteInput {
+  id: ID!
+}
+
+input SoundMoodSaveInput {
+  id: ID
+  name: String
+  isReplaced: Boolean
+}
+
+input SoundMoodDeleteInput {
   id: ID!
 }
 

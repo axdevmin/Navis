@@ -15,14 +15,12 @@ import { useErrorToast } from "../../hooks/use-error-toast";
 import { useGetIsMounted } from "../../hooks/use-get-is-mounted";
 import { useLiveQuery } from "../../hooks/use-live-query";
 import { usePersistedState } from "../../hooks/use-persisted-state";
-import { BUILTIN_AMBIENCES, BUILTIN_EFFECTS } from "../../sound/synth";
 import { OutputDevice } from "../../sound/output-device";
-import { VolumeSlider } from "../../sound/volume-slider";
-import { videoError, videoSlot } from "../../sound/local-sound";
+import { videoError, useVideoSlot } from "../../sound/local-sound";
 import { parseYouTubeLink } from "../../../server/youtube-links";
 import { getServerMessage } from "../../server-message";
 import { formatDuration } from "./format-duration";
-import { SeekBar } from "./seek-bar";
+import { Hint, Segment, Segments } from "./sound-ui";
 import { useSoundChange } from "./use-sound-change";
 import { soundPanel_Query } from "./__generated__/soundPanel_Query.graphql";
 import { soundPanel_AddMutation } from "./__generated__/soundPanel_AddMutation.graphql";
@@ -53,24 +51,11 @@ const PanelQuery = graphql`
       output
       isTitleShown
       ambiences
-      isWeatherOn
-      isDucking
       music {
         itemId
         videoId
-        title
-        trackTitle
-        duration
         status
-        progress
-        error
         isPlaying
-        position
-      }
-      mixer {
-        name
-        volume
-        isMuted
       }
     }
   }
@@ -112,15 +97,9 @@ type Usage = "music" | "ambience" | "effect";
 const TABS = [
   { id: "music", label: "Musique" },
   { id: "ambience", label: "Ambiances" },
-  { id: "effect", label: "Effets" },
-  { id: "mixer", label: "Volumes" },
+  { id: "effect", label: "Bruits" },
 ] as const;
 type Tab = typeof TABS[number]["id"];
-
-const AMBIENCE_GROUPS = [
-  { id: "place", label: "Lieux" },
-  { id: "stress", label: "Stress" },
-] as const;
 
 const OUTPUTS = [
   { id: "dm", label: "Chez moi" },
@@ -134,18 +113,10 @@ const OUTPUT_HINTS: Record<string, string> = {
     "Le plateau et chaque joueur connecté jouent ; chacun règle son volume.",
 };
 
-const CHANNEL_LABELS: Record<string, string> = {
-  master: "Général",
-  music: "Musique",
-  weather: "Météo",
-  ambience: "Ambiances",
-  effects: "Effets",
-};
-
 const AUDIO_ACCEPT = "audio/*,.mp3,.m4a,.aac,.ogg,.oga,.opus,.wav,.flac,.webm";
 const MAX_FILE_MEGABYTES = 60;
 
-/** Musique, ambiances, effets et volumes de la table. */
+/** Ajouter, ranger et régler ses sons ; on les joue depuis la barre du bas. */
 export const SoundPanel = (props: { mapId: string }): React.ReactElement => {
   const { data } = useLiveQuery<soundPanel_Query>(PanelQuery);
   const change = useSoundChange();
@@ -166,8 +137,7 @@ export const SoundPanel = (props: { mapId: string }): React.ReactElement => {
   return (
     <Container>
       <Destination state={state} change={change} />
-      <NowPlaying items={items} state={state} change={change} />
-      <Segments role="tablist" aria-label="Sons">
+      <Kinds role="tablist" aria-label="Sons">
         {TABS.map(({ id, label }) => (
           <Segment
             key={id}
@@ -179,7 +149,7 @@ export const SoundPanel = (props: { mapId: string }): React.ReactElement => {
             {label}
           </Segment>
         ))}
-      </Segments>
+      </Kinds>
       <Scroller role="tabpanel">
         {tab === "music" ? (
           <MusicTab
@@ -189,88 +159,24 @@ export const SoundPanel = (props: { mapId: string }): React.ReactElement => {
             change={change}
           />
         ) : tab === "ambience" ? (
-          <>
-            <ToggleRow
-              label="Entendre la météo de la carte"
-              checked={state.isWeatherOn}
-              onChange={(isWeatherOn) => change({ isWeatherOn })}
-            />
-            {AMBIENCE_GROUPS.map(({ id: group, label: title }) => (
-              <React.Fragment key={group}>
-                <SectionTitle>{title}</SectionTitle>
-                <Pads role="group" aria-label={title}>
-                  {BUILTIN_AMBIENCES.filter((it) => it.group === group).map(
-                    ({ id, label }) => (
-                      <Pad
-                        key={id}
-                        type="button"
-                        aria-pressed={state.ambiences.includes(id)}
-                        onClick={() =>
-                          change({
-                            ambience: {
-                              sound: id,
-                              isOn: !state.ambiences.includes(id),
-                            },
-                          })
-                        }
-                      >
-                        {label}
-                      </Pad>
-                    )
-                  )}
-                </Pads>
-              </React.Fragment>
-            ))}
-            <OwnSounds
-              usage="ambience"
-              mapId={props.mapId}
-              items={ofUsage("ambience")}
-              isOn={(id) => state.ambiences.includes(id)}
-              onPress={(id) =>
-                change({
-                  ambience: { sound: id, isOn: !state.ambiences.includes(id) },
-                })
-              }
-            />
-          </>
-        ) : tab === "effect" ? (
-          <>
-            <Pads>
-              {BUILTIN_EFFECTS.map(({ id, label }) => (
-                <Pad
-                  key={id}
-                  type="button"
-                  onClick={() => change({ effect: id })}
-                >
-                  {label}
-                </Pad>
-              ))}
-            </Pads>
-            <OwnSounds
-              usage="effect"
-              mapId={props.mapId}
-              items={ofUsage("effect")}
-              onPress={(id) => change({ effect: id })}
-            />
-          </>
+          <OwnSounds
+            usage="ambience"
+            mapId={props.mapId}
+            items={ofUsage("ambience")}
+            isOn={(id) => state.ambiences.includes(id)}
+            onPress={(id) =>
+              change({
+                ambience: { sound: id, isOn: !state.ambiences.includes(id) },
+              })
+            }
+          />
         ) : (
-          <Mixer>
-            {state.mixer.map(({ name, volume, isMuted }) => (
-              <VolumeSlider
-                key={name}
-                label={CHANNEL_LABELS[name] ?? name}
-                volume={volume}
-                isMuted={isMuted}
-                onVolume={(volume) => change({ channel: { name, volume } })}
-                onMuted={(isMuted) => change({ channel: { name, isMuted } })}
-              />
-            ))}
-            <ToggleRow
-              label="Baisser la musique pendant un effet"
-              checked={state.isDucking}
-              onChange={(isDucking) => change({ isDucking })}
-            />
-          </Mixer>
+          <OwnSounds
+            usage="effect"
+            mapId={props.mapId}
+            items={ofUsage("effect")}
+            onPress={(id) => change({ effect: id })}
+          />
         )}
       </Scroller>
       {state.music?.videoId ? (
@@ -289,7 +195,7 @@ const Destination = (props: { state: State; change: Change }) => {
   return (
     <Header>
       <Label id="sound-output">Diffuser le son</Label>
-      <Outputs role="radiogroup" aria-labelledby="sound-output">
+      <Segments role="radiogroup" aria-labelledby="sound-output">
         {OUTPUTS.map(({ id, label }) => (
           <Segment
             key={id}
@@ -301,7 +207,7 @@ const Destination = (props: { state: State; change: Change }) => {
             {label}
           </Segment>
         ))}
-      </Outputs>
+      </Segments>
       {state.output === "dm" ? (
         <OutputDevice />
       ) : (
@@ -318,141 +224,6 @@ const Destination = (props: { state: State; change: Change }) => {
   );
 };
 
-/** Ce qui joue, et de quoi tout arrêter : toujours sous la main. */
-const NowPlaying = (props: {
-  items: ReadonlyArray<Item>;
-  state: State;
-  change: Change;
-}) => {
-  const { state, change } = props;
-  const { music } = state;
-  const receivedAt = React.useMemo(() => Date.now(), [music]);
-  const isPlaying = music?.isPlaying === true;
-  const isPlaylist =
-    (props.items.find(({ id }) => id === music?.itemId)?.tracks.length ?? 0) >
-    1;
-  const isSilent = !music && state.ambiences.length === 0 && !state.isWeatherOn;
-  const running = [
-    ...(state.isWeatherOn
-      ? [
-          {
-            id: "weather",
-            label: "Météo",
-            stop: () => change({ isWeatherOn: false }),
-          },
-        ]
-      : []),
-    ...state.ambiences.map((sound) => ({
-      id: sound,
-      label:
-        BUILTIN_AMBIENCES.find(({ id }) => id === sound)?.label ??
-        props.items.find(({ id }) => id === sound)?.title ??
-        "Ambiance",
-      stop: () => change({ ambience: { sound, isOn: false } }),
-    })),
-  ];
-
-  return (
-    <Header>
-      <Transport>
-        <TrackText>
-          <strong>
-            {music?.trackTitle ?? music?.title ?? "Aucune musique"}
-          </strong>
-          {music?.status === "error" ? (
-            <span role="alert">
-              {music.error}
-              {state.output === "dm"
-                ? " En attendant, la vidéo donne le son."
-                : " Rien ne s'entend."}
-            </span>
-          ) : music?.status === "loading" && isPlaying ? (
-            <span role="status">
-              Préparation sur le serveur
-              {music.progress > 0
-                ? ` ${Math.round(music.progress * 100)} %`
-                : "…"}
-            </span>
-          ) : music?.trackTitle ? (
-            <span>{music.title}</span>
-          ) : null}
-        </TrackText>
-        <SilenceButton
-          type="button"
-          disabled={isSilent}
-          title="Arrêter la musique, les ambiances et la météo"
-          onClick={() => change({ silence: true })}
-        >
-          Silence
-        </SilenceButton>
-      </Transport>
-      {music ? (
-        <Transport>
-          {isPlaylist ? (
-            <IconButton
-              type="button"
-              title="Titre précédent"
-              aria-label="Titre précédent"
-              onClick={() => change({ skip: -1 })}
-            >
-              <Icon.SkipBack boxSize="16px" />
-            </IconButton>
-          ) : null}
-          <IconButton
-            type="button"
-            title={isPlaying ? "Pause" : "Reprendre"}
-            aria-label={isPlaying ? "Pause" : "Reprendre"}
-            onClick={() => change({ isPlaying: !isPlaying })}
-          >
-            {isPlaying ? (
-              <Icon.Pause boxSize="16px" />
-            ) : (
-              <Icon.Play boxSize="16px" />
-            )}
-          </IconButton>
-          {isPlaylist ? (
-            <IconButton
-              type="button"
-              title="Titre suivant"
-              aria-label="Titre suivant"
-              onClick={() => change({ skip: 1 })}
-            >
-              <Icon.SkipForward boxSize="16px" />
-            </IconButton>
-          ) : null}
-          {music.duration > 0 ? (
-            <SeekBar
-              key={`${music.itemId} ${music.videoId}`}
-              position={music.position}
-              receivedAt={receivedAt}
-              duration={music.duration}
-              isRunning={isPlaying && music.status !== "loading"}
-              onSeek={(seek) => change({ seek })}
-            />
-          ) : null}
-        </Transport>
-      ) : null}
-      {running.length > 0 ? (
-        <Running aria-label="Ambiances en cours">
-          {running.map(({ id, label, stop }) => (
-            <li key={id}>
-              <button
-                type="button"
-                title={`Arrêter : ${label}`}
-                aria-label={`Arrêter : ${label}`}
-                onClick={stop}
-              >
-                {label}
-                <Icon.X boxSize="12px" />
-              </button>
-            </li>
-          ))}
-        </Running>
-      ) : null}
-    </Header>
-  );
-};
-
 /** La vidéo, pour le MJ seul : muette, et rabattue si elle gêne. */
 const Video = (props: { status: string; output: string }) => {
   const [isOpen, setIsOpen] = usePersistedState<boolean>("dmSoundVideo", {
@@ -460,6 +231,7 @@ const Video = (props: { status: string; output: string }) => {
     decode: (value) => value !== "false",
   });
   const error = videoError.use();
+  const setSlot = useVideoSlot();
   return (
     <VideoDrawer>
       <VideoToggle
@@ -481,7 +253,7 @@ const Video = (props: { status: string; output: string }) => {
       </VideoToggle>
       {isOpen ? (
         <>
-          <VideoSlot ref={videoSlot.set} />
+          <VideoSlot ref={setSlot} />
           {error ? <Alert role="alert">{error}</Alert> : null}
         </>
       ) : null}
@@ -938,7 +710,7 @@ const SoundRow = (props: {
             />
           ) : null}
           {item.kind === "file" ? (
-            <UsageChoice role="radiogroup" aria-label="Utiliser comme">
+            <Segments role="radiogroup" aria-label="Utiliser comme">
               {(
                 [
                   ["music", "Musique"],
@@ -956,7 +728,7 @@ const SoundRow = (props: {
                   {label}
                 </Segment>
               ))}
-            </UsageChoice>
+            </Segments>
           ) : null}
           {isPlaylist ? (
             <TrayButton
@@ -1046,105 +818,8 @@ const Label = styled.div`
   font-weight: 600;
 `;
 
-const Running = styled.ul`
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-
-  button {
-    ${controlBase}
-    gap: 5px;
-    height: 26px;
-    padding: 0 8px;
-    background: ${ds.colors.accentMuted};
-    color: ${ds.colors.accent};
-    font-size: 12px;
-  }
-`;
-
-const Transport = styled.div`
-  display: flex;
-  align-items: center;
-  gap: 2px;
-  min-height: 36px;
-`;
-
-const TrackText = styled.div`
-  flex: 1;
-  min-width: 0;
-  margin-right: 6px;
-
-  > * {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  > strong {
-    color: ${ds.colors.textPrimary};
-    font-weight: 600;
-  }
-
-  > span {
-    color: ${ds.colors.textSecondary};
-    font-size: 12px;
-  }
-
-  > [role="alert"] {
-    color: ${ds.colors.danger};
-    white-space: normal;
-  }
-`;
-
-const IconButton = styled.button`
-  ${controlBase}
-  flex-shrink: 0;
-  justify-content: center;
-  width: 32px;
-  padding: 0;
-`;
-
-const SilenceButton = styled.button`
-  ${controlBase}
-  flex-shrink: 0;
-  margin-left: 4px;
-  background: ${ds.colors.hover};
-`;
-
-const Segments = styled.div`
-  display: flex;
-  flex-shrink: 0;
-  gap: 2px;
+const Kinds = styled(Segments)`
   margin: 12px 16px 4px;
-  padding: 3px;
-  border-radius: ${ds.radii.md};
-  background: ${ds.colors.bg};
-`;
-
-const Outputs = styled(Segments)`
-  margin: 0;
-`;
-
-const UsageChoice = styled(Segments)`
-  margin: 0;
-`;
-
-const Segment = styled.button`
-  ${controlBase}
-  flex: 1 1 auto;
-  justify-content: center;
-  height: 28px;
-  padding: 0 6px;
-
-  &[aria-selected="true"],
-  &[aria-checked="true"] {
-    background: ${ds.colors.selected};
-    color: ${ds.colors.textPrimary};
-  }
 `;
 
 const Scroller = styled.div`
@@ -1154,56 +829,12 @@ const Scroller = styled.div`
   overflow-y: auto;
 `;
 
-const Hint = styled.p`
-  margin: 0;
-  color: ${ds.colors.textSecondary};
-  font-size: 12px;
-  line-height: 1.5;
-`;
-
 const Alert = styled.p`
   flex-basis: 100%;
   margin: 0;
   color: ${ds.colors.danger};
   font-size: 12px;
   line-height: 1.5;
-`;
-
-const Pads = styled.div`
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
-  margin: 8px 0 20px;
-`;
-
-const Pad = styled.button`
-  ${controlBase}
-  justify-content: center;
-  height: 44px;
-  padding: 0 4px;
-  background: ${ds.colors.hover};
-  color: ${ds.colors.textPrimary};
-
-  &:hover {
-    background: ${ds.colors.selected};
-  }
-
-  &:active {
-    background: ${ds.colors.surfaceActive};
-  }
-
-  &[aria-pressed="true"] {
-    box-shadow: inset 0 0 0 1px ${ds.colors.accentBorder};
-    background: ${ds.colors.accentMuted};
-    color: ${ds.colors.accent};
-  }
-`;
-
-const Mixer = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-top: 6px;
 `;
 
 const AddForm = styled.form`

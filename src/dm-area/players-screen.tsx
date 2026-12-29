@@ -73,7 +73,7 @@ export type SyncMode = "direct" | "manual";
 /** En dessous de cette place, l'aperçu mangerait la carte. */
 const MIN_WIDTH_FOR_PREVIEW = 900;
 /** En dessous, il toucherait les onglets du panneau de droite. */
-const MIN_HEIGHT_FOR_PREVIEW = 700;
+const MIN_HEIGHT_FOR_PREVIEW = 740;
 
 const usePreviewState = () =>
   usePersistedState<"show" | "hidden">("dmPlayersPreview", {
@@ -300,7 +300,7 @@ const Card = styled.section`
   ${floatingSurface}
   position: absolute;
   right: calc(12px + var(--dock-width, 0px));
-  bottom: 12px;
+  bottom: calc(var(--sound-bar-height, 0px) + 12px);
   z-index: ${ds.zIndex.toolbar};
   width: 288px;
   max-width: calc(100% - 24px);

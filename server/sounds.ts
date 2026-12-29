@@ -3,6 +3,12 @@ import * as fs from "fs-extra";
 import * as path from "path";
 import uniqBy from "lodash/uniqBy";
 import type { Settings } from "./settings";
+import {
+  DEFAULT_MOODS,
+  MAX_MOOD_NAME_LENGTH,
+  MAX_MOODS,
+  SoundMood,
+} from "./sound-moods";
 import { parseYouTubeLink } from "./youtube-links";
 import type { AudioStatus, Track, YouTubeAudio } from "./youtube-audio";
 
@@ -138,6 +144,8 @@ export type SoundChange = {
   /** Aller à cette seconde du titre. */
   seek?: number;
   ambience?: { sound: string; isOn: boolean };
+  /** Une ambiance prête remplace les ambiances en cours, ou s'arrête. */
+  mood?: { id: string; isOn: boolean };
   effect?: string;
   /** Couper musique, ambiances et météo d'un coup. */
   silence?: boolean;
@@ -592,7 +600,87 @@ export class Sounds {
     if (filePath) await fs.remove(filePath);
   }
 
+  listMoods(): Array<SoundMood> {
+    return this.settings.get("soundMoods") ?? [...DEFAULT_MOODS];
+  }
+
+  private requireMood(id: string): SoundMood {
+    const mood = this.listMoods().find((other) => other.id === id);
+    if (!mood) throw new SoundError("Cette ambiance n'existe plus.", 404);
+    return mood;
+  }
+
+  /**
+   * Sans `id`, garde ce qui joue sous ce nom. Avec, renomme l'ambiance et,
+   * si on le demande, remplace son contenu par ce qui joue.
+   */
+  saveMood(params: {
+    id?: string;
+    name?: string;
+    isReplaced?: boolean;
+  }): SoundMood {
+    const { music, ambiences } = this.getState();
+    const heard = { musicId: music?.itemId ?? null, ambiences };
+    const moods = this.listMoods();
+    const existing = params.id ? this.requireMood(params.id) : null;
+    const name = (params.name ?? "").trim().slice(0, MAX_MOOD_NAME_LENGTH);
+    if (!existing && name === "") {
+      throw new SoundError("Donnez un nom à cette ambiance.");
+    }
+    if (!existing && moods.length >= MAX_MOODS) {
+      throw new SoundError(`${MAX_MOODS} ambiances au plus : retirez-en une.`);
+    }
+    const isCaptured = !existing || params.isReplaced === true;
+    if (isCaptured && !heard.musicId && ambiences.length === 0) {
+      throw new SoundError("Rien ne joue : lancez d'abord des sons.");
+    }
+    const mood: SoundMood = {
+      id: existing?.id ?? randomUUID(),
+      name: name || existing!.name,
+      ...(isCaptured
+        ? heard
+        : { musicId: existing!.musicId, ambiences: existing!.ambiences }),
+    };
+    this.settings.set(
+      "soundMoods",
+      existing
+        ? moods.map((other) => (other.id === mood.id ? mood : other))
+        : [...moods, mood]
+    );
+    return mood;
+  }
+
+  deleteMood(id: string) {
+    this.requireMood(id);
+    this.settings.set(
+      "soundMoods",
+      this.listMoods().filter((mood) => mood.id !== id)
+    );
+  }
+
+  /** Les titres de sa musique, demandés à YouTube si on ne les a pas. */
+  async loadMoodTracks(id: string): Promise<void> {
+    const { musicId } = this.requireMood(id);
+    if (musicId) await this.loadTracks(musicId);
+  }
+
   private forget(id: string) {
+    const moods = this.listMoods();
+    if (
+      moods.some((mood) => mood.musicId === id || mood.ambiences.includes(id))
+    ) {
+      this.settings.set(
+        "soundMoods",
+        moods
+          .map((mood) => ({
+            ...mood,
+            musicId: mood.musicId === id ? null : mood.musicId,
+            ambiences: mood.ambiences.filter((sound) => sound !== id),
+          }))
+          // il n'en restait que ce son
+          .filter((mood) => mood.musicId || mood.ambiences.length > 0)
+      );
+    }
     const state = this.getState();
     this.settings.set("soundState", {
       ...state,
@@ -677,6 +765,33 @@ export class Sounds {
         ...next.ambiences.filter((other) => other !== sound),
         ...(isOn ? [sound] : []),
       ].slice(-MAX_AMBIENCES);
+    }
+    if (change.mood) {
+      const mood = this.requireMood(change.mood.id);
+      const isSameMusic =
+        mood.musicId !== null && next.music?.itemId === mood.musicId;
+      if (!change.mood.isOn) {
+        next.ambiences = next.ambiences.filter(
+          (sound) => !mood.ambiences.includes(sound)
+        );
+        if (isSameMusic) next.music = null;
+      } else {
+        next.ambiences = mood.ambiences.slice(-MAX_AMBIENCES);
+        const item = mood.musicId ? this.get(mood.musicId) : null;
+        const track = item ? this.getTracks(item)[0] ?? null : null;
+        // titres encore inconnus : les ambiances partent quand même
+        const isReady = item !== null && (item.kind === "file" || track);
+        if (isSameMusic) {
+          // déjà là : on la reprend où elle en est, sans la relancer
+          if (!next.music!.isPlaying) {
+            next.music = { ...next.music!, isPlaying: true, since: now };
+          }
+        } else if (item && isReady) {
+          next.music = this.startMusic(item, track);
+          next.musicRevision++;
+          this.skipped = 0;
+        }
+      }
     }
     if (change.effect !== undefined) {
       this.checkSound(change.effect, "effect");

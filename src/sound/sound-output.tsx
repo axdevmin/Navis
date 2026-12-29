@@ -333,6 +333,9 @@ const YouTubeWindow = (props: {
     const observer = new ResizeObserver(measure);
     observer.observe(slot);
     observer.observe(document.body);
+    // l'emplacement bouge quand ce qui l'entoure change de taille
+    if (slot.parentElement) observer.observe(slot.parentElement);
+    if (slot.offsetParent) observer.observe(slot.offsetParent);
     return () => observer.disconnect();
   }, [slot]);
 
@@ -359,8 +362,8 @@ const YouTubeWindow = (props: {
 
 const VideoFrame = styled.div`
   position: fixed;
-  /* à droite de la barre d'outils, au-dessus du bouton « Annuler » */
-  bottom: 64px;
+  /* à droite de la barre d'outils, au-dessus du son et de « Annuler » */
+  bottom: 112px;
   left: 96px;
   z-index: ${ds.zIndex.aside + 3};
   width: 240px;

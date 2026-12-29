@@ -13,6 +13,7 @@ import {
   Sounds,
   SoundUsage,
 } from "../../sounds";
+import type { SoundMood } from "../../sound-moods";
 import type { Track } from "../../youtube-audio";
 
 const asDm = <T>(
@@ -274,7 +275,35 @@ const GraphQLSoundStateType = t.objectType<ReturnType<typeof getStateFor>>({
   ],
 });
 
+const GraphQLSoundMoodType = t.objectType<SoundMood>({
+  name: "SoundMood",
+  description: "Une ambiance prête : plusieurs sons lancés d'un clic.",
+  fields: () => [
+    t.field({ name: "id", type: t.NonNull(t.ID) }),
+    t.field({ name: "name", type: t.NonNull(t.String) }),
+    t.field({
+      name: "musicId",
+      description: "Null : la musique en cours continue.",
+      type: t.ID,
+    }),
+    t.field({
+      name: "ambiences",
+      type: t.NonNull(t.List(t.NonNull(t.String))),
+    }),
+  ],
+});
+
 export const queryFields = [
+  t.field({
+    name: "soundMoods",
+    description: "Les ambiances prêtes du MJ (MJ seulement).",
+    type: t.NonNull(t.List(t.NonNull(GraphQLSoundMoodType))),
+    resolve: (_, __, context) =>
+      RT.run(
+        asDm(({ sounds }) => sounds.listMoods()),
+        context
+      ),
+  }),
   t.field({
     name: "soundState",
     type: t.NonNull(GraphQLSoundStateType),
@@ -303,6 +332,14 @@ const GraphQLSoundAmbienceInput = t.inputObjectType({
   name: "SoundAmbienceInput",
   fields: () => ({
     sound: { type: t.NonNullInput(t.String) },
+    isOn: { type: t.NonNullInput(t.Boolean) },
+  }),
+});
+
+const GraphQLSoundMoodInput = t.inputObjectType({
+  name: "SoundMoodInput",
+  fields: () => ({
+    id: { type: t.NonNullInput(t.ID) },
     isOn: { type: t.NonNullInput(t.Boolean) },
   }),
 });
@@ -343,6 +380,7 @@ export const mutationFields = [
               stop: { type: t.Boolean },
               skip: { type: t.Int },
               ambience: { type: GraphQLSoundAmbienceInput },
+              mood: { type: GraphQLSoundMoodInput },
               effect: { type: t.String },
               silence: { type: t.Boolean },
               isWeatherOn: { type: t.Boolean },
@@ -359,6 +397,12 @@ export const mutationFields = [
         asDm(
           async ({ sounds }) => {
             if (input.play) await sounds.loadTracks(input.play);
+            let moodError: unknown = null;
+            if (input.mood?.isOn) {
+              await sounds.loadMoodTracks(input.mood.id).catch((error) => {
+                moodError = error;
+              });
+            }
             sounds.change({
               play: input.play ?? undefined,
               track: input.track ?? undefined,
@@ -368,6 +412,7 @@ export const mutationFields = [
               stop: input.stop ?? undefined,
               skip: input.skip ?? undefined,
               ambience: input.ambience ?? undefined,
+              mood: input.mood ?? undefined,
               effect: input.effect ?? undefined,
               silence: input.silence ?? undefined,
               isWeatherOn: input.isWeatherOn ?? undefined,
@@ -381,6 +426,11 @@ export const mutationFields = [
                   }
                 : undefined,
             });
+            if (moodError) {
+              // ses ambiances jouent déjà : les écrans doivent le savoir
+              sounds.onChange("Query.soundState");
+              throw moodError;
+            }
             return true;
           },
           ["Query.soundState"]
@@ -469,7 +519,7 @@ export const mutationFields = [
               isCombat: input.isCombat ?? undefined,
               map: input.map ?? undefined,
             }),
-          ["Query.soundLibrary", "Query.soundState"]
+          ["Query.soundLibrary", "Query.soundState", "Query.soundMoods"]
         ),
         context
       ),
@@ -494,7 +544,65 @@ export const mutationFields = [
             await sounds.delete(input.id);
             return true;
           },
-          ["Query.soundLibrary", "Query.soundState"]
+          ["Query.soundLibrary", "Query.soundState", "Query.soundMoods"]
+        ),
+        context
+      ),
+  }),
+  t.field({
+    name: "soundMoodSave",
+    description:
+      "Sans id, garde ce qui joue ; avec, renomme ou remplace par ce qui joue.",
+    type: t.NonNull(GraphQLSoundMoodType),
+    args: {
+      input: t.arg(
+        t.NonNullInput(
+          t.inputObjectType({
+            name: "SoundMoodSaveInput",
+            fields: () => ({
+              id: { type: t.ID },
+              name: { type: t.String },
+              isReplaced: { type: t.Boolean },
+            }),
+          })
+        )
+      ),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(
+        asDm(
+          ({ sounds }) =>
+            sounds.saveMood({
+              id: input.id ?? undefined,
+              name: input.name ?? undefined,
+              isReplaced: input.isReplaced ?? undefined,
+            }),
+          ["Query.soundMoods"]
+        ),
+        context
+      ),
+  }),
+  t.field({
+    name: "soundMoodDelete",
+    type: t.NonNull(t.Boolean),
+    args: {
+      input: t.arg(
+        t.NonNullInput(
+          t.inputObjectType({
+            name: "SoundMoodDeleteInput",
+            fields: () => ({ id: { type: t.NonNullInput(t.ID) } }),
+          })
+        )
+      ),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(
+        asDm(
+          ({ sounds }) => {
+            sounds.deleteMood(input.id);
+            return true;
+          },
+          ["Query.soundMoods"]
         ),
         context
       ),

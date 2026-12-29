@@ -1,3 +1,5 @@
+import { DEFAULT_MOODS } from "./sound-moods";
+import { BUILTIN_AMBIENCES } from "../src/sound/synth";
 import * as fs from "fs-extra";
 import * as os from "os";
 import * as path from "path";
@@ -329,4 +331,60 @@ test("un titre retiré pendant qu'il joue va au bout, puis on enchaîne", async 
   sounds.tick();
   expect(getTrack()).toBe("Auberge");
   expect(sounds.getTrackPath(id, "aaaaaaaaaaa")).toBeNull();
+});
+
+test("une ambiance prête remplace les ambiances et garde la musique", async () => {
+  const { id } = await sounds.addYouTube(VIDEO, "video");
+  sounds.change({ play: id, ambience: { sound: "sea", isOn: true } });
+  const revision = sounds.getState().musicRevision;
+  const on = sounds.change({ mood: { id: "tavern", isOn: true } });
+  expect(on.ambiences).toEqual(["crowd", "fire"]);
+  expect(on.music?.itemId).toBe(id);
+  expect(on.musicRevision).toBe(revision);
+  const off = sounds.change({ mood: { id: "tavern", isOn: false } });
+  expect(off.ambiences).toEqual([]);
+  expect(off.music?.itemId).toBe(id);
+});
+
+test("garder ce qui joue, le relancer, puis supprimer sa musique", async () => {
+  expect(() => sounds.saveMood({ name: "Vide" })).toThrow("Rien ne joue");
+  const { id } = await sounds.addYouTube(VIDEO, "video");
+  sounds.change({ play: id, ambience: { sound: "rain", isOn: true } });
+  expect(() => sounds.saveMood({ name: "  " })).toThrow("nom");
+  const mood = sounds.saveMood({ name: " Adieux " });
+  expect(mood).toMatchObject({
+    name: "Adieux",
+    musicId: id,
+    ambiences: ["rain"],
+  });
+  sounds.change({ silence: true });
+  const again = sounds.change({ mood: { id: mood.id, isOn: true } });
+  expect(again.music).toMatchObject({ itemId: id, isPlaying: true });
+  // en pause, elle reprend où elle en était
+  now += 20_000;
+  sounds.change({ isPlaying: false });
+  now += 50_000;
+  sounds.change({ mood: { id: mood.id, isOn: true } });
+  expect(sounds.getPosition()).toBe(20);
+  // renommer ne change pas son contenu
+  sounds.change({ silence: true });
+  expect(sounds.saveMood({ id: mood.id, name: "Départ" })).toEqual({
+    ...mood,
+    name: "Départ",
+  });
+  await sounds.delete(id);
+  expect(sounds.listMoods().find((it) => it.id === mood.id)).toMatchObject({
+    musicId: null,
+    ambiences: ["rain"],
+  });
+  sounds.deleteMood(mood.id);
+  sounds.deleteMood("tavern");
+  expect(sounds.listMoods()).toHaveLength(DEFAULT_MOODS.length - 1);
+});
+
+test("les ambiances fournies n'utilisent que des sons qui existent", () => {
+  const known = BUILTIN_AMBIENCES.map(({ id }) => id);
+  DEFAULT_MOODS.forEach(({ ambiences }) =>
+    ambiences.forEach((sound) => expect(known).toContain(sound))
+  );
 });
