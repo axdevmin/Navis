@@ -634,6 +634,8 @@ export type MapEntity = {
   tokens: Array<any>;
   fogLiveRevision: string;
   fogProgressRevision: string;
+  /** Les joueurs ont le brouillard tel que le MJ l'a enregistré. */
+  isFogSent: boolean;
   mediaType: MediaType;
   weatherSettings: WeatherSettings;
   combat: CombatState;
@@ -652,6 +654,23 @@ type Preparation = Pick<
   MapEntity,
   "description" | "tokens" | "rooms" | "effects" | "weatherSettings"
 > & { hasFog: boolean };
+
+/** Les cartes d'avant ne le notaient pas : les deux images le disent. */
+const isSameFog = (
+  folder: string,
+  progress: string | null,
+  live: string | null
+): boolean => {
+  if (progress === null || live === null) return progress === live;
+  try {
+    return fs
+      .readFileSync(path.join(folder, progress))
+      .equals(fs.readFileSync(path.join(folder, live)));
+  } catch (err) {
+    // dans le doute, mieux vaut proposer de l'envoyer une fois de trop
+    return false;
+  }
+};
 
 const PREPARATION_FILE = "prepared.json";
 const PREPARATION_FOG = "prepared.fog.png";
@@ -1064,6 +1083,7 @@ export class Maps {
         fogProgressRevision: randomUUID(),
         fogLivePath: isLive ? fogLivePath : null,
         fogLiveRevision: randomUUID(),
+        isFogSent: isLive || !hasFog,
         // hors de chez les joueurs, la suite de la préparation comptera aussi
         preparedAt: isLive ? map.preparedAt : null,
         resetRevision: map.resetRevision + 1,
@@ -1129,6 +1149,14 @@ export class Maps {
             : randomUUID(),
         fogLiveRevision:
           "fogLiveRevision" in rawMap ? rawMap.fogLiveRevision : randomUUID(),
+        isFogSent:
+          "isFogSent" in rawMap && typeof rawMap.isFogSent === "boolean"
+            ? rawMap.isFogSent
+            : isSameFog(
+                directory,
+                rawMap.fogProgressPath ?? null,
+                rawMap.fogLivePath ?? null
+              ),
         mediaType:
           "mediaType" in rawMap && rawMap.mediaType
             ? rawMap.mediaType
@@ -1210,6 +1238,7 @@ export class Maps {
         tokens: [],
         fogProgressRevision: randomUUID(),
         fogLiveRevision: randomUUID(),
+        isFogSent: true,
         mediaType,
         weatherSettings: { ...DEFAULT_WEATHER },
         combat: { ...DEFAULT_COMBAT, participants: [] },
@@ -1257,6 +1286,7 @@ export class Maps {
         tokens: [],
         fogProgressRevision: randomUUID(),
         fogLiveRevision: randomUUID(),
+        isFogSent: true,
         mediaType: "video-url",
         weatherSettings: { ...DEFAULT_WEATHER },
         combat: { ...DEFAULT_COMBAT, participants: [] },
@@ -1314,6 +1344,7 @@ export class Maps {
       const newMapData = {
         fogProgressPath: "fog.progress.png",
         fogProgressRevision: randomUUID(),
+        isFogSent: false,
       };
 
       const fileDestination = path.join(
@@ -1340,6 +1371,7 @@ export class Maps {
         await this._updateMapSettings(map, {
           fogLivePath: null,
           fogLiveRevision: randomUUID(),
+          isFogSent: true,
         });
         return await this._keepPreparation(map, isFirstTime);
       }
@@ -1347,6 +1379,7 @@ export class Maps {
       await this._updateMapSettings(map, {
         fogLivePath: "fog.live.png",
         fogLiveRevision: randomUUID(),
+        isFogSent: true,
       });
       return await this._keepPreparation(map, isFirstTime);
     });
@@ -1364,6 +1397,7 @@ export class Maps {
         fogLivePath: "fog.live.png",
         fogProgressPath: "fog.progress.png",
         fogLiveRevision: randomUUID(),
+        isFogSent: true,
       };
 
       if (map.fogProgressPath) {

@@ -2277,11 +2277,23 @@ export type MapControlInterface = {
     center: () => void;
     zoomIn: () => void;
     zoomOut: () => void;
-    /** Amène un point (coordonnées image) à l'écran, s'il n'y est pas. */
-    reveal: (point: Vector2D) => void;
+    /** Amène un point (coordonnées image) là où rien ne le couvre. */
+    reveal: (point: Vector2D, covered?: MapInsets) => void;
   };
   getContext: () => SharedMapToolState;
 };
+
+/** Pixels couverts par l'interface, le long de chaque bord de la carte. */
+export type MapInsets = {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+};
+
+const NO_INSETS: MapInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+/** Un point révélé garde cette distance avec ce qui couvre la carte. */
+const REVEAL_MARGIN = 48;
 
 const MapViewRendererFragment = graphql`
   fragment mapView_MapViewRendererFragment on Map {
@@ -2336,15 +2348,28 @@ const MapViewRenderer = (props: {
   controlRef?: React.MutableRefObject<MapControlInterface | null>;
   activeTool: MapTool | null;
   fogOpacity: number;
+  insets: MapInsets;
 }): React.ReactElement => {
   const map = useFragment(MapViewRendererFragment, props.map);
   const three = useThree();
   const viewport = three.viewport;
+  const { insets } = props;
+  /** Pixels par unité de la scène. */
+  const pixelsPerUnit = three.size.width / viewport.width || 1;
+  // au repos, la carte est au centre de ce que l'interface laisse libre
+  const home = React.useMemo(
+    (): [number, number, number] => [
+      (insets.left - insets.right) / 2 / pixelsPerUnit,
+      (insets.bottom - insets.top) / 2 / pixelsPerUnit,
+      0,
+    ],
+    [insets, pixelsPerUnit]
+  );
   const maximumTextureSize = three.gl.capabilities.maxTextureSize;
 
   const [spring, set] = useSpring(() => ({
     scale: [1, 1, 1] as [number, number, number],
-    position: [0, 0, 0] as [number, number, number],
+    position: home,
   }));
 
   // maximumSideLength * maximumSideLength = MAXIMUM_TEXTURE_SIZE * 1024
@@ -2448,12 +2473,20 @@ const MapViewRenderer = (props: {
   const activeMapTexture: THREE.Texture =
     videoTexture ?? gifTexture ?? mapTexture;
 
+  const homeRef = React.useRef(home);
   React.useEffect(() => {
-    set({
-      scale: [1, 1, 1],
-      position: [0, 0, 0],
-    });
+    set({ scale: [1, 1, 1], position: homeRef.current });
   }, [mapTexture, set]);
+  // la fenêtre change de taille : une carte qu'on n'a pas bougée reste centrée
+  React.useEffect(() => {
+    const previous = homeRef.current;
+    if (previous === home) return;
+    homeRef.current = home;
+    const [x, y] = spring.position.goal as [number, number, number];
+    if (x === previous[0] && y === previous[1]) {
+      set({ position: home, immediate: true });
+    }
+  }, [home, set, spring]);
 
   React.useEffect(() => {
     if (props.fogImage) {
@@ -2504,10 +2537,10 @@ const MapViewRenderer = (props: {
     return getOptimalDimensions(
       mediaNaturalWidth,
       mediaNaturalHeight,
-      viewport.width * 0.95,
-      viewport.height * 0.95
+      (viewport.width - (insets.left + insets.right) / pixelsPerUnit) * 0.95,
+      (viewport.height - (insets.top + insets.bottom) / pixelsPerUnit) * 0.95
     );
-  }, [mediaNaturalWidth, mediaNaturalHeight, viewport]);
+  }, [mediaNaturalWidth, mediaNaturalHeight, viewport, insets, pixelsPerUnit]);
 
   const isDragAllowed = React.useRef(true);
 
@@ -2638,7 +2671,7 @@ const MapViewRenderer = (props: {
           center: () =>
             set({
               scale: [1, 1, 1] as [number, number, number],
-              position: [0, 0, 0] as [number, number, number],
+              position: homeRef.current,
             }),
           zoomIn: () => {
             const scale = spring.scale.get();
@@ -2652,16 +2685,27 @@ const MapViewRenderer = (props: {
               scale: [scale[0] / 1.1, scale[1] / 1.1, 1],
             });
           },
-          reveal: (point) => {
+          reveal: (point, covered = insets) => {
             const [scale] = spring.scale.get();
             const [offsetX, offsetY] = spring.position.get();
             const [x, y] =
               toolContext.helper.imageCoordinatesToThreePoint(point);
+            const left = size.width / 2 + (x * scale + offsetX) * pixelsPerUnit;
+            const top = size.height / 2 - (y * scale + offsetY) * pixelsPerUnit;
             const isShown =
-              Math.abs(x * scale + offsetX) < viewport.width * 0.4 &&
-              Math.abs(y * scale + offsetY) < viewport.height * 0.4;
+              left > covered.left + REVEAL_MARGIN &&
+              left < size.width - covered.right - REVEAL_MARGIN &&
+              top > covered.top + REVEAL_MARGIN &&
+              top < size.height - covered.bottom - REVEAL_MARGIN;
             if (isShown) return;
-            set({ position: [-x * scale, -y * scale, 0] });
+            // au milieu de la zone libre
+            set({
+              position: [
+                (covered.left - covered.right) / 2 / pixelsPerUnit - x * scale,
+                (covered.bottom - covered.top) / 2 / pixelsPerUnit - y * scale,
+                0,
+              ],
+            });
           },
         },
         getContext: () => toolContext,
@@ -3014,6 +3058,8 @@ export const MapView = (props: {
   preserveDrawingBuffer?: boolean;
   /** Carte et brouillard sont chargés : ce qui s'affiche est complet. */
   onReady?: () => void;
+  /** Ce que l'interface couvre : la carte se cadre dans le reste. */
+  insets?: MapInsets;
 }): React.ReactElement | null => {
   const ContextBridge = useContextBridge(...props.sharedContexts);
 
@@ -3269,6 +3315,7 @@ export const MapView = (props: {
           isAnimating={isAnimating}
           fogImage={fogImage}
           controlRef={props.controlRef}
+          insets={props.insets ?? NO_INSETS}
           fogOpacity={props.fogOpacity}
         />
       </ContextBridge>

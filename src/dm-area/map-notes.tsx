@@ -4,7 +4,7 @@ import graphql from "babel-plugin-relay/macro";
 import { useFragment, useMutation } from "relay-hooks";
 import * as Icon from "../feather-icons";
 import { ds } from "../design-system";
-import { controlBase } from "../ui";
+import { controlBase, isSearchShortcut } from "../ui";
 import { OPEN_WIKI_SPACE_EVENT } from "./wiki/wiki-panel";
 import { mapNotes_MapFragment$key } from "./__generated__/mapNotes_MapFragment.graphql";
 import { mapNotes_MapUpdateDescriptionMutation } from "./__generated__/mapNotes_MapUpdateDescriptionMutation.graphql";
@@ -121,6 +121,7 @@ export const NotesEditor = (props: {
   return (
     <Panel
       onKeyDown={(ev) => {
+        if (isSearchShortcut(ev)) return;
         // la saisie ne doit déclencher aucun raccourci de la carte
         ev.stopPropagation();
       }}

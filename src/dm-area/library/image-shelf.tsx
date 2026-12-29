@@ -16,6 +16,8 @@ import { useGetIsMounted } from "../../hooks/use-get-is-mounted";
 import { useShareImageAction } from "../../hooks/use-share-image-action";
 import { useSplashShareImageAction } from "../../hooks/use-splash-share-image-action";
 import { FetchContext } from "../fetch-context";
+import { useErrorToast } from "../../hooks/use-error-toast";
+import { isVideoPath } from "./is-video-path";
 import {
   AddButton,
   IconButton,
@@ -43,9 +45,10 @@ type Page = { list: Array<LibraryImage>; folders: Array<string> };
 const PAGE_SIZE = 20;
 const SEARCH_DELAY_MS = 200;
 
-const isVideoPath = (path: string) => /\.(mp4|webm|ogg|mov)$/i.test(path);
-
-export const ImageShelf = (props: { isWide: boolean }): React.ReactElement => {
+export const ImageShelf = (props: {
+  isWide: boolean;
+  isBusyRef: React.MutableRefObject<boolean>;
+}): React.ReactElement => {
   const localFetch = React.useContext(FetchContext);
   const accessToken = useAccessToken();
   const getIsMounted = useGetIsMounted();
@@ -59,6 +62,15 @@ export const ImageShelf = (props: { isWide: boolean }): React.ReactElement => {
   const [uploadProgress, setUploadProgress] = React.useState<number | null>(
     null
   );
+  const showErrorToast = useErrorToast();
+  const { isBusyRef } = props;
+  const isUploading = uploadProgress !== null;
+  React.useEffect(() => {
+    isBusyRef.current = isUploading;
+    return () => {
+      isBusyRef.current = false;
+    };
+  }, [isBusyRef, isUploading]);
   const [editedImage, setEditedImage] = React.useState<LibraryImage | null>(
     null
   );
@@ -132,11 +144,15 @@ export const ImageShelf = (props: { isWide: boolean }): React.ReactElement => {
         if (getIsMounted()) setUploadProgress(progress.fraction);
       },
     }).done;
-    if (!getIsMounted()) return;
-    setUploadProgress(null);
+    // la fenêtre a pu être fermée entre-temps : l'envoi se termine quand même
+    const fail = (message: string, err: unknown) => {
+      if (getIsMounted()) setError(message);
+      else showErrorToast(message)(err);
+    };
+    if (getIsMounted()) setUploadProgress(null);
     if (result.type === "abort") return;
     if (result.type !== "success") {
-      setError("Ce fichier n'a pas pu être importé.");
+      fail("Ce fichier n'a pas pu être importé.", result);
       return;
     }
     try {
@@ -147,6 +163,7 @@ export const ImageShelf = (props: { isWide: boolean }): React.ReactElement => {
       }
     } catch (err) {
       console.error(err);
+      fail(`L'image est importée, mais hors du dossier « ${folder} ».`, err);
     }
     if (!getIsMounted()) return;
     // une recherche en cours cacherait l'image que l'on vient d'ajouter

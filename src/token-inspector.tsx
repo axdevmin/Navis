@@ -11,6 +11,7 @@ import {
   parseConditions,
   resolveConditions,
   serializeConditions,
+  TokenCondition,
 } from "./token-conditions";
 
 /**
@@ -545,18 +546,24 @@ const NameInput = styled.input`
 
 /**
  * États du token : une grille d'icônes à cocher. Un état actif prend sa
- * couleur ; les noms des états actifs sont rappelés au-dessus.
+ * couleur ; au-dessus, les noms des états actifs, ou celui que l'on vise.
  */
 const ConditionPicker = (props: {
   value: Array<string>;
   onChange: (ids: Array<string>) => void;
 }): React.ReactElement => {
   const activeConditions = resolveConditions(props.value);
+  const [pointed, setPointed] = React.useState<TokenCondition | null>(null);
   return (
     <>
       <Row>
         <RowLabel>États</RowLabel>
-        {activeConditions.length > 0 ? (
+        {pointed ? (
+          <ConditionSummary>
+            {props.value.includes(pointed.id) ? "Retirer" : "Mettre"} :{" "}
+            {pointed.label}
+          </ConditionSummary>
+        ) : activeConditions.length > 0 ? (
           <ConditionSummary>
             {activeConditions.map((c) => c.label).join(", ")}
           </ConditionSummary>
@@ -566,6 +573,7 @@ const ConditionPicker = (props: {
       </Row>
       <ConditionToggleGrid
         columns={9}
+        onPoint={setPointed}
         value={props.value}
         onChange={props.onChange}
       />
@@ -736,6 +744,11 @@ const Details = styled.details`
 
   &[open] > summary > svg {
     transform: rotate(90deg);
+  }
+
+  /* ouvert, on le voit déjà */
+  &[open] > summary > small {
+    display: none;
   }
 
   > summary ~ div {

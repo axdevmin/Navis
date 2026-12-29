@@ -4,13 +4,6 @@ import * as io from "io-ts";
 import { pipe, identity } from "fp-ts/function";
 import * as E from "fp-ts/Either";
 import {
-  Box,
-  FormControl,
-  FormLabel,
-  Heading,
-  Switch,
-  VStack,
-  HStack,
   Text,
   InputGroup,
   Stack,
@@ -23,13 +16,6 @@ import {
 } from "@chakra-ui/react";
 import { loose } from "../chakra-loose";
 
-const BoxLoose = loose(Box);
-const FormControlLoose = loose(FormControl);
-const FormLabelLoose = loose(FormLabel);
-const HeadingLoose = loose(Heading);
-const SwitchLoose = loose(Switch);
-const VStackLoose = loose(VStack);
-const HStackLoose = loose(HStack);
 const TextLoose = loose(Text);
 const InputGroupLoose = loose(InputGroup);
 const StackLoose = loose(Stack);
@@ -58,7 +44,7 @@ import {
   ConfigureGridMapToolContext,
   ConfigureMapToolState,
 } from "../map-tools/configure-grid-map-tool";
-import { MapControlInterface } from "../map-view";
+import type { MapControlInterface, MapInsets } from "../map-view";
 import { BrushShape, FogMode } from "../canvas-draw-utilities";
 import {
   AreaSelectContext,
@@ -124,7 +110,15 @@ import {
   PaletteCommand,
   OPEN_COMMAND_PALETTE_EVENT,
 } from "./command-palette";
-import { Kbd, MOD_KEY, hasModKey, controlBase, floatingSurface } from "../ui";
+import {
+  Kbd,
+  MOD_KEY,
+  hasModKey,
+  isSearchShortcut,
+  controlBase,
+  floatingSurface,
+  translucentSurface,
+} from "../ui";
 import {
   DmDock,
   DockState,
@@ -183,6 +177,7 @@ import {
   SharedWithPlayersCard,
   useSharedWithPlayers,
 } from "../splash-share-image";
+import { PanelBoundary } from "./panel-boundary";
 import { ErrorBoundary } from "../error-boundary";
 import { UpdateTokenContext } from "../update-token-context";
 import { IsDungeonMasterContext } from "../is-dungeon-master-context";
@@ -437,70 +432,71 @@ const GridSettings = React.memo(
     }, 300);
 
     return (
-      <VStackLoose minWidth="300px" padding="3">
-        <HStackLoose width="100%" justifyContent="space-between">
-          <BoxLoose>
-            <HeadingLoose size="xs">Paramètres de grille</HeadingLoose>
-          </BoxLoose>
-
-          <BoxLoose>
-            <Button.Tertiary small onClick={props.enterConfigureGridMode}>
-              <span>Modifier </span>
-              <Icon.Settings boxSize="12px" />
-            </Button.Tertiary>
-          </BoxLoose>
-        </HStackLoose>
-
-        <FormControlLoose
-          display="flex"
-          alignItems="center"
-          justifyContent="space-between"
-        >
-          <FormLabelLoose htmlFor="show-grid-toggle">
-            Afficher la grille
-          </FormLabelLoose>
-          <SwitchLoose
-            id="show-grid-toggle"
-            size="lg"
-            isChecked={showGrid}
-            onChange={(ev: React.ChangeEvent<HTMLInputElement>) => {
-              setShowGrid(ev.target.checked);
-              syncState();
-            }}
-          />
-        </FormControlLoose>
-        <FormControlLoose
-          display="flex"
-          alignItems="center"
-          justifyContent="space-between"
-        >
-          <FormLabelLoose htmlFor="show-grid-to-players-toggle">
-            Afficher aux joueurs
-          </FormLabelLoose>
-          <SwitchLoose
-            id="show-grid-to-players-toggle"
-            size="lg"
-            isChecked={showGridToPlayers}
-            onChange={(ev: React.ChangeEvent<HTMLInputElement>) => {
-              setShowGridToPlayers(ev.target.checked);
-              syncState();
-            }}
-          />
-        </FormControlLoose>
-        <FormControlLoose>
-          <FormLabelLoose>Couleur</FormLabelLoose>
+      <GridSettingsContainer>
+        <ToggleRow
+          label="Me montrer la grille"
+          checked={showGrid}
+          onChange={(checked) => {
+            setShowGrid(checked);
+            syncState();
+          }}
+        />
+        <ToggleRow
+          label="La montrer aux joueurs"
+          checked={showGridToPlayers}
+          onChange={(checked) => {
+            setShowGridToPlayers(checked);
+            syncState();
+          }}
+        />
+        <GridColor>
+          <span>Couleur</span>
           <ColorPickerInput
+            size="sm"
+            width="190px"
             color={gridColor}
             onChange={(color) => {
               setGridColor(color);
               syncState();
             }}
           />
-        </FormControlLoose>
-      </VStackLoose>
+        </GridColor>
+        <PlaceGridButton type="button" onClick={props.enterConfigureGridMode}>
+          <Icon.Settings boxSize="14px" />
+          Placer la grille sur la carte
+        </PlaceGridButton>
+      </GridSettingsContainer>
     );
   }
 );
+
+const GridSettingsContainer = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 300px;
+  max-width: 100%;
+  padding: 4px 10px 8px;
+  font-size: 13px;
+`;
+
+const GridColor = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  color: ${ds.colors.textSecondary};
+`;
+
+const PlaceGridButton = styled.button`
+  ${controlBase}
+  justify-content: center;
+  height: 36px;
+  margin-top: 6px;
+  background: ${ds.colors.hover};
+  color: ${ds.colors.textPrimary};
+`;
 
 const GridSettingsMapFragment = graphql`
   fragment dmMap_GridSettings_MapFragment on Map {
@@ -623,14 +619,18 @@ const TokenMarkerSettings = (): React.ReactElement => {
 
 /** Tout ce qu'on pose sur la carte, et les images à montrer. */
 const LibraryButton = (
-  props: React.ComponentProps<typeof LibraryPanel> & {
+  props: Omit<React.ComponentProps<typeof LibraryPanel>, "isBusyRef"> & {
     isOpen: boolean;
     setIsOpen: React.Dispatch<React.SetStateAction<boolean>>;
   }
 ): React.ReactElement => {
   const { isOpen, setIsOpen, ...panel } = props;
   const ref = React.useRef<HTMLLIElement>(null);
-  useOnClickOutside(ref, () => setIsOpen(false));
+  const isBusyRef = React.useRef(false);
+  useOnClickOutside(ref, () => {
+    // un personnage en cours de création ou une image qui part : on les garde
+    if (!isBusyRef.current) setIsOpen(false);
+  });
 
   return (
     <Toolbar.Item isOpen={isOpen} ref={ref}>
@@ -650,7 +650,9 @@ const LibraryButton = (
               if (ev.key === "Escape") setIsOpen(false);
             }}
           >
-            <LibraryPanel {...panel} />
+            <PanelBoundary close={() => setIsOpen(false)}>
+              <LibraryPanel {...panel} isBusyRef={isBusyRef} />
+            </PanelBoundary>
           </LibraryWindow>
         </Toolbar.Popup>
       ) : null}
@@ -659,7 +661,31 @@ const LibraryButton = (
 };
 
 const TOP_BAR_HEIGHT = 56;
+const SOUND_BAR_HEIGHT = 48;
+const RAIL_WIDTH = 84;
+/** Le rail sans ses libellés, sur un écran étroit ou bas. */
+const COMPACT_RAIL_WIDTH = 52;
+const COMPACT_WIDTH = 720;
+const COMPACT_HEIGHT = 700;
 const LIBRARY_WIDTH = 348;
+const LIBRARY_GAP = 26;
+const COMBAT_STRIP_HEIGHT = 72;
+const MIN_FREE_WIDTH = 80;
+
+/** Ce que les barres couvrent en permanence. */
+const useMapInsets = (): MapInsets => {
+  const { width, height } = useWindowDimensions();
+  const isCompact = width <= COMPACT_WIDTH || height <= COMPACT_HEIGHT;
+  return React.useMemo(
+    () => ({
+      top: TOP_BAR_HEIGHT,
+      right: 0,
+      bottom: SOUND_BAR_HEIGHT,
+      left: isCompact ? COMPACT_RAIL_WIDTH : RAIL_WIDTH,
+    }),
+    [isCompact]
+  );
+};
 
 const LibraryWindow = styled.div`
   width: ${LIBRARY_WIDTH}px;
@@ -1274,6 +1300,7 @@ const DMMapFragment = graphql`
     id
     title
     resetRevision
+    hasUnsentFog
     ...dmMap_VisionFragment
     mediaType
     grid {
@@ -1418,11 +1445,12 @@ export const DmMap = (props: {
     "dmSyncMode",
     syncModeModel
   );
-  // null : on ne sait pas (au chargement, rien ne dit si le brouillard
-  // sauvegardé a déjà été envoyé).
-  const [hasUnsentFog, setHasUnsentFog] = React.useState<boolean | null>(null);
+  // le serveur le sait ; ici, on le note sans attendre sa réponse
+  const [hasUnsentFog, setHasUnsentFog] = React.useState(map.hasUnsentFog);
   React.useEffect(() => {
-    setHasUnsentFog(null);
+    setHasUnsentFog(map.hasUnsentFog);
+  }, [map.id, map.resetRevision, map.hasUnsentFog]);
+  React.useEffect(() => {
     // l'historique ne vaut que pour la carte affichée
     undoHistory.clear();
     lastFogSnapshotRef.current = null;
@@ -1936,7 +1964,7 @@ export const DmMap = (props: {
       if (isConfiguringGridRef.current) {
         return;
       }
-      if (hasModKey(ev) && ev.key.toLowerCase() === "k") {
+      if (isSearchShortcut(ev)) {
         ev.preventDefault();
         setIsPaletteOpen((isOpen) => !isOpen);
         return;
@@ -2041,6 +2069,8 @@ export const DmMap = (props: {
     React.useState<LibraryShelf>("characters");
   const openLibrary = (shelf: LibraryShelf) => {
     setIsPreparing(false);
+    // le volet du son prend sa place
+    setSoundSection(null);
     setLibraryShelf(shelf);
     setIsLibraryOpen(true);
   };
@@ -2066,7 +2096,7 @@ export const DmMap = (props: {
   const changeSyncMode = (mode: SyncMode) => {
     setSyncMode(mode);
     // en passant en direct, ce qui attendait part tout de suite
-    if (mode === "direct" && isCurrentMapLive && hasUnsentFog !== false) {
+    if (mode === "direct" && isCurrentMapLive && hasUnsentFog) {
       sendToPlayers();
     }
   };
@@ -2471,18 +2501,32 @@ export const DmMap = (props: {
     }
   };
 
+  const mapInsets = useMapInsets();
+  // YouTube remplit son cadre : il reste entre les barres
+  const isVideoUrl = map.mediaType === "video_url";
+  /** Ce qui couvre la carte en ce moment, panneaux ouverts compris. */
+  const getCoveredArea = (isDockOpen = shownDockView !== null): MapInsets => {
+    const left =
+      mapInsets.left + (isLibraryOpen ? LIBRARY_WIDTH + LIBRARY_GAP : 0);
+    const right = isDockOpen ? DOCK_WIDTH : 0;
+    // sur un écran étroit, les panneaux prennent presque toute la place
+    const room = window.innerWidth - MIN_FREE_WIDTH;
+    return {
+      ...mapInsets,
+      top: mapInsets.top + (map.combat.isActive ? COMBAT_STRIP_HEIGHT : 0),
+      left: Math.min(left, Math.max(0, room)),
+      right: Math.min(right, Math.max(0, room - left)),
+    };
+  };
+
   /** Au centre de ce que le MJ voit de la carte, hors des panneaux ouverts. */
   const getDropPoint = (): [number, number] => {
     const context = controlRef.current?.getContext();
     if (!context) return [0, 0];
-    const right = window.innerWidth - (shownDockView === null ? 0 : DOCK_WIDTH);
-    // sur un écran étroit, la bibliothèque prend presque toute la place
-    const left = isLibraryOpen
-      ? Math.min(LIBRARY_WIDTH + 110, Math.max(0, right - 80))
-      : 0;
+    const covered = getCoveredArea();
     const [x, y] = context.helper.coordinates.screenToImage([
-      (left + right) / 2,
-      window.innerHeight / 2,
+      (covered.left + window.innerWidth - covered.right) / 2,
+      (covered.top + window.innerHeight - covered.bottom) / 2,
     ]);
     return [Math.round(x), Math.round(y)];
   };
@@ -2617,7 +2661,7 @@ export const DmMap = (props: {
         data-preparing={isPreparing ? "" : undefined}
         data-fullscreen={isConfiguringGridOverride ? "" : undefined}
       >
-        <Stage>
+        <MapLayer data-is-framed={isVideoUrl ? "" : undefined}>
           <React.Suspense fallback={null}>
             <ErrorBoundary>
               <LazyLoadedMapView
@@ -2640,10 +2684,12 @@ export const DmMap = (props: {
                   SharedTokenStateStoreContext,
                 ]}
                 fogOpacity={0.5}
+                insets={isVideoUrl ? undefined : mapInsets}
               />
             </ErrorBoundary>
           </React.Suspense>
-
+        </MapLayer>
+        <Stage>
           {isConfiguringGridOverride ? (
             <GridConfigurator
               map={map}
@@ -2705,6 +2751,7 @@ export const DmMap = (props: {
                 setExpandedParticipantId={setExpandedParticipantId}
                 isAddingParticipant={isAddingParticipant}
                 setIsAddingParticipant={setIsAddingParticipant}
+                isEscapeTaken={roomDraft.length > 0}
               />
             </>
           )}
@@ -2922,7 +2969,10 @@ export const DmMap = (props: {
           }}
           onShowMap={(point) => {
             setIsPreparing(false);
-            if (point) controlRef.current?.controls.reveal(point);
+            // le token choisi ouvre son panneau à droite
+            if (point) {
+              controlRef.current?.controls.reveal(point, getCoveredArea(true));
+            }
           }}
           close={() => setIsPaletteOpen(false)}
         />
@@ -2942,10 +2992,10 @@ export const DmMap = (props: {
 type SessionMode = "prepare" | "explore" | "combat";
 
 const Screen = styled.div`
-  --rail-width: 84px;
+  --rail-width: ${RAIL_WIDTH}px;
   --dock-width: 0px;
   /* la barre de son, sous tout ce qui flotte en bas de la carte */
-  --sound-bar-height: 48px;
+  --sound-bar-height: ${SOUND_BAR_HEIGHT}px;
   /* la bande du combat s'arrête au panneau de droite */
   --strip-end: 12px;
   position: absolute;
@@ -2958,11 +3008,32 @@ const Screen = styled.div`
     --strip-end: ${DOCK_WIDTH + 12}px;
   }
 
-  @media (max-width: 720px), (max-height: 700px) {
-    --rail-width: 52px;
+  @media (max-width: ${COMPACT_WIDTH}px), (max-height: ${COMPACT_HEIGHT}px) {
+    --rail-width: ${COMPACT_RAIL_WIDTH}px;
   }
 `;
 
+/** Toute la fenêtre : la carte se devine derrière les barres. */
+const MapLayer = styled.div`
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  /* le bouton des cartes animées, au-dessus de « Annuler » */
+  --animation-toggle-inset: auto auto calc(var(--sound-bar-height) + 68px)
+    calc(var(--rail-width) + 12px);
+
+  &[data-is-framed] {
+    top: ${TOP_BAR_HEIGHT}px;
+    left: var(--rail-width);
+    bottom: var(--sound-bar-height);
+  }
+
+  [data-preparing] > & {
+    visibility: hidden;
+  }
+`;
+
+/** Ce qui flotte sur la carte, entre les barres. */
 const Stage = styled.div`
   position: absolute;
   top: ${TOP_BAR_HEIGHT}px;
@@ -2970,8 +3041,11 @@ const Stage = styled.div`
   right: 0;
   bottom: 0;
   overflow: hidden;
-  /* le bouton des cartes animées, au-dessus de « Annuler » */
-  --animation-toggle-inset: auto auto calc(var(--sound-bar-height) + 68px) 12px;
+  pointer-events: none;
+
+  > * {
+    pointer-events: auto;
+  }
 
   [data-fullscreen] > & {
     top: 0;
@@ -2987,7 +3061,7 @@ const Rail = styled.div`
   z-index: ${ds.zIndex.aside + 3};
   width: var(--rail-width);
   border-right: 1px solid ${ds.colors.border};
-  background: ${ds.colors.surface};
+  ${translucentSurface()}
 
   > ul {
     margin: 0;
@@ -3034,7 +3108,11 @@ const StripContainer = styled.div`
   z-index: ${ds.zIndex.toolbar};
   display: flex;
   justify-content: center;
-  pointer-events: none;
+
+  /* la carte reste libre de part et d'autre */
+  && {
+    pointer-events: none;
+  }
 
   /* en liste : à gauche, au-dessus de « Annuler » */
   &[data-layout="list"] {
@@ -3072,7 +3150,7 @@ const TopBar = styled.div`
   height: ${TOP_BAR_HEIGHT}px;
   padding: 0 12px;
   border-bottom: 1px solid ${ds.colors.border};
-  background: ${ds.colors.surface};
+  ${translucentSurface()}
   color: ${ds.colors.textPrimary};
 
   @media (max-width: 720px) {

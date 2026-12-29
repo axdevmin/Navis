@@ -2,7 +2,7 @@ import * as React from "react";
 import styled from "@emotion/styled/macro";
 import * as Icon from "../../feather-icons";
 import { ds } from "../../design-system";
-import { controlBase, Kbd } from "../../ui";
+import { controlBase, isSearchShortcut, Kbd } from "../../ui";
 import { openCommandPalette } from "../command-palette";
 import { buildApiUrl, buildUrl } from "../../public-url";
 import { useShareTextAction } from "../../hooks/use-share-text-action";
@@ -18,7 +18,7 @@ import {
   getWikiParts,
   WikiPart,
 } from "./wiki-parts";
-import { useWiki, useWikiRequest } from "./use-wiki";
+import { isWikiSearch, useWiki, useWikiRequest } from "./use-wiki";
 import { useAddWikiCharacter, WikiCharacter } from "./use-add-wiki-character";
 
 /** Ouvre le panneau sur l'espace Navis (bouton du panneau Notes). */
@@ -87,7 +87,9 @@ export const WikiPanel = (props: {
 }): React.ReactElement => {
   const { history, setHistory } = props.state;
   const [gallery, setGallery] = React.useState<Gallery | null>(null);
-  const characters = useWiki<WikiCharacter[]>("/characters");
+  const characters = useWiki<WikiCharacter[]>("/characters", {
+    isValid: Array.isArray,
+  });
   const board: Board = {
     ...useAddWikiCharacter({
       mapId: props.mapId,
@@ -105,9 +107,8 @@ export const WikiPanel = (props: {
   return (
     <>
       <Panel
-        // le cadrage du portrait s'ouvre au même endroit : on lui laisse la place
-        style={board.cropperNode ? { display: "none" } : undefined}
         onKeyDown={(ev) => {
+          if (isSearchShortcut(ev)) return;
           // la saisie ne doit déclencher aucun raccourci de la carte
           ev.stopPropagation();
           if (ev.key !== "Escape") return;
@@ -364,7 +365,9 @@ const Home = (props: {
   onOpenImages: (gallery: Gallery) => void;
 }) => {
   // sans rien demander, le serveur rend les derniers résumés de séance
-  const state = useWiki<WikiSearch>("/search?query=");
+  const state = useWiki<WikiSearch>("/search?query=", {
+    isValid: isWikiSearch,
+  });
   const isConfigured = state.status !== "done" || state.data.isConfigured;
 
   return (
@@ -372,7 +375,7 @@ const Home = (props: {
       <Header>
         <SearchButton type="button" onClick={openCommandPalette}>
           <Icon.Search boxSize="16px" />
-          Chercher un PNJ, un lieu, une séance…
+          Chercher dans le wiki
           <Kbd keys={["mod", "K"]} />
         </SearchButton>
         {state.status === "done" && state.data.address ? (
@@ -645,6 +648,8 @@ const GalleryView = (props: {
 
   return (
     <GalleryContainer
+      role="dialog"
+      aria-label={image.title || "Image"}
       onKeyDown={(ev) => {
         if (ev.key === "ArrowLeft") move(-1);
         if (ev.key === "ArrowRight") move(1);

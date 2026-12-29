@@ -18,8 +18,6 @@ export type PlayersStatus = {
   tone: "live" | "shared" | "warning" | "off";
   /** Ce qu'il y a à faire : projeter la carte, ou envoyer le brouillard. */
   action: "project" | "send" | null;
-  /** On ne sait pas si le brouillard des joueurs est le bon. */
-  isUncertain: boolean;
 };
 
 /** « plateau et 2 joueurs » ; vide si personne n'est connecté. */
@@ -34,17 +32,12 @@ export const describeAudience = (boards: number, players: number): string =>
 /** Ce que voient les joueurs, et ce que le MJ a encore à leur envoyer. */
 export const getPlayersStatus = (props: {
   shown: ShownMap;
-  /** null : inconnu, la page vient de s'ouvrir. */
-  hasUnsentFog: boolean | null;
-  syncMode: SyncMode;
+  hasUnsentFog: boolean;
   /** Titre de ce qui est montré par-dessus la carte. */
   sharedTitle: string | null;
   /** null : pas encore chargé. */
   audience: string | null;
 }): PlayersStatus => {
-  const isUpToDate =
-    props.hasUnsentFog === false ||
-    (props.syncMode === "direct" && props.hasUnsentFog !== true);
   const status: PlayersStatus =
     props.shown === "none"
       ? {
@@ -52,7 +45,6 @@ export const getPlayersStatus = (props: {
           sentence: "Les joueurs ne voient aucune carte.",
           tone: "off",
           action: "project",
-          isUncertain: false,
         }
       : props.shown === "other"
       ? {
@@ -60,29 +52,22 @@ export const getPlayersStatus = (props: {
           sentence: "Les joueurs voient une autre carte.",
           tone: "warning",
           action: "project",
-          isUncertain: false,
         }
-      : props.hasUnsentFog === true
+      : props.hasUnsentFog
       ? {
           label: "Brouillard pas envoyé",
           sentence: "Brouillard modifié, pas encore envoyé.",
           tone: "warning",
           action: "send",
-          isUncertain: false,
         }
       : {
           label:
             props.audience === ""
               ? "Aucun joueur connecté"
-              : [isUpToDate ? "À jour" : "Carte affichée", props.audience]
-                  .filter(Boolean)
-                  .join(", "),
-          sentence: isUpToDate
-            ? "Les joueurs voient la même chose que vous."
-            : "Les joueurs voient cette carte.",
+              : ["À jour", props.audience].filter(Boolean).join(", "),
+          sentence: "Les joueurs voient la même chose que vous.",
           tone: props.audience === "" ? "off" : "live",
           action: null,
-          isUncertain: !isUpToDate,
         };
   if (props.sharedTitle === null) return status;
   return {

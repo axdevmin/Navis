@@ -247,9 +247,9 @@ module.exports = ({ roleMiddleware, maps, settings, emitter }) => {
               previousMapId
             );
             emitter.emit("invalidate", "Query.activeMap");
+            emitter.emit("invalidate", `Map:${map.id}`);
             if (isNewInSession) {
               emitter.emit("invalidate", "Query.currentSession");
-              emitter.emit("invalidate", `Map:${map.id}`);
             }
             res.json({ error: null, data: mapMap(map) });
           })

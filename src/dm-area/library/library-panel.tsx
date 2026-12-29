@@ -26,6 +26,8 @@ type Props = {
   setShelf: (shelf: LibraryShelf) => void;
   /** Où poser un token ajouté d'un clic (coordonnées image). */
   getDropPoint: () => [number, number];
+  /** Vrai tant que fermer ferait perdre une création ou un envoi. */
+  isBusyRef: React.MutableRefObject<boolean>;
 };
 
 /** La bibliothèque dans « Ajouter », à côté de la carte. */
@@ -78,9 +80,10 @@ const CurrentShelf = (props: Props & { isWide: boolean }) =>
       mapId={props.mapId}
       getDropPoint={props.getDropPoint}
       isWide={props.isWide}
+      isBusyRef={props.isBusyRef}
     />
   ) : (
-    <ImageShelf isWide={props.isWide} />
+    <ImageShelf isWide={props.isWide} isBusyRef={props.isBusyRef} />
   );
 
 const ShelfTabs = (props: Pick<Props, "shelf" | "setShelf">) => (

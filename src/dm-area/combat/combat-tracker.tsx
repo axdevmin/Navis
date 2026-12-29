@@ -345,6 +345,8 @@ const Name = styled.span<{ isDown: boolean; isEditable: boolean }>`
   flex: 1;
   min-width: 0;
   font-size: 13px;
+  /* toute la hauteur de la ligne se clique */
+  line-height: 28px;
   color: ${ds.colors.textPrimary};
   opacity: ${(p) => (p.isDown ? 0.5 : 1)};
   text-decoration: ${(p) => (p.isDown ? "line-through" : "none")};

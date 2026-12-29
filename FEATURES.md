@@ -11,7 +11,10 @@
   - **Panneau de droite** fermé tant que rien n'est ouvert, puis une seule chose à la fois : le token choisi, le carnet, l'ordre du tour ou le chat (icône en haut, avec un point pour les messages non lus)
   - **Token choisi** : nom, visibilité, PV, états et parole d'abord ; « Dans le combat » et « Réglages du token » (déplaçable, durée des bulles, taille, lumière, position) repliés dessous
   - **Combat** depuis son bandeau : le bouton « … » ajoute un participant, change l'ordre du tour, passe en liste ou en bande, montre les PV des ennemis, termine le combat
-  - **Une seule recherche** (Ctrl/⌘ K ou « Chercher ») : tokens, personnages, wiki, cartes, images, sons et actions
+  - **Une seule recherche** (Ctrl/⌘ K ou « Chercher ») : tokens, personnages, wiki, cartes, images, sons et actions, avec les portraits et les dernières actions en tête ; elle s'ouvre aussi depuis le carnet
+  - **Transparence** : la carte occupe toute la fenêtre et se devine derrière les barres et le panneau de droite, floue et assombrie pour garder les textes lisibles (surfaces pleines si le système demande moins de transparence)
+  - **Brouillard pas envoyé** : le serveur retient si les joueurs ont le dernier brouillard, l'état affiché reste juste après un rechargement
+  - **Échap** ferme le panneau de droite ; un panneau en panne n'emporte plus tout l'écran
   - **Ajouter** ouvre la bibliothèque (personnages et images) ; **Carnet** réunit les notes de la carte, celles de la séance et le wiki ; la grille, le repos, les sauvegardes sont dans le menu « … » en haut à droite
 - **Séances** — préparer, clôturer, relire ; notes de séance et de carte ; une carte rejouée reprend où elle en était ou repart de la préparation ; les PV suivent les héros ; repos de groupe
 - **Combat** — initiative tirée pour tous au lancement (en option, les joueurs lancent la leur) ; ennemis du même nom réunis dans un seul tour ; états avec une durée

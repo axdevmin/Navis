@@ -40,7 +40,7 @@ export const ds = {
     warning: "#f5a524",
 
     overlay: "rgba(0,0,0,0.55)",
-    glass: "rgba(20,20,22,0.92)",
+    glass: "rgba(20,20,22,0.86)",
     glassDark: "rgba(20,20,22,0.92)",
   },
 
@@ -64,8 +64,10 @@ export const ds = {
 
   blur: {
     sm: "blur(8px)",
-    md: "blur(20px) saturate(140%)",
+    md: "blur(20px) saturate(150%) brightness(0.7)",
     lg: "blur(28px) saturate(140%)",
+    /** Barres et panneaux collés aux bords. */
+    bar: "blur(18px) saturate(180%) brightness(0.6)",
   },
 
   transitions: {

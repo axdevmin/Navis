@@ -98,6 +98,7 @@ export const CharacterShelf = (props: {
   /** Où poser un token ajouté d'un clic (coordonnées image). */
   getDropPoint: () => [number, number];
   isWide: boolean;
+  isBusyRef: React.MutableRefObject<boolean>;
 }): React.ReactElement => {
   const { data, error, retry } = useQuery<characterShelf_Query>(
     Query,
@@ -164,6 +165,7 @@ export const CharacterShelf = (props: {
       />
       {isCreating ? (
         <CreateForm
+          isBusyRef={props.isBusyRef}
           close={() => setIsCreating(false)}
           onCreated={() => {
             // le nouveau venu doit être visible
@@ -357,7 +359,11 @@ const PresetCard = (props: {
   </CardButton>
 );
 
-const CreateForm = (props: { close: () => void; onCreated: () => void }) => {
+const CreateForm = (props: {
+  close: () => void;
+  onCreated: () => void;
+  isBusyRef: React.MutableRefObject<boolean>;
+}) => {
   const [createCharacter] =
     useMutation<characterShelf_CreateMutation>(CreateMutation);
   const [cropperNode, showCropper] = useTokenImageUpload();
@@ -370,6 +376,16 @@ const CreateForm = (props: { close: () => void; onCreated: () => void }) => {
   const [isSaving, setIsSaving] = React.useState(false);
   const [hasFailed, setHasFailed] = React.useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+
+  const { isBusyRef } = props;
+  const hasDraft =
+    name.trim() !== "" || portrait !== null || cropperNode !== null || isSaving;
+  React.useEffect(() => {
+    isBusyRef.current = hasDraft;
+    return () => {
+      isBusyRef.current = false;
+    };
+  }, [isBusyRef, hasDraft]);
 
   const portraitUrl = portrait?.url;
   React.useEffect(

@@ -2,7 +2,7 @@ import * as React from "react";
 import graphql from "babel-plugin-relay/macro";
 import styled from "@emotion/styled/macro";
 import { ds } from "../../design-system";
-import { controlBase, floatingSurface } from "../../ui";
+import { controlBase, floatingSurface, translucentSurface } from "../../ui";
 import * as Icon from "../../feather-icons";
 import { useLiveQuery } from "../../hooks/use-live-query";
 import { useOnClickOutside } from "../../hooks/use-on-click-outside";
@@ -570,7 +570,7 @@ const Bar = styled.div`
   height: var(--sound-bar-height);
   padding: 0 8px;
   border-top: 1px solid ${ds.colors.border};
-  background: ${ds.colors.surface};
+  ${translucentSurface()}
   color: ${ds.colors.textPrimary};
   font-family: ${ds.font.sans};
   font-size: 13px;

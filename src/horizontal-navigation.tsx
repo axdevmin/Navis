@@ -3,11 +3,10 @@ import { ds } from "./design-system";
 
 export const Group = styled.div`
   display: flex;
-  gap: 1px;
-  background: ${ds.colors.border};
-  border-radius: ${ds.radii.sm};
-  overflow: hidden;
-  padding: 1px;
+  gap: 2px;
+  background: rgba(255, 255, 255, 0.05);
+  border-radius: ${ds.radii.md};
+  padding: 3px;
 `;
 
 type NavButtonProps = {
@@ -34,8 +33,9 @@ export const Button = styled.button<NavButtonProps>`
   transition: all ${ds.transitions.fast};
   letter-spacing: 0.01em;
 
-  background: ${(p) => (p.isActive ? ds.colors.surfaceActive : "transparent")};
-  color: ${(p) => (p.isActive ? ds.colors.textPrimary : ds.colors.textMuted)};
+  background: ${(p) => (p.isActive ? ds.colors.selected : "transparent")};
+  color: ${(p) =>
+    p.isActive ? ds.colors.textPrimary : ds.colors.textSecondary};
 
   svg {
     stroke: ${(p) => (p.isActive ? ds.colors.accent : ds.colors.textMuted)};
@@ -43,8 +43,7 @@ export const Button = styled.button<NavButtonProps>`
   }
 
   &:hover {
-    background: ${(p) =>
-      p.isActive ? ds.colors.surfaceActive : ds.colors.surfaceHover};
+    background: ${(p) => (p.isActive ? ds.colors.selected : ds.colors.hover)};
     color: ${ds.colors.textPrimary};
 
     svg {

@@ -6,13 +6,17 @@ import { useFragment, useQuery } from "relay-hooks";
 import * as Icon from "../feather-icons";
 import { ds } from "../design-system";
 import { floatingSurface, Kbd } from "../ui";
+import { ErrorBoundary } from "../error-boundary";
+import { getFactionMeta } from "./combat/combat-faction";
 import { useSelectToken } from "../shared-token-state";
 import { useErrorToast } from "../hooks/use-error-toast";
 import { useSplashShareImageAction } from "../hooks/use-splash-share-image-action";
 import { FetchContext } from "./fetch-context";
 import { getLibraryTokenType } from "./library/library-character-drag-type";
 import { usePlaceToken } from "./library/use-place-token";
-import { useWiki } from "./wiki/use-wiki";
+import { PanelError } from "./panel-boundary";
+import { isVideoPath } from "./library/is-video-path";
+import { isWikiSearch, useWiki } from "./wiki/use-wiki";
 import { getWikiHeading } from "./wiki/wiki-parts";
 import type { WikiSearch } from "./wiki/wiki-panel";
 import { commandPalette_CharactersQuery } from "./__generated__/commandPalette_CharactersQuery.graphql";
@@ -79,11 +83,17 @@ const PaletteMapFragment = graphql`
       label
       x
       y
+      color
+      imageUrl
+      tokenImage {
+        id
+        url
+      }
     }
   }
 `;
 
-type LibraryImage = { id: string; title: string };
+type LibraryImage = { id: string; title: string; path: string };
 
 /** Images de la bibliothèque dont le nom correspond. */
 const useImageSearch = (query: string | null): ReadonlyArray<LibraryImage> => {
@@ -100,7 +110,13 @@ const useImageSearch = (query: string | null): ReadonlyArray<LibraryImage> => {
         return response.json();
       })
       .then((body) => {
-        if (isCurrent) setImages(body.data.list);
+        if (!isCurrent) return;
+        // les joueurs ne verraient qu'une image cassée
+        setImages(
+          (body.data.list as Array<LibraryImage>).filter(
+            (image) => !isVideoPath(image.path)
+          )
+        );
       })
       .catch(console.error);
     return () => {
@@ -134,11 +150,20 @@ const useDebouncedValue = <T,>(value: T, delay: number): T => {
   return debounced;
 };
 
-/**
- * La recherche de Navis : ce que le MJ a sur sa carte, dans sa bibliothèque,
- * dans le wiki, ses cartes, ses images, ses sons et tout ce qu'il peut faire.
- */
-export const CommandPalette = (props: {
+/** Ce que le MJ a fait en dernier par la recherche, pour le refaire vite. */
+const MAX_RECENT = 4;
+const RECENT_PREFIX = "recent:";
+const RECENT_KEY = "dmRecentCommands";
+const readRecentIds = (): ReadonlyArray<string> => {
+  try {
+    const ids = JSON.parse(window.localStorage.getItem(RECENT_KEY) ?? "[]");
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : [];
+  } catch (err) {
+    return [];
+  }
+};
+
+type Props = {
   commands: ReadonlyArray<PaletteCommand>;
   map: commandPalette_MapFragment$key;
   getDropPoint: () => [number, number];
@@ -147,7 +172,34 @@ export const CommandPalette = (props: {
   /** Un token de la carte a été choisi, ou vient d'y être posé. */
   onShowMap: (point?: [number, number]) => void;
   close: () => void;
-}): React.ReactElement => {
+};
+
+/**
+ * La recherche de Navis : ce que le MJ a sur sa carte, dans sa bibliothèque,
+ * dans le wiki, ses cartes, ses images, ses sons et tout ce qu'il peut faire.
+ */
+export const CommandPalette = (props: Props): React.ReactElement => (
+  <ErrorBoundary
+    fallback={(retry) =>
+      createPortal(
+        <Backdrop onMouseDown={props.close}>
+          <Window
+            role="dialog"
+            aria-label="Chercher dans Navis"
+            onMouseDown={(ev) => ev.stopPropagation()}
+          >
+            <PanelError retry={retry} close={props.close} />
+          </Window>
+        </Backdrop>,
+        document.getElementById("modal")!
+      )
+    }
+  >
+    <Palette {...props} />
+  </ErrorBoundary>
+);
+
+const Palette = (props: Props): React.ReactElement => {
   const map = useFragment(PaletteMapFragment, props.map);
   const selectToken = useSelectToken();
   const showImage = useSplashShareImageAction();
@@ -162,7 +214,13 @@ export const CommandPalette = (props: {
     { fetchPolicy: "store-and-network" }
   );
   const [query, setQuery] = React.useState("");
-  const [activeIndex, setActiveIndex] = React.useState(0);
+  // par identifiant : des résultats arrivent encore au-dessus, et Entrée doit
+  // lancer la ligne choisie, pas celle qui a pris sa place
+  const [selection, setSelection] = React.useState<{
+    query: string;
+    id: string | null;
+  }>({ query: "", id: null });
+  const [recentIds] = React.useState(readRecentIds);
   const listRef = React.useRef<HTMLDivElement | null>(null);
 
   const trimmedQuery = query.trim();
@@ -175,7 +233,8 @@ export const CommandPalette = (props: {
     { skip: !hasRemoteQuery }
   );
   const wiki = useWiki<WikiSearch>(
-    hasRemoteQuery ? `/search?query=${encodeURIComponent(remoteQuery)}` : null
+    hasRemoteQuery ? `/search?query=${encodeURIComponent(remoteQuery)}` : null,
+    { isValid: isWikiSearch }
   );
   const images = useImageSearch(hasRemoteQuery ? remoteQuery : null);
   // les résultats distants ne valent que pour la recherche en cours
@@ -183,7 +242,18 @@ export const CommandPalette = (props: {
 
   const getEntries = (): Array<PaletteCommand> => {
     if (trimmedQuery === "") {
-      return props.commands.filter((command) => !command.isSearchOnly);
+      const recent = recentIds
+        .map((id) => props.commands.find((command) => command.id === id))
+        .filter((command): command is PaletteCommand => command !== undefined)
+        .map((command) => ({
+          ...command,
+          id: `${RECENT_PREFIX}${command.id}`,
+          group: "Récents",
+        }));
+      return [
+        ...recent,
+        ...props.commands.filter((command) => !command.isSearchOnly),
+      ];
     }
     const isNamed = (command: PaletteCommand) =>
       matches(command.title, trimmedQuery);
@@ -205,7 +275,12 @@ export const CommandPalette = (props: {
           id: `token:${token.id}`,
           title: token.label,
           group: "Sur la carte",
-          icon: <Icon.Target boxSize="16px" />,
+          icon: (
+            <Portrait
+              color={token.color}
+              url={token.tokenImage?.url ?? token.imageUrl ?? null}
+            />
+          ),
           detail: "Choisir ce token",
           run: () => {
             props.onShowMap([token.x, token.y]);
@@ -221,7 +296,13 @@ export const CommandPalette = (props: {
           id: `character:${character.id}`,
           title: character.name,
           group: "Personnages",
-          icon: <Icon.Users boxSize="16px" />,
+          icon: (
+            <Portrait
+              color={character.color}
+              url={character.tokenImage?.url ?? null}
+              fallback={getFactionMeta(character.faction).emoji}
+            />
+          ),
           detail: "Poser sur la carte",
           run: () => {
             props.onShowMap();
@@ -291,11 +372,20 @@ export const CommandPalette = (props: {
   };
   const entries = getEntries();
 
-  // La sélection reste dans les bornes quand la liste change.
+  const select = (index: number) =>
+    setSelection({ query: trimmedQuery, id: entries[index]?.id ?? null });
+  const selectedIndex =
+    selection.query === trimmedQuery
+      ? entries.findIndex((entry) => entry.id === selection.id)
+      : -1;
+  const safeIndex = Math.max(0, selectedIndex);
+  // la première ligne est choisie d'office : elle aussi, on la suit
+  const firstId = entries[0]?.id ?? null;
   React.useEffect(() => {
-    setActiveIndex(0);
-  }, [trimmedQuery]);
-  const safeIndex = Math.min(activeIndex, Math.max(0, entries.length - 1));
+    if (selectedIndex === -1 && firstId !== null) {
+      setSelection({ query: trimmedQuery, id: firstId });
+    }
+  }, [selectedIndex, firstId, trimmedQuery]);
 
   React.useEffect(() => {
     listRef.current
@@ -305,6 +395,22 @@ export const CommandPalette = (props: {
 
   const runEntry = (entry: PaletteCommand | undefined) => {
     if (!entry) return;
+    const id = entry.id.startsWith(RECENT_PREFIX)
+      ? entry.id.slice(RECENT_PREFIX.length)
+      : entry.id;
+    // les commandes seulement : un token ou une page n'existent pas partout
+    if (!entry.danger && props.commands.some((command) => command.id === id)) {
+      // tout de suite : la palette disparaît juste après
+      window.localStorage.setItem(
+        RECENT_KEY,
+        JSON.stringify(
+          [id, ...recentIds.filter((other) => other !== id)].slice(
+            0,
+            MAX_RECENT
+          )
+        )
+      );
+    }
     props.close();
     entry.run();
   };
@@ -335,16 +441,12 @@ export const CommandPalette = (props: {
             props.close();
           } else if (ev.key === "ArrowDown") {
             ev.preventDefault();
-            setActiveIndex(
-              entries.length === 0 ? 0 : (safeIndex + 1) % entries.length
-            );
+            if (entries.length > 0) select((safeIndex + 1) % entries.length);
           } else if (ev.key === "ArrowUp") {
             ev.preventDefault();
-            setActiveIndex(
-              entries.length === 0
-                ? 0
-                : (safeIndex - 1 + entries.length) % entries.length
-            );
+            if (entries.length > 0) {
+              select((safeIndex - 1 + entries.length) % entries.length);
+            }
           } else if (ev.key === "Enter") {
             ev.preventDefault();
             runEntry(entries[safeIndex]);
@@ -385,7 +487,9 @@ export const CommandPalette = (props: {
                     data-index={index}
                     isActive={index === safeIndex}
                     danger={entry.danger}
-                    onMouseMove={() => setActiveIndex(index)}
+                    onMouseMove={() => {
+                      if (index !== safeIndex) select(index);
+                    }}
                     onClick={() => runEntry(entry)}
                   >
                     <RowIcon>{entry.icon}</RowIcon>
@@ -421,6 +525,34 @@ export const CommandPalette = (props: {
     document.getElementById("modal")!
   );
 };
+
+const Portrait = (props: {
+  color: string;
+  url: string | null;
+  fallback?: React.ReactNode;
+}) => (
+  <PortraitFrame style={{ background: props.color }}>
+    {props.url ? <img src={props.url} alt="" /> : props.fallback}
+  </PortraitFrame>
+);
+
+const PortraitFrame = styled.span`
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 0 -4px;
+  overflow: hidden;
+  border-radius: 50%;
+  font-size: 12px;
+
+  > img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+`;
 
 const Backdrop = styled.div`
   position: fixed;

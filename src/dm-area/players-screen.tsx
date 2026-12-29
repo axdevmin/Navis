@@ -8,6 +8,7 @@ import { ds } from "../design-system";
 import { controlBase, floatingSurface, MOD_KEY } from "../ui";
 import * as Icon from "../feather-icons";
 import { IsDungeonMasterContext } from "../is-dungeon-master-context";
+import { ErrorBoundary } from "../error-boundary";
 import { LazyLoadedMapView } from "../lazy-loaded-map-view";
 import { usePersistedState } from "../hooks/use-persisted-state";
 import { useOnClickOutside } from "../hooks/use-on-click-outside";
@@ -96,8 +97,7 @@ const ACTIONS = {
 export const PlayersScreen = (props: {
   password: string;
   shown: ShownMap;
-  /** null : inconnu, la page vient de s'ouvrir. */
-  hasUnsentFog: boolean | null;
+  hasUnsentFog: boolean;
   isSending: boolean;
   /** Image ou texte montré par-dessus la carte. */
   shared: SharedWithPlayers | null;
@@ -155,7 +155,6 @@ export const PlayersScreen = (props: {
   const status = getPlayersStatus({
     shown: props.shown,
     hasUnsentFog: props.hasUnsentFog,
-    syncMode: props.syncMode,
     sharedTitle: shared?.title ?? null,
     audience: presence
       ? describeAudience(presence.boards, presence.players.length)
@@ -263,23 +262,10 @@ export const PlayersScreen = (props: {
             </Preview>
           ) : null}
           <Section>
-            <Line>
-              <Status>
-                <Dot tone={status.tone} />
-                {status.sentence}
-              </Status>
-              {status.isUncertain && props.send ? (
-                <SmallButton
-                  type="button"
-                  onClick={props.send}
-                  disabled={props.isSending}
-                  title={`Envoyer le brouillard (${MOD_KEY} S)`}
-                >
-                  <Icon.Send boxSize="14px" />
-                  Envoyer
-                </SmallButton>
-              ) : null}
-            </Line>
+            <Status>
+              <Dot tone={status.tone} />
+              {status.sentence}
+            </Status>
             <Line>
               <span>Envoi du brouillard</span>
               <Switch role="radiogroup" aria-label="Envoi du brouillard">
@@ -361,7 +347,9 @@ export const PlayersScreen = (props: {
       {hasLiveMap
         ? ReactDOM.createPortal(
             <PlayerConnection password={props.password}>
-              <LivePlayersMap />
+              <ErrorBoundary fallback={null}>
+                <LivePlayersMap />
+              </ErrorBoundary>
             </PlayerConnection>,
             node
           )
@@ -701,6 +689,7 @@ const Status = styled.div`
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 32px;
   color: ${ds.colors.textPrimary};
 `;
 
@@ -717,13 +706,6 @@ const Dot = styled.span<{ tone: PlayersStatus["tone"] }>`
       : p.tone === "warning"
       ? ds.colors.warning
       : ds.colors.textMuted};
-`;
-
-const SmallButton = styled.button`
-  ${controlBase}
-  flex-shrink: 0;
-  background: ${ds.colors.hover};
-  color: ${ds.colors.textPrimary};
 `;
 
 const Switch = styled.div`

@@ -3,7 +3,7 @@ import graphql from "babel-plugin-relay/macro";
 import { useFragment } from "relay-hooks";
 import styled from "@emotion/styled/macro";
 import { ds } from "../design-system";
-import { controlBase } from "../ui";
+import { controlBase, translucentSurface } from "../ui";
 import * as Icon from "../feather-icons";
 import { ChatToggleContext } from "../authenticated-app-shell";
 import { usePropertiesPanel, useSelectedItems } from "../shared-token-state";
@@ -11,6 +11,7 @@ import { CombatTracker } from "./combat/combat-tracker";
 import { MapNotesPanel } from "./map-notes";
 import { SessionNotes } from "./session/session-notes";
 import { usePersistedState } from "../hooks/use-persisted-state";
+import { PanelBoundary } from "./panel-boundary";
 import { TokenPanel } from "./token-panel";
 import {
   OPEN_WIKI_SPACE_EVENT,
@@ -70,6 +71,8 @@ export const DmDock = (props: {
   setExpandedParticipantId: (participantId: string | null) => void;
   isAddingParticipant: boolean;
   setIsAddingParticipant: (isAdding: boolean) => void;
+  /** Échap sert déjà à autre chose sur la carte. */
+  isEscapeTaken: boolean;
 }): React.ReactElement | null => {
   const { state, setState, notebook } = props;
   const map = useFragment(DmDockMapFragment, props.map);
@@ -110,12 +113,33 @@ export const DmDock = (props: {
     [clearSelectedItems]
   );
 
+  const escapeRef = React.useRef<(() => void) | null>(null);
+  React.useEffect(() => {
+    escapeRef.current =
+      view === null || props.isEscapeTaken
+        ? null
+        : view === "token"
+        ? clearSelectedItems
+        : close;
+  });
+  React.useEffect(() => {
+    const listener = (ev: KeyboardEvent) => {
+      if (ev.key !== "Escape" || ev.defaultPrevented) return;
+      // un champ ou une fenêtre ouverte passent d'abord
+      if (isField(ev.target) || hasOpenWindow()) return;
+      escapeRef.current?.();
+    };
+    // avant les fenêtres : elles se ferment, et ne seraient plus là
+    window.addEventListener("keydown", listener, true);
+    return () => window.removeEventListener("keydown", listener, true);
+  }, []);
+
   if (view === null) return null;
 
   const closeButton = (
     <HeaderIcon
       type="button"
-      title="Fermer le panneau"
+      title="Fermer le panneau (Échap)"
       aria-label="Fermer le panneau"
       onClick={close}
     >
@@ -138,7 +162,9 @@ export const DmDock = (props: {
           </Back>
         ) : null}
         <Body>
-          <TokenPanel map={map} actions={closeButton} />
+          <PanelBoundary close={close}>
+            <TokenPanel map={map} actions={closeButton} />
+          </PanelBoundary>
         </Body>
       </Panel>
     );
@@ -163,29 +189,48 @@ export const DmDock = (props: {
         {closeButton}
       </Header>
       <Body>
-        {view === "combat" ? (
-          <CombatTracker
-            map={map}
-            expandedId={props.expandedParticipantId}
-            setExpandedId={props.setExpandedParticipantId}
-            isAdding={props.isAddingParticipant}
-            stopAdding={() => props.setIsAddingParticipant(false)}
-          />
-        ) : view === "notebook" ? (
-          <Notebook
-            map={map}
-            mapId={map.id}
-            notebook={notebook}
-            getDropPoint={props.getDropPoint}
-            close={close}
-          />
-        ) : (
-          chat.renderChat()
-        )}
+        <PanelBoundary key={view} close={close}>
+          {view === "combat" ? (
+            <CombatTracker
+              map={map}
+              expandedId={props.expandedParticipantId}
+              setExpandedId={props.setExpandedParticipantId}
+              isAdding={props.isAddingParticipant}
+              stopAdding={() => props.setIsAddingParticipant(false)}
+            />
+          ) : view === "notebook" ? (
+            <Notebook
+              map={map}
+              mapId={map.id}
+              notebook={notebook}
+              getDropPoint={props.getDropPoint}
+              close={close}
+            />
+          ) : (
+            chat.renderChat()
+          )}
+        </PanelBoundary>
       </Body>
     </Panel>
   );
 };
+
+const isField = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable ||
+    ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+
+/** Un menu ou une fenêtre est ouvert : Échap est pour lui. */
+const hasOpenWindow = () =>
+  Array.from(
+    document.querySelectorAll(
+      '[role="dialog"], [role="alertdialog"], [role="menu"], [role^="menuitem"], [data-toolbar-popup="menu"], #sound-sheet, #modal > *'
+    )
+  ).some(
+    (element) =>
+      element.getClientRects().length > 0 &&
+      getComputedStyle(element).visibility !== "hidden"
+  );
 
 type Shelf = "map" | "session" | "wiki";
 
@@ -244,18 +289,20 @@ const Notebook = (props: {
         ))}
       </Shelves>
       <div>
-        {shelf === "map" ? (
-          <MapNotesPanel map={props.map} autoFocus />
-        ) : shelf === "session" ? (
-          <SessionNotes autoFocus />
-        ) : (
-          <WikiPanel
-            mapId={props.mapId}
-            getDropPoint={props.getDropPoint}
-            close={props.close}
-            state={wiki}
-          />
-        )}
+        <PanelBoundary key={shelf}>
+          {shelf === "map" ? (
+            <MapNotesPanel map={props.map} autoFocus />
+          ) : shelf === "session" ? (
+            <SessionNotes autoFocus />
+          ) : (
+            <WikiPanel
+              mapId={props.mapId}
+              getDropPoint={props.getDropPoint}
+              close={props.close}
+              state={wiki}
+            />
+          )}
+        </PanelBoundary>
       </div>
     </NotebookContainer>
   );
@@ -305,7 +352,7 @@ const Panel = styled.aside`
   width: ${DOCK_WIDTH}px;
   max-width: 100%;
   border-left: 1px solid ${ds.colors.border};
-  background: ${ds.colors.surface};
+  ${translucentSurface(0.82)}
   color: ${ds.colors.textPrimary};
   font-family: ${ds.font.sans};
 `;

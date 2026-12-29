@@ -3,7 +3,6 @@ import { describeAudience, getPlayersStatus } from "./players-status";
 const base = {
   shown: "this" as const,
   hasUnsentFog: false,
-  syncMode: "manual" as const,
   sharedTitle: null,
   audience: "2 joueurs",
 };
@@ -22,7 +21,6 @@ describe("getPlayersStatus", () => {
       label: "À jour, 2 joueurs",
       tone: "live",
       action: null,
-      isUncertain: false,
     });
   });
 
@@ -33,30 +31,11 @@ describe("getPlayersStatus", () => {
     });
   });
 
-  it("le propose aussi en direct, si l'envoi a échoué", () => {
-    expect(
-      getPlayersStatus({ ...base, syncMode: "direct", hasUnsentFog: true })
-        .action
-    ).toBe("send");
-  });
-
   it("propose de projeter une carte que les joueurs ne voient pas", () => {
     expect(getPlayersStatus({ ...base, shown: "none" }).action).toBe("project");
     expect(getPlayersStatus({ ...base, shown: "other" }).action).toBe(
       "project"
     );
-  });
-
-  it("dit son doute à l'ouverture de la page, sauf en direct", () => {
-    const opened = { ...base, hasUnsentFog: null };
-    expect(getPlayersStatus(opened)).toMatchObject({
-      label: "Carte affichée, 2 joueurs",
-      action: null,
-      isUncertain: true,
-    });
-    expect(
-      getPlayersStatus({ ...opened, syncMode: "direct" }).isUncertain
-    ).toBe(false);
   });
 
   it("dit quand personne ne regarde", () => {

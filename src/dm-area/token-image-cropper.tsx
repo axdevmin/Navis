@@ -1,4 +1,5 @@
 import * as React from "react";
+import styled from "@emotion/styled/macro";
 import { useQuery } from "relay-hooks";
 import type { Area } from "react-easy-crop/types";
 import useMeasure from "react-use-measure";
@@ -13,10 +14,6 @@ import {
   Text,
   FormLabel,
   Input,
-  Image,
-  Grid,
-  GridItem,
-  Heading,
 } from "@chakra-ui/react";
 import { loose } from "../chakra-loose";
 
@@ -30,12 +27,9 @@ const StackLoose = loose(Stack);
 const TextLoose = loose(Text);
 const FormLabelLoose = loose(FormLabel);
 const InputLoose = loose(Input);
-const ImageLoose = loose(Image);
-const GridLoose = loose(Grid);
-const GridItemLoose = loose(GridItem);
-const HeadingLoose = loose(Heading);
 import graphql from "babel-plugin-relay/macro";
 import { loadImage } from "../util";
+import { ds } from "../design-system";
 import { tokenImageCropper_TokenLibraryImagesQuery } from "./__generated__/tokenImageCropper_TokenLibraryImagesQuery.graphql";
 import { useStaticRef } from "../hooks/use-static-ref";
 import { useWindowDimensions } from "../hooks/use-window-dimensions";
@@ -141,149 +135,50 @@ export const TokenImageCropper = (props: {
     });
   }, [windowDimensions, imageDimensions, bounds]);
 
+  const previous = data.data?.tokenImages?.edges ?? [];
+
   return (
-    <>
-      <GridLoose
-        position="absolute"
-        h="100vh"
-        width="100%"
-        templateRows="repeat(4, 1fr)"
-        templateColumns="repeat(5, 1fr)"
-        gap={4}
-        zIndex={1}
-        padding={4}
-      >
-        <GridItemLoose
-          rowSpan={{ base: 1, xl: 4 }}
-          colSpan={{ base: 5, xl: 1 }}
-          display="flex"
-          alignItems="center"
-        >
-          {data.data?.tokenImages?.edges.length ? (
-            <StackLoose
-              spacing={2}
-              padding={3}
-              borderRadius={3}
-              background="#141416"
-              maxHeight={500}
-              zIndex={10}
-              width="100%"
-              maxWidth={{ base: undefined, xl: "300px" }}
-            >
-              <HeadingLoose size="xs">
-                Token Images from this Source
-              </HeadingLoose>
-              <StackLoose direction={{ base: "row", xl: "column" }}>
-                {data.data.tokenImages.edges.map((edge) => (
-                  <GridLoose
-                    templateRows="repeat(3, 1fr)"
-                    templateColumns="repeat(5, 1fr)"
-                    gap={2}
-                    height={75}
-                  >
-                    <GridItemLoose colSpan={2} rowSpan={3}>
-                      <ImageLoose
-                        src={edge.node.url}
-                        key={edge.node.id}
-                        height={75}
-                        width={75}
-                      />
-                    </GridItemLoose>
-                    <GridItemLoose colSpan={3} rowSpan={1}>
-                      <TextLoose
-                        paddingTop={3}
-                        width="100%"
-                        color="#f2f2f2"
-                        fontSize="xs"
-                        maxWidth={100}
-                        whiteSpace="nowrap"
-                        textOverflow="ellipsis"
-                        overflow="hidden"
-                      >
-                        {edge.node.title}
-                      </TextLoose>
-                    </GridItemLoose>
-                    <GridItemLoose colSpan={3} rowSpan={2}>
-                      <ButtonLoose
-                        size="sm"
-                        onClick={() => {
-                          props.onConfirm({
-                            type: "TokenImage",
-                            tokenImageId: edge.node.id,
-                          });
-                        }}
-                      >
-                        Use this image.
-                      </ButtonLoose>
-                    </GridItemLoose>
-                  </GridLoose>
-                ))}
-              </StackLoose>
-            </StackLoose>
-          ) : null}
-        </GridItemLoose>
-        <GridItemLoose
-          colSpan={{ base: 5, xl: 4 }}
-          rowSpan={{ base: 3, xl: 3 }}
-          ref={ref}
-          position="relative"
-        >
-          <Cropper
-            // @ts-ignore
-            ref={cropperRef}
-            image={props.imageUrl}
-            crop={crop}
-            rotation={rotation}
-            minZoom={cropSize?.minZoom ?? 1}
-            maxZoom={cropSize?.maxZoom ?? 1}
-            zoom={zoom}
-            onRotationChange={(rotation) => {
-              setRotation(rotation);
-            }}
-            onCropChange={setCrop}
-            onCropComplete={(_, croppedAreaPixels) => {
-              setCroppedAreaPixels(croppedAreaPixels);
-            }}
-            onZoomChange={setZoom}
-            onMediaLoaded={({ width, height }) => {
-              setImageDimensions({ width, height });
-            }}
-            cropSize={cropSize ?? undefined}
-            style={{
-              containerStyle: {
-                height: bounds.height,
-                width: bounds.width,
-                overflow: "visible",
-              },
-            }}
-          />
-        </GridItemLoose>
-        <GridItemLoose
-          colSpan={{ base: 5, xl: 4 }}
-          rowSpan={{ base: 2, xl: 1 }}
+    <Layout>
+      <CropArea ref={ref}>
+        <Cropper
+          // @ts-ignore
+          ref={cropperRef}
+          image={props.imageUrl}
+          crop={crop}
+          rotation={rotation}
+          minZoom={cropSize?.minZoom ?? 1}
+          maxZoom={cropSize?.maxZoom ?? 1}
+          zoom={zoom}
+          onRotationChange={(rotation) => {
+            setRotation(rotation);
+          }}
+          onCropChange={setCrop}
+          onCropComplete={(_, croppedAreaPixels) => {
+            setCroppedAreaPixels(croppedAreaPixels);
+          }}
+          onZoomChange={setZoom}
+          onMediaLoaded={({ width, height }) => {
+            setImageDimensions({ width, height });
+          }}
+          cropSize={cropSize ?? undefined}
+          style={{
+            containerStyle: {
+              height: bounds.height,
+              width: bounds.width,
+              overflow: "visible",
+            },
+          }}
         />
-        <StackLoose
-          position="fixed"
-          bottom={4}
-          left="50%"
-          transform="auto"
-          translateX="-50%"
-          background="#141416"
-          padding={5}
-          borderRadius={3}
-          maxWidth={600}
-          maxHeight="80vh"
-          overflowY="auto"
-          spacing={4}
-          zIndex={100}
-        >
+      </CropArea>
+      <Side>
+        <StackLoose spacing={4}>
           <TextLoose fontSize="small">
             Choisissez la partie de l'image à garder pour le token.
           </TextLoose>
           <FormControlLoose id="slider">
             <FormLabelLoose fontSize="small">Zoom</FormLabelLoose>
             <SliderLoose
-              aria-label="slider-zoom"
+              aria-label="Zoom"
               min={cropSize?.minZoom}
               max={cropSize?.maxZoom}
               step={0.01}
@@ -300,7 +195,7 @@ export const TokenImageCropper = (props: {
           <FormControlLoose id="rotation">
             <FormLabelLoose fontSize="small">Rotation</FormLabelLoose>
             <SliderLoose
-              aria-label="slider-rotation"
+              aria-label="Rotation"
               min={0}
               max={360}
               step={0.01}
@@ -334,7 +229,9 @@ export const TokenImageCropper = (props: {
               Annuler
             </ButtonLoose>
             <ButtonLoose
-              colorScheme="teal"
+              background={ds.colors.accent}
+              color={ds.colors.onAccent}
+              _hover={{ background: ds.colors.accentHover }}
               isDisabled={croppedAreaPixels === null}
               onClick={async () => {
                 if (!croppedAreaPixels) {
@@ -352,10 +249,106 @@ export const TokenImageCropper = (props: {
             </ButtonLoose>
           </StackLoose>
         </StackLoose>
-      </GridLoose>
-    </>
+        {previous.length > 0 ? (
+          <section>
+            <h3>Déjà tirés de cette image</h3>
+            <Previous>
+              {previous.map(({ node }) => (
+                <button
+                  key={node.id}
+                  type="button"
+                  title={`Reprendre ${node.title}`}
+                  aria-label={`Reprendre ${node.title}`}
+                  onClick={() =>
+                    props.onConfirm({
+                      type: "TokenImage",
+                      tokenImageId: node.id,
+                    })
+                  }
+                >
+                  <img src={node.url} alt="" />
+                </button>
+              ))}
+            </Previous>
+          </section>
+        ) : null}
+      </Side>
+    </Layout>
   );
 };
+
+/** L'image d'un côté, les réglages de l'autre : rien ne couvre le cadre. */
+const Layout = styled.div`
+  position: absolute;
+  inset: 0;
+  display: flex;
+  color: ${ds.colors.textPrimary};
+
+  @media (max-width: 760px) {
+    flex-direction: column;
+  }
+`;
+
+const CropArea = styled.div`
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+`;
+
+const Side = styled.div`
+  display: flex;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: 24px;
+  width: 320px;
+  padding: 20px;
+  overflow-y: auto;
+  border-left: 1px solid ${ds.colors.border};
+  background: ${ds.colors.surface};
+
+  h3 {
+    margin: 0 0 8px;
+    color: ${ds.colors.textSecondary};
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  @media (max-width: 760px) {
+    width: 100%;
+    max-height: 60%;
+    border-top: 1px solid ${ds.colors.border};
+    border-left: none;
+  }
+`;
+
+const Previous = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  > button {
+    width: 60px;
+    height: 60px;
+    padding: 0;
+    overflow: hidden;
+    border: 2px solid ${ds.colors.borderStrong};
+    border-radius: 50%;
+    background: transparent;
+    cursor: pointer;
+
+    &:hover {
+      border-color: ${ds.colors.accent};
+    }
+  }
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+`;
 
 const Cropper = React.lazy(() => import("react-easy-crop"));
 

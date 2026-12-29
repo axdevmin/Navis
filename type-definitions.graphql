@@ -380,6 +380,11 @@ type Map {
   hasFog: Boolean!
 
   """
+  Le brouillard enregistré n'est pas celui des joueurs. Toujours faux pour un joueur.
+  """
+  hasUnsentFog: Boolean!
+
+  """
   The URL of the map image.
   """
   mapImageUrl: String!

@@ -88,7 +88,6 @@ const ChatQuery = graphql`
 `;
 
 const ChatWindow = styled.div`
-  background: ${ds.colors.surface};
   font-size: 13px;
   height: 100%;
   display: flex;
@@ -99,8 +98,7 @@ const ChatWindow = styled.div`
 const ChatHeader = styled.div`
   display: flex;
   flex-direction: column;
-  padding: 12px 12px 0;
-  gap: 8px;
+  padding: 8px 12px;
   border-bottom: 1px solid ${ds.colors.border};
   flex-shrink: 0;
 
@@ -109,19 +107,6 @@ const ChatHeader = styled.div`
     padding: 0 4px;
     gap: 4px;
   }
-`;
-
-const ChatHeaderTitle = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-`;
-
-const ChatTitle = styled.span`
-  font-size: 12px;
-  font-weight: 600;
-  color: ${ds.colors.textSecondary};
-  font-family: ${ds.font.sans};
 `;
 
 const ChatBody = styled.div`
@@ -148,7 +133,7 @@ const DiceButton = styled.button`
   background: transparent;
   border: none;
   color: ${ds.colors.textMuted};
-  font-size: 11px;
+  font-size: 12px;
   font-family: ${ds.font.sans};
   font-weight: 500;
   cursor: pointer;
@@ -329,9 +314,6 @@ export const Chat: React.FC<{
       }}
     >
       <ChatHeader>
-        <ChatHeaderTitle>
-          <ChatTitle>Canal de communication</ChatTitle>
-        </ChatHeaderTitle>
         <HorizontalNavigation.Group>
           <HorizontalNavigation.Button
             small
@@ -360,7 +342,7 @@ export const Chat: React.FC<{
             onClick={() => setMode("settings")}
           >
             <Icon.Settings boxSize="12px" />
-            <span>Config</span>
+            <span>Réglages</span>
           </HorizontalNavigation.Button>
         </HorizontalNavigation.Group>
       </ChatHeader>

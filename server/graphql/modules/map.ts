@@ -1710,6 +1710,14 @@ export const GraphQLMapType = t.objectType<MapEntity>({
       resolve: (source) => source.fogProgressPath != null,
     }),
     t.field({
+      name: "hasUnsentFog",
+      description:
+        "Le brouillard enregistré n'est pas celui des joueurs. Toujours faux pour un joueur.",
+      type: t.NonNull(t.Boolean),
+      resolve: (source, _, context) =>
+        context.session.role === "admin" && !source.isFogSent,
+    }),
+    t.field({
       name: "mapImageUrl",
       description: "The URL of the map image.",
       type: t.NonNull(t.String),
