@@ -13,6 +13,8 @@ export const VolumeSlider = (props: {
   isMuted: boolean;
   /** Le curseur seul : son nom et sa valeur ne sont que lus. */
   isCompact?: boolean;
+  /** Collé à l'icône : de quoi régler les autres volumes. */
+  menu?: React.ReactNode;
   onVolume: (volume: number) => void;
   onMuted: (isMuted: boolean) => void;
 }): React.ReactElement => {
@@ -63,6 +65,7 @@ export const VolumeSlider = (props: {
           <Icon.Volume boxSize="16px" />
         )}
       </Mute>
+      {props.menu}
       <label>
         <span>{props.label}</span>
         <input
@@ -114,12 +117,6 @@ const Container = styled.div<{ isMuted: boolean }>`
       height: 1px;
       overflow: hidden;
       clip-path: inset(50%);
-    }
-
-    @media (max-width: 720px) {
-      > label {
-        display: none;
-      }
     }
   }
 

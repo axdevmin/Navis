@@ -2,7 +2,7 @@ import styled from "@emotion/styled/macro";
 import { ds } from "../../design-system";
 import { controlBase } from "../../ui";
 
-/** Ce que la barre de son et l'onglet Son ont en commun. */
+/** Ce que les parties de la barre de son ont en commun. */
 
 export const Segments = styled.div`
   display: flex;

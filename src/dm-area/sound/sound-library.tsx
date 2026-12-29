@@ -13,56 +13,24 @@ import { useAccessToken } from "../../hooks/use-access-token";
 import { useConfirmationDialog } from "../../hooks/use-confirmation-dialog";
 import { useErrorToast } from "../../hooks/use-error-toast";
 import { useGetIsMounted } from "../../hooks/use-get-is-mounted";
-import { useLiveQuery } from "../../hooks/use-live-query";
 import { usePersistedState } from "../../hooks/use-persisted-state";
-import { OutputDevice } from "../../sound/output-device";
 import { videoError, useVideoSlot } from "../../sound/local-sound";
 import { parseYouTubeLink } from "../../../server/youtube-links";
 import { getServerMessage } from "../../server-message";
 import { formatDuration } from "./format-duration";
 import { Hint, Segment, Segments } from "./sound-ui";
 import { useSoundChange } from "./use-sound-change";
-import { soundPanel_Query } from "./__generated__/soundPanel_Query.graphql";
-import { soundPanel_AddMutation } from "./__generated__/soundPanel_AddMutation.graphql";
+import { soundBar_Query } from "./__generated__/soundBar_Query.graphql";
+import { soundLibrary_AddMutation } from "./__generated__/soundLibrary_AddMutation.graphql";
 import {
-  soundPanel_UpdateMutation,
+  soundLibrary_UpdateMutation,
   SoundUpdateInput,
-} from "./__generated__/soundPanel_UpdateMutation.graphql";
-import { soundPanel_RefreshMutation } from "./__generated__/soundPanel_RefreshMutation.graphql";
-import { soundPanel_DeleteMutation } from "./__generated__/soundPanel_DeleteMutation.graphql";
-
-const PanelQuery = graphql`
-  query soundPanel_Query @live {
-    soundLibrary {
-      id
-      kind
-      usage
-      title
-      isFavorite
-      isCombat
-      mapIds
-      tracks {
-        videoId
-        title
-        duration
-      }
-    }
-    soundState {
-      output
-      isTitleShown
-      ambiences
-      music {
-        itemId
-        videoId
-        status
-        isPlaying
-      }
-    }
-  }
-`;
+} from "./__generated__/soundLibrary_UpdateMutation.graphql";
+import { soundLibrary_RefreshMutation } from "./__generated__/soundLibrary_RefreshMutation.graphql";
+import { soundLibrary_DeleteMutation } from "./__generated__/soundLibrary_DeleteMutation.graphql";
 
 const AddMutation = graphql`
-  mutation soundPanel_AddMutation($input: SoundAddYouTubeInput!) {
+  mutation soundLibrary_AddMutation($input: SoundAddYouTubeInput!) {
     soundAddYouTube(input: $input) {
       id
     }
@@ -70,7 +38,7 @@ const AddMutation = graphql`
 `;
 
 const UpdateMutation = graphql`
-  mutation soundPanel_UpdateMutation($input: SoundUpdateInput!) {
+  mutation soundLibrary_UpdateMutation($input: SoundUpdateInput!) {
     soundUpdate(input: $input) {
       id
     }
@@ -78,157 +46,32 @@ const UpdateMutation = graphql`
 `;
 
 const DeleteMutation = graphql`
-  mutation soundPanel_DeleteMutation($input: SoundDeleteInput!) {
+  mutation soundLibrary_DeleteMutation($input: SoundDeleteInput!) {
     soundDelete(input: $input)
   }
 `;
 
 const RefreshMutation = graphql`
-  mutation soundPanel_RefreshMutation($input: SoundRefreshTracksInput!) {
+  mutation soundLibrary_RefreshMutation($input: SoundRefreshTracksInput!) {
     soundRefreshTracks(input: $input) {
       id
     }
   }
 `;
 
-type Item = soundPanel_Query["response"]["soundLibrary"][number];
+type State = soundBar_Query["response"]["soundState"];
+type Item = soundBar_Query["response"]["soundLibrary"][number];
+type Change = ReturnType<typeof useSoundChange>;
 type Usage = "music" | "ambience" | "effect";
-
-const TABS = [
-  { id: "music", label: "Musique" },
-  { id: "ambience", label: "Ambiances" },
-  { id: "effect", label: "Bruits" },
-] as const;
-type Tab = typeof TABS[number]["id"];
-
-const OUTPUTS = [
-  { id: "dm", label: "Chez moi" },
-  { id: "board", label: "Plateau" },
-  { id: "players", label: "Tous les joueurs" },
-] as const;
-
-const OUTPUT_HINTS: Record<string, string> = {
-  board: "Seul l'écran du plateau joue. Il faut y cliquer une fois.",
-  players:
-    "Le plateau et chaque joueur connecté jouent ; chacun règle son volume.",
-};
 
 const AUDIO_ACCEPT = "audio/*,.mp3,.m4a,.aac,.ogg,.oga,.opus,.wav,.flac,.webm";
 const MAX_FILE_MEGABYTES = 60;
 
-/** Ajouter, ranger et régler ses sons ; on les joue depuis la barre du bas. */
-export const SoundPanel = (props: { mapId: string }): React.ReactElement => {
-  const { data } = useLiveQuery<soundPanel_Query>(PanelQuery);
-  const change = useSoundChange();
-  const [tab, setTab] = usePersistedState<Tab>("dmSoundTab", {
-    encode: String,
-    decode: (value) => TABS.find(({ id }) => id === value)?.id ?? "music",
-  });
-
-  if (!data) return <Container aria-busy="true" />;
-  const { soundState: state } = data;
-  // une autre requête peut annoncer un son avant que ses titres n'arrivent ici
-  const items = data.soundLibrary.map((item) => ({
-    ...item,
-    tracks: item.tracks ?? [],
-  }));
-  const ofUsage = (usage: Usage) => items.filter((it) => it.usage === usage);
-
-  return (
-    <Container>
-      <Destination state={state} change={change} />
-      <Kinds role="tablist" aria-label="Sons">
-        {TABS.map(({ id, label }) => (
-          <Segment
-            key={id}
-            type="button"
-            role="tab"
-            aria-selected={tab === id}
-            onClick={() => setTab(id)}
-          >
-            {label}
-          </Segment>
-        ))}
-      </Kinds>
-      <Scroller role="tabpanel">
-        {tab === "music" ? (
-          <MusicTab
-            mapId={props.mapId}
-            items={ofUsage("music")}
-            music={state.music}
-            change={change}
-          />
-        ) : tab === "ambience" ? (
-          <OwnSounds
-            usage="ambience"
-            mapId={props.mapId}
-            items={ofUsage("ambience")}
-            isOn={(id) => state.ambiences.includes(id)}
-            onPress={(id) =>
-              change({
-                ambience: { sound: id, isOn: !state.ambiences.includes(id) },
-              })
-            }
-          />
-        ) : (
-          <OwnSounds
-            usage="effect"
-            mapId={props.mapId}
-            items={ofUsage("effect")}
-            onPress={(id) => change({ effect: id })}
-          />
-        )}
-      </Scroller>
-      {state.music?.videoId ? (
-        <Video status={state.music.status} output={state.output} />
-      ) : null}
-    </Container>
-  );
-};
-
-type State = soundPanel_Query["response"]["soundState"];
-type Change = ReturnType<typeof useSoundChange>;
-
-/** Où sort le son : le premier choix du panneau. */
-const Destination = (props: { state: State; change: Change }) => {
-  const { state, change } = props;
-  return (
-    <Header>
-      <Label id="sound-output">Diffuser le son</Label>
-      <Segments role="radiogroup" aria-labelledby="sound-output">
-        {OUTPUTS.map(({ id, label }) => (
-          <Segment
-            key={id}
-            type="button"
-            role="radio"
-            aria-checked={state.output === id}
-            onClick={() => change({ output: id })}
-          >
-            {label}
-          </Segment>
-        ))}
-      </Segments>
-      {state.output === "dm" ? (
-        <OutputDevice />
-      ) : (
-        <>
-          <Hint>{OUTPUT_HINTS[state.output]}</Hint>
-          <ToggleRow
-            label="Montrer les titres aux joueurs"
-            checked={state.isTitleShown}
-            onChange={(isTitleShown) => change({ isTitleShown })}
-          />
-        </>
-      )}
-    </Header>
-  );
-};
-
 /** La vidéo, pour le MJ seul : muette, et rabattue si elle gêne. */
-const Video = (props: { status: string; output: string }) => {
+export const MutedVideo = (props: { status: string; output: string }) => {
   const [isOpen, setIsOpen] = usePersistedState<boolean>("dmSoundVideo", {
     encode: String,
-    decode: (value) => value !== "false",
+    decode: (value) => value === "true",
   });
   const error = videoError.use();
   const setSlot = useVideoSlot();
@@ -268,7 +111,8 @@ const FILTERS = [
 ] as const;
 type Filter = typeof FILTERS[number]["id"];
 
-const MusicTab = (props: {
+/** Ajouter une musique, la retrouver, la lancer. */
+export const MusicLibrary = (props: {
   mapId: string;
   items: ReadonlyArray<Item>;
   music: State["music"];
@@ -347,7 +191,7 @@ const MusicTab = (props: {
 };
 
 const AddYouTube = (props: { onAdded: () => void }) => {
-  const [add, { loading }] = useMutation<soundPanel_AddMutation>(AddMutation);
+  const [add, { loading }] = useMutation<soundLibrary_AddMutation>(AddMutation);
   const [link, setLink] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const parsed = parseYouTubeLink(link);
@@ -497,7 +341,7 @@ const ImportButton = (props: { usage: Usage; onAdded?: () => void }) => {
 };
 
 /** Les fichiers du MJ, sous les sons fournis. */
-const OwnSounds = (props: {
+export const OwnSounds = (props: {
   usage: Usage;
   mapId: string;
   items: ReadonlyArray<Item>;
@@ -510,7 +354,9 @@ const OwnSounds = (props: {
       <ImportButton usage={props.usage} />
     </SectionTitle>
     {props.items.length === 0 ? (
-      <Hint>Vos propres fichiers audio apparaîtront ici.</Hint>
+      <Hint>
+        Vos propres fichiers audio apparaîtront ici : « Fichier » en ajoute.
+      </Hint>
     ) : (
       <List>
         {[...props.items]
@@ -558,8 +404,8 @@ const SoundRow = (props: {
   onPlayTrack?: (videoId: string) => void;
 }) => {
   const { item, mapId } = props;
-  const [update] = useMutation<soundPanel_UpdateMutation>(UpdateMutation);
-  const [remove] = useMutation<soundPanel_DeleteMutation>(DeleteMutation);
+  const [update] = useMutation<soundLibrary_UpdateMutation>(UpdateMutation);
+  const [remove] = useMutation<soundLibrary_DeleteMutation>(DeleteMutation);
   const showError = useErrorToast();
   const [dialog, confirm] = useConfirmationDialog();
   const [isOpen, setIsOpen] = React.useState(false);
@@ -567,7 +413,7 @@ const SoundRow = (props: {
   const [isStarting, setIsStarting] = React.useState(false);
   const getIsMounted = useGetIsMounted();
   const [refresh, { loading: isRefreshing }] =
-    useMutation<soundPanel_RefreshMutation>(RefreshMutation);
+    useMutation<soundLibrary_RefreshMutation>(RefreshMutation);
   const isPlaylist = item.kind === "playlist";
   const refreshTracks = () => {
     refresh({ variables: { input: { id: item.id } } }).catch((error) =>
@@ -766,43 +612,24 @@ const SoundRow = (props: {
   );
 };
 
-const Container = styled.div`
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  font-size: 13px;
-`;
-
-const Header = styled.div`
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  gap: 8px;
-  padding: 12px 16px;
-  border-bottom: 1px solid ${ds.colors.border};
-`;
-
 /** La vidéo vient se poser ici (voir \`YouTubeWindow\`). */
 const VideoSlot = styled.div`
+  width: 320px;
+  max-width: 100%;
   height: 200px;
   border-radius: ${ds.radii.md};
   background: #000;
 `;
 
 const VideoDrawer = styled.div`
-  flex-shrink: 0;
-  padding: 6px 16px 10px;
-  border-top: 1px solid ${ds.colors.border};
+  margin-top: 8px;
 `;
 
 const VideoToggle = styled.button`
   ${controlBase}
-  width: calc(100% + 20px);
   margin: 0 -10px;
 
   > small {
-    margin-left: auto;
     font-size: 12px;
     font-weight: 400;
   }
@@ -810,23 +637,6 @@ const VideoToggle = styled.button`
   &[aria-expanded="true"] {
     margin-bottom: 6px;
   }
-`;
-
-const Label = styled.div`
-  color: ${ds.colors.textSecondary};
-  font-size: 12px;
-  font-weight: 600;
-`;
-
-const Kinds = styled(Segments)`
-  margin: 12px 16px 4px;
-`;
-
-const Scroller = styled.div`
-  flex: 1;
-  min-height: 0;
-  padding: 8px 16px 20px;
-  overflow-y: auto;
 `;
 
 const Alert = styled.p`

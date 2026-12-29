@@ -132,8 +132,7 @@ import {
   getActiveDockTab,
 } from "./dm-dock";
 import { DmPresence } from "./dm-presence";
-import { SoundBar } from "./sound/sound-bar";
-import { SoundBadge } from "./sound/sound-badge";
+import { SoundBar, SoundSection } from "./sound/sound-bar";
 import { SoundBoundary } from "../sound/sound-boundary";
 import { useSoundChange } from "./sound/use-sound-change";
 import { BUILTIN_EFFECTS } from "../sound/synth";
@@ -736,7 +735,7 @@ const WeatherButton = (props: {
     >
       <Toolbar.Button onClick={() => setIsOpen((v) => !v)}>
         <WeatherIcon boxSize="18px" />
-        <Icon.Label>Ambiance</Icon.Label>
+        <Icon.Label>Météo</Icon.Label>
       </Toolbar.Button>
       {isOpen ? <WeatherControls map={map} /> : null}
     </Toolbar.Item>
@@ -1983,11 +1982,11 @@ export const DmMap = (props: {
     setIsPreparing(false);
     setDock({ tab, isTokenForced: false });
   };
-  const [isSoundOpen, setIsSoundOpen] = React.useState(false);
-  const openSound = () => {
-    setIsPreparing(false);
-    setIsSoundOpen(true);
-  };
+  const [soundSection, setSoundSection] = React.useState<SoundSection | null>(
+    null
+  );
+  // un outil pris au clavier montre son menu : le son lui laisse la place
+  React.useEffect(() => setSoundSection(null), [userSelectedTool]);
   const [libraryShelf, setLibraryShelf] =
     React.useState<LibraryShelf>("characters");
   const openLibrary = (shelf: LibraryShelf) => {
@@ -2255,20 +2254,20 @@ export const DmMap = (props: {
           },
         ]),
     {
-      id: "sound",
-      title: "Changer le son",
+      id: "ambience",
+      title: "Ambiances sonores",
       group: "Son",
       icon: <Icon.Music boxSize="16px" />,
-      keywords: "musique ambiance volume stress bruit",
-      run: openSound,
+      keywords: "son foule taverne stress bruit de fond",
+      run: () => setSoundSection("ambience"),
     },
     {
-      id: "manage-sounds",
-      title: "Gérer mes sons",
+      id: "music",
+      title: "Musique",
       group: "Son",
       icon: <Icon.Music boxSize="16px" />,
-      keywords: "youtube playlist fichier enceinte sortie plateau joueurs",
-      run: () => openDock("sound"),
+      keywords: "son youtube playlist fichier ajouter",
+      run: () => setSoundSection("music"),
     },
     {
       id: "silence",
@@ -2530,7 +2529,8 @@ export const DmMap = (props: {
       ]}
     >
       <Screen
-        data-dock={isDockOpen ? "open" : undefined}
+        data-dock={isDockOpen && !isPreparing ? "open" : undefined}
+        data-preparing={isPreparing ? "" : undefined}
         data-fullscreen={isConfiguringGridOverride ? "" : undefined}
       >
         <Stage>
@@ -2632,17 +2632,6 @@ export const DmMap = (props: {
                 expandedParticipantId={expandedParticipantId}
                 setExpandedParticipantId={setExpandedParticipantId}
               />
-              <SoundBoundary>
-                <SoundBar
-                  mapId={map.id}
-                  isOpen={isSoundOpen}
-                  setIsOpen={setIsSoundOpen}
-                  manage={() => {
-                    setIsSoundOpen(false);
-                    openDock("sound");
-                  }}
-                />
-              </SoundBoundary>
             </>
           )}
           {shared && (isPreparing || isConfiguringGridOverride) ? (
@@ -2652,6 +2641,15 @@ export const DmMap = (props: {
 
         {isConfiguringGridOverride ? null : (
           <>
+            <SoundArea>
+              <SoundBoundary>
+                <SoundBar
+                  mapId={map.id}
+                  section={soundSection}
+                  setSection={setSoundSection}
+                />
+              </SoundBoundary>
+            </SoundArea>
             <TopBar>
               <TopBarSide>
                 <MapTitleButton
@@ -2663,11 +2661,6 @@ export const DmMap = (props: {
                   <MapTitleText>{map.title}</MapTitleText>
                   <Icon.ChevronDown boxSize="14px" />
                 </MapTitleButton>
-                {isPreparing ? (
-                  <SoundBoundary>
-                    <SoundBadge onOpen={openSound} />
-                  </SoundBoundary>
-                ) : null}
               </TopBarSide>
               <Modes role="radiogroup" aria-label="Moment de la partie">
                 {(
@@ -2713,7 +2706,18 @@ export const DmMap = (props: {
                 />
               </PreparationArea>
             ) : (
-              <Rail>
+              <Rail
+                data-is-covered={soundSection ? "" : undefined}
+                onClickCapture={(ev) => {
+                  if (!soundSection) return;
+                  setSoundSection(null);
+                  // l'outil est déjà pris : on retrouve son menu, sans le poser
+                  const tool = (ev.target as Element).closest("li");
+                  if (tool?.querySelector("[data-toolbar-popup]")) {
+                    ev.stopPropagation();
+                  }
+                }}
+              >
                 <Toolbar as="ul">
                   <ToolButton
                     record={dragTool}
@@ -2736,7 +2740,7 @@ export const DmMap = (props: {
                       <Icon.Label>Brouillard</Icon.Label>
                     </Toolbar.Button>
                     {isFogToolActive ? (
-                      <Toolbar.Popup>
+                      <Toolbar.Popup isTool>
                         <FogSettings
                           activeTool={userSelectedTool}
                           setActiveToolId={setActiveToolId}
@@ -2870,6 +2874,30 @@ const Rail = styled.div`
   > ul {
     margin: 0;
   }
+
+  /* le son s'ouvre à la même place : un seul des deux à la fois */
+  > ul:has([data-toolbar-popup="menu"]) [data-toolbar-popup="tool"],
+  &[data-is-covered] [data-toolbar-popup] {
+    display: none;
+  }
+`;
+
+/** Toute la place sous la barre du haut : le son s'y ouvre depuis le bas. */
+const SoundArea = styled.div`
+  position: absolute;
+  top: ${TOP_BAR_HEIGHT}px;
+  left: var(--rail-width);
+  right: 0;
+  bottom: 0;
+  pointer-events: none;
+
+  > * > * {
+    pointer-events: auto;
+  }
+
+  [data-preparing] > & {
+    left: 0;
+  }
 `;
 
 const PreparationArea = styled.div`
@@ -2877,7 +2905,7 @@ const PreparationArea = styled.div`
   top: ${TOP_BAR_HEIGHT}px;
   left: 0;
   right: 0;
-  bottom: 0;
+  bottom: var(--sound-bar-height);
 `;
 
 const StripContainer = styled.div`
@@ -3074,7 +3102,7 @@ const ToolButton = (props: {
       <Icon.Label>{props.record.name}</Icon.Label>
     </Toolbar.Button>
     {props.record.MenuComponent && props.isActive ? (
-      <Toolbar.Popup>
+      <Toolbar.Popup isTool>
         <props.record.MenuComponent />
       </Toolbar.Popup>
     ) : null}

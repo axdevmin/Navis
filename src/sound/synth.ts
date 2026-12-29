@@ -3,6 +3,15 @@
  * télécharger, aucun droit d'auteur, et une pluie qui ne boucle jamais.
  */
 
+import {
+  composeSpeech,
+  createSpeaker,
+  renderSpeech,
+  Speaker,
+  SPEECH_RATE,
+  SpeechStyle,
+} from "./speech";
+
 /** Un son qui dure ; `stop` libère tout ce qu'il a démarré. */
 export type Voice = { output: AudioNode; stop: () => void };
 
@@ -43,6 +52,27 @@ const getNoise = (ctx: BaseAudioContext, color: NoiseColor): AudioBuffer => {
     }
   }
   cache.set(color, buffer);
+  return buffer;
+};
+
+const DRIFT_RATE = 8000;
+const DRIFT_KNOT = 64;
+const drifts = new WeakMap<BaseAudioContext, AudioBuffer>();
+
+/** Une ligne qui monte et descend au hasard, sans jamais se répéter net. */
+const getDrift = (ctx: BaseAudioContext): AudioBuffer => {
+  const cached = drifts.get(ctx);
+  if (cached) return cached;
+  const KNOTS = 256;
+  const knots = Array.from({ length: KNOTS }, () => Math.random() * 2 - 1);
+  const buffer = ctx.createBuffer(1, KNOTS * DRIFT_KNOT, DRIFT_RATE);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i++) {
+    const knot = Math.floor(i / DRIFT_KNOT);
+    const mix = (1 - Math.cos((Math.PI * (i % DRIFT_KNOT)) / DRIFT_KNOT)) / 2;
+    data[i] = knots[knot] * (1 - mix) + knots[(knot + 1) % KNOTS] * mix;
+  }
+  drifts.set(ctx, buffer);
   return buffer;
 };
 
@@ -107,15 +137,28 @@ class Bed {
     return { source, volume };
   }
 
-  /** Fait lentement monter et descendre un réglage. */
+  /**
+   * Fait monter et descendre un réglage. Lentement, c'est au hasard, comme le
+   * vent ; vite, c'est régulier, comme un archet qui tremble.
+   */
   sway(param: AudioParam, amount: number, hertz: number) {
-    const lfo = this.ctx.createOscillator();
-    lfo.frequency.value = hertz;
     const depth = gain(this.ctx, amount);
-    lfo.connect(depth);
     depth.connect(param);
-    lfo.start(this.ctx.currentTime + Math.random() / hertz / 4);
-    this.sources.push(lfo);
+    if (hertz >= 2) {
+      const lfo = this.ctx.createOscillator();
+      lfo.frequency.value = hertz;
+      lfo.connect(depth);
+      lfo.start(this.ctx.currentTime + Math.random() / hertz / 4);
+      this.sources.push(lfo);
+      return;
+    }
+    const drift = this.ctx.createBufferSource();
+    drift.buffer = getDrift(this.ctx);
+    drift.loop = true;
+    drift.playbackRate.value = (hertz * 2 * DRIFT_KNOT) / DRIFT_RATE;
+    drift.connect(depth);
+    drift.start(0, Math.random() * drift.buffer.duration);
+    this.sources.push(drift);
   }
 
   /** Répète un petit événement à intervalles irréguliers, en secondes. */
@@ -259,14 +302,31 @@ const ping = (
   source.stop(at + attack + decay + 0.05);
 };
 
-/** Écho d'une grande salle, fabriqué lui aussi. */
+/**
+ * Écho d'une salle, fabriqué lui aussi : quelques rebonds nets sur les murs,
+ * puis une traîne dont les aigus s'éteignent en premier.
+ */
 const createHall = (ctx: BaseAudioContext, seconds: number) => {
   const length = Math.floor(seconds * ctx.sampleRate);
   const buffer = ctx.createBuffer(2, length, ctx.sampleRate);
   for (let channel = 0; channel < 2; channel++) {
     const data = buffer.getChannelData(channel);
+    let dull = 0;
     for (let i = 0; i < length; i++) {
-      data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / length, 3);
+      const progress = i / length;
+      // le filtre se ferme au fil de la traîne
+      const open = 0.55 * Math.pow(1 - progress, 2) + 0.05;
+      dull += (Math.random() * 2 - 1 - dull) * open;
+      data[i] =
+        (dull / Math.sqrt(open)) *
+        Math.exp(-6.2 * progress) *
+        Math.min(1, i / (0.012 * ctx.sampleRate));
+    }
+    for (let bounce = 0; bounce < 7; bounce++) {
+      const at = Math.floor(
+        between(0.007, 0.03 + 0.03 * seconds) * ctx.sampleRate
+      );
+      if (at < length) data[at] += between(0.5, 1) / (1 + bounce * 0.4);
     }
   }
   const hall = ctx.createConvolver();
@@ -291,6 +351,197 @@ const thunder = (output: AudioNode, strength = 1) => {
       decay: between(1.2, 2.8),
     });
   }
+};
+
+/** Toujours les mêmes habitués : on finit par reconnaître les voix. */
+const CAST: ReadonlyArray<Speaker> = [
+  "man",
+  "man",
+  "woman",
+  "man",
+  "woman",
+  "man",
+  "man",
+  "woman",
+  "man",
+  "woman",
+  "child",
+  "child",
+  "child",
+  "child",
+].map((kind) => createSpeaker(kind as "man" | "woman" | "child"));
+const ADULTS = 10;
+const TAKES = 5;
+const takes = new Map<string, Array<AudioBuffer>>();
+
+const toBuffer = (data: Float32Array) => {
+  const buffer = new AudioBuffer({
+    length: data.length,
+    sampleRate: SPEECH_RATE,
+  });
+  buffer.getChannelData(0).set(data);
+  return buffer;
+};
+
+/** Ce que dit cette personne : quelques phrases, rejouées dans le désordre. */
+const getTake = (index: number, style: SpeechStyle): AudioBuffer => {
+  const key = `${index}:${style}`;
+  let known = takes.get(key);
+  if (!known) takes.set(key, (known = []));
+  if (known.length < TAKES) {
+    const speech = renderSpeech(composeSpeech(style), CAST[index], style);
+    known.push(toBuffer(speech));
+    return known[known.length - 1];
+  }
+  // la plus ancienne d'abord, à peu près
+  const [take] = known.splice(Math.floor(Math.random() * 3), 1);
+  known.push(take);
+  return take;
+};
+
+const playBuffer = (
+  output: AudioNode,
+  buffer: AudioBuffer,
+  at: number,
+  rate = 1
+) => {
+  const source = output.context.createBufferSource();
+  source.buffer = buffer;
+  source.playbackRate.value = rate;
+  source.connect(output);
+  source.start(output.context.currentTime + at);
+  return buffer.duration / rate;
+};
+
+/** Dit quelque chose dans `at` secondes, et rend combien de temps ça dure. */
+const speak = (
+  output: AudioNode,
+  options: { who: number; style: SpeechStyle; at?: number }
+) =>
+  playBuffer(
+    output,
+    getTake(options.who, options.style),
+    options.at ?? 0,
+    between(0.95, 1.06)
+  );
+
+const anyAdult = () => Math.floor(Math.random() * ADULTS);
+const anyChild = () =>
+  ADULTS + Math.floor(Math.random() * (CAST.length - ADULTS));
+
+/** Quelqu'un à sa place : plus il est loin, plus il est faible et sourd. */
+const place = (
+  output: AudioNode,
+  options: { pan?: number; distance: number; level?: number }
+) => {
+  const { pan = between(-0.9, 0.9), distance, level = 1 } = options;
+  const { context } = output;
+  const air = filter(context, "lowpass", 8000 / (1 + distance * 1.4), 0.5);
+  chain(
+    air,
+    gain(context, level / (1 + distance)),
+    panned(context, output, pan)
+  );
+  return air;
+};
+
+/** Des gens qui parlent chacun de leur côté. */
+const chatter = (
+  bed: Bed,
+  output: AudioNode,
+  options: {
+    people: number;
+    /** Du plus proche au plus lointain. */
+    distance: [number, number];
+    style?: SpeechStyle;
+    /** Silences entre deux phrases, en secondes. */
+    pause?: [number, number];
+    who?: () => number;
+  }
+) => {
+  const { people, style = "talk", pause = [0.4, 4] } = options;
+  const [near, far] = options.distance;
+  for (let i = 0; i < people; i++) {
+    const who = options.who ? options.who() : i % ADULTS;
+    const seat = place(output, {
+      distance: near + ((far - near) * i) / Math.max(1, people - 1),
+      pan: ((i * 0.618) % 1) * 1.8 - 0.9,
+    });
+    let isFirst = true;
+    bed.rhythm((_, at) => {
+      // tout le monde ne prend pas la parole en même temps
+      if (isFirst) {
+        isFirst = false;
+        return between(0, 2.5);
+      }
+      return speak(seat, { who, style, at }) + between(...pause);
+    });
+  }
+};
+
+/** Un éclat de rire, parfois à plusieurs. */
+const laughter = (output: AudioNode, people: number, distance: number) => {
+  for (let i = 0; i < people; i++) {
+    speak(place(output, { distance: distance * between(0.8, 1.4) }), {
+      who: anyAdult(),
+      style: "laugh",
+      at: i === 0 ? 0 : between(0.05, 0.7),
+    });
+  }
+};
+
+/** Un claquement de mains par personne et par coup, fondus en un seul son. */
+const renderApplause = (seconds: number, people: number): AudioBuffer => {
+  const length = Math.floor(seconds * SPEECH_RATE);
+  const buffer = new AudioBuffer({
+    length,
+    sampleRate: SPEECH_RATE,
+    numberOfChannels: 2,
+  });
+  const sides = [buffer.getChannelData(0), buffer.getChannelData(1)];
+  for (let person = 0; person < people; person++) {
+    const pan = Math.random();
+    const level = between(0.12, 0.4);
+    // chacun a ses mains : plus ou moins creuses
+    const pitch = between(700, 1900);
+    const period = between(0.17, 0.3);
+    const leaving = seconds * between(0.55, 0.95);
+    for (let at = between(0, 0.6); at < leaving; ) {
+      const start = Math.floor(at * SPEECH_RATE);
+      let [low, band] = [0, 0];
+      const f = 2 * Math.sin((Math.PI * pitch) / SPEECH_RATE);
+      for (let i = 0; i < 700 && start + i < length; i++) {
+        const noise = (Math.random() * 2 - 1) * Math.exp(-i / 110);
+        const high = noise - low - 0.45 * band;
+        band += f * high;
+        low += f * band;
+        const x = band * level;
+        sides[0][start + i] += x * (1 - pan);
+        sides[1][start + i] += x * pan;
+      }
+      at += period * between(0.85, 1.15);
+    }
+  }
+  return buffer;
+};
+
+const mugs = (output: AudioNode) => {
+  // deux chopes qui se cognent, ou une qu'on repose sur le bois
+  const seat = place(output, { distance: between(0.6, 2) });
+  if (Math.random() < 0.5) {
+    const pitch = between(1300, 2100);
+    [1, 1.72, 2.41, 3.9].forEach((ratio, index) =>
+      ping(seat, {
+        from: pitch * ratio,
+        peak: 0.13 / (index + 1),
+        attack: 0.001,
+        decay: between(0.06, 0.16),
+      })
+    );
+    return;
+  }
+  ping(seat, { from: between(150, 230), to: 90, peak: 0.4, decay: 0.07 });
+  burst(seat, { from: 2200, to: 400, peak: 0.25, decay: 0.03 });
 };
 
 export const rain = (ctx: BaseAudioContext, intensity = 0.5): Voice => {
@@ -346,25 +597,37 @@ export const storm = (ctx: BaseAudioContext, intensity = 0.7): Voice => {
   };
 };
 
-const cricket = (output: AudioNode) => {
-  const pan = panned(output.context, output, between(-0.9, 0.9));
-  const pitch = between(4100, 4900);
-  const level = between(0.02, 0.07);
-  const chirps = 3 + Math.floor(Math.random() * 4);
-  for (let i = 0; i < chirps * 3; i++) {
-    ping(pan, {
-      at: Math.floor(i / 3) * 0.19 + (i % 3) * 0.028,
-      from: pitch,
-      peak: level,
-      decay: 0.02,
-    });
-  }
+/** Un grillon a sa place, sa note et sa cadence : il n'en change pas. */
+const cricket = (bed: Bed) => {
+  const seat = place(bed.output, { distance: between(0.5, 3) });
+  const pitch = between(4000, 4900);
+  const pulses = 3 + Math.floor(Math.random() * 2);
+  const period = between(0.42, 0.7);
+  let left = 0;
+  bed.rhythm((_, at) => {
+    if (left <= 0) {
+      left = 8 + Math.floor(Math.random() * 30);
+      return between(0.5, 5);
+    }
+    left--;
+    for (let i = 0; i < pulses; i++) {
+      ping(seat, {
+        at: at + i * 0.03,
+        from: pitch,
+        to: pitch * 0.985,
+        peak: 0.12,
+        attack: 0.006,
+        decay: 0.018,
+      });
+    }
+    return period * between(0.98, 1.02);
+  });
 };
 
 const nightAmbience = (ctx: BaseAudioContext): Voice => {
   const bed = new Bed(ctx);
   bed.noise("brown", 0.12, filter(ctx, "lowpass", 500));
-  bed.every(0.2, 0.9, cricket);
+  for (let i = 0; i < 6; i++) cricket(bed);
   bed.every(12, 35, (output) => {
     // une chouette, au loin
     const pan = panned(ctx, output, between(-0.8, 0.8));
@@ -401,39 +664,125 @@ const fire = (ctx: BaseAudioContext): Voice => {
 
 const sea = (ctx: BaseAudioContext): Voice => {
   const bed = new Bed(ctx);
-  const swell = bed.noise("pink", 0.45, filter(ctx, "lowpass", 1100));
-  bed.sway(swell.gain, 0.32, 0.09);
-  const foam = bed.noise("white", 0.07, filter(ctx, "highpass", 2500));
-  bed.sway(foam.gain, 0.065, 0.13);
-  bed.noise("brown", 0.35, filter(ctx, "lowpass", 160));
+  const deep = bed.noise("brown", 0.3, filter(ctx, "lowpass", 180));
+  bed.sway(deep.gain, 0.12, 0.08);
+  const open = bed.noise("pink", 0.1, filter(ctx, "lowpass", 900));
+  bed.sway(open.gain, 0.05, 0.1);
+  // chaque vague enfle, se brise, puis se retire en sifflant sur le sable
+  bed.rhythm((output, at) => {
+    const pan = panned(ctx, output, between(-0.5, 0.5));
+    const size = between(0.5, 1);
+    const swell = between(1.8, 2.8);
+    burst(pan, {
+      at,
+      color: "pink",
+      from: 260,
+      to: 1100,
+      peak: 0.5 * size,
+      attack: swell,
+      decay: 2.4,
+    });
+    burst(pan, {
+      at: at + swell - 0.35,
+      color: "pink",
+      type: "bandpass",
+      from: 2600,
+      to: 1200,
+      q: 0.5,
+      peak: 0.42 * size,
+      attack: 0.4,
+      decay: between(2, 3.2),
+    });
+    burst(pan, {
+      at: at + swell + 0.9,
+      type: "highpass",
+      from: 2200,
+      to: 5200,
+      peak: 0.05 * size,
+      attack: 0.9,
+      decay: between(2, 3),
+    });
+    return between(4.2, 7.5);
+  });
   return bed.voice();
+};
+
+type Note = { at: number; from: number; to: number; seconds: number };
+
+/** Le motif d'un oiseau : il le répète, comme les vrais. */
+const createSong = (): ReadonlyArray<Note> => {
+  const pitch = between(2300, 4300);
+  const kind = Math.floor(Math.random() * 4);
+  // deux notes tombantes, comme une mésange
+  if (kind === 0) {
+    return [0, 1, 2, 3, 4, 5].map((i) => ({
+      at: i * 0.17,
+      from: pitch * (i % 2 === 0 ? 1.28 : 1),
+      to: pitch * (i % 2 === 0 ? 1.22 : 0.98),
+      seconds: 0.12,
+    }));
+  }
+  // une trille
+  if (kind === 1) {
+    return Array.from({ length: 14 }, (_, i) => ({
+      at: i * 0.055,
+      from: pitch * 1.1,
+      to: pitch * 0.92,
+      seconds: 0.04,
+    }));
+  }
+  // un long sifflement qui descend
+  if (kind === 2) {
+    return [
+      { at: 0, from: pitch * 0.8, to: pitch * 0.95, seconds: 0.2 },
+      { at: 0.32, from: pitch, to: pitch * 0.7, seconds: 0.4 },
+    ];
+  }
+  // une phrase de merle, plus grave
+  let at = 0;
+  return Array.from({ length: 6 }, () => {
+    const seconds = between(0.08, 0.22);
+    const from = pitch * between(0.5, 0.8);
+    const note = { at, from, to: from * between(0.8, 1.3), seconds };
+    at += seconds + between(0.02, 0.08);
+    return note;
+  });
 };
 
 const forest = (ctx: BaseAudioContext): Voice => {
   const bed = new Bed(ctx);
   const leaves = bed.noise(
     "pink",
-    0.14,
-    filter(ctx, "highpass", 900),
-    filter(ctx, "lowpass", 6000)
+    0.13,
+    filter(ctx, "highpass", 700),
+    filter(ctx, "lowpass", 5200)
   );
-  bed.sway(leaves.gain, 0.09, 0.08);
-  bed.every(0.8, 4, (output) => {
-    const pan = panned(ctx, output, between(-0.9, 0.9));
-    const pitch = between(2200, 4600);
-    const notes = 2 + Math.floor(Math.random() * 5);
-    const level = between(0.03, 0.12);
-    for (let i = 0; i < notes; i++) {
-      ping(pan, {
-        at: i * between(0.09, 0.16),
-        from: pitch * between(0.85, 1.15),
-        to: pitch * between(0.8, 1.3),
-        peak: level,
-        attack: 0.01,
-        decay: between(0.05, 0.12),
-      });
-    }
-  });
+  bed.sway(leaves.gain, 0.09, 0.14);
+  bed.noise("brown", 0.08, filter(ctx, "lowpass", 300));
+  const wood = createRoom(bed, 1.1, 0.1);
+  for (let bird = 0; bird < 5; bird++) {
+    const seat = place(wood, { distance: between(0.6, 3.5) });
+    const song = createSong();
+    let left = 1 + Math.floor(Math.random() * 3);
+    bed.every(1.6, 3.4, () => {
+      // il chante quelques fois, puis écoute
+      left--;
+      if (left < 0) {
+        if (left < -5) left = 2 + Math.floor(Math.random() * 4);
+        return;
+      }
+      song.forEach(({ at, from, to, seconds }) =>
+        ping(seat, {
+          at,
+          from,
+          to,
+          peak: 0.24,
+          attack: seconds * 0.35,
+          decay: seconds * 0.65,
+        })
+      );
+    });
+  }
   return bed.voice();
 };
 
@@ -456,42 +805,155 @@ const cave = (ctx: BaseAudioContext): Voice => {
   return bed.voice();
 };
 
+/** Une salle : ce qui s'y dit part aussi dans l'écho des murs. */
+const createRoom = (bed: Bed, seconds: number, echo: number) => {
+  const room = gain(bed.ctx, 1);
+  room.connect(bed.output);
+  chain(room, createHall(bed.ctx, seconds), gain(bed.ctx, echo), bed.output);
+  return room;
+};
+
 const crowd = (ctx: BaseAudioContext): Voice => {
-  const bed = new Bed(ctx, 2);
-  bed.noise("pink", 0.1, filter(ctx, "bandpass", 500, 0.6));
-  // une dizaine de voix sans mots : un timbre qui saute de syllabe en syllabe
-  for (let i = 0; i < 10; i++) {
-    const pan = ctx.createStereoPanner();
-    pan.pan.value = between(-0.9, 0.9);
-    const pitch = between(95, 230);
-    const throat = ctx.createOscillator();
-    throat.type = "sawtooth";
-    throat.frequency.value = pitch;
-    const mouth = filter(ctx, "bandpass", 600, 4);
-    const volume = gain(ctx, 0);
-    chain(throat, mouth, volume, pan, bed.output);
-    throat.start();
-    bed["sources"].push(throat);
-    let isTalking = Math.random() < 0.5;
-    bed.every(0.12, 0.3, () => {
-      if (Math.random() < 0.06) isTalking = !isTalking;
-      const at = ctx.currentTime;
-      const isSyllable = isTalking && Math.random() < 0.8;
-      volume.gain.setTargetAtTime(
-        isSyllable ? between(0.03, 0.1) : 0,
-        at,
-        0.04
-      );
-      mouth.frequency.setTargetAtTime(between(350, 1500), at, 0.05);
-      throat.frequency.setTargetAtTime(pitch * between(0.9, 1.2), at, 0.06);
+  const bed = new Bed(ctx, 1.5);
+  const room = createRoom(bed, 0.8, 0.09);
+  chatter(bed, room, { people: 11, distance: [1.2, 5], pause: [0.3, 3] });
+  bed.every(4, 13, () =>
+    laughter(room, 1 + Math.floor(Math.random() * 4), between(1.5, 3))
+  );
+  bed.every(9, 25, () =>
+    speak(place(room, { distance: 3 }), { who: anyAdult(), style: "shout" })
+  );
+  bed.every(0.8, 4, () => mugs(room));
+  return bed.voice();
+};
+
+/** Deux ou trois personnes, tout près, qui se répondent. */
+const conversation = (ctx: BaseAudioContext): Voice => {
+  const bed = new Bed(ctx, 1.6);
+  const room = createRoom(bed, 0.5, 0.06);
+  const people = [0, 2, 5].map((who, index) => ({
+    who,
+    seat: place(room, {
+      pan: [-0.45, 0.4, 0.05][index],
+      distance: [0.5, 0.6, 1][index],
+    }),
+  }));
+  let last = 0;
+  bed.rhythm((_, at) => {
+    let next = Math.floor(Math.random() * people.length);
+    if (next === last) next = (next + 1) % people.length;
+    last = next;
+    const { who, seat } = people[next];
+    const isLaughing = Math.random() < 0.08;
+    const seconds = speak(seat, {
+      who,
+      style: isLaughing ? "laugh" : "talk",
+      at,
     });
-  }
-  bed.every(1.5, 7, (output) => {
-    // deux chopes qui se cognent
-    const pan = panned(ctx, output, between(-0.8, 0.8));
-    const pitch = between(1500, 2600);
-    ping(pan, { from: pitch, peak: 0.07, decay: 0.12 });
-    ping(pan, { from: pitch * 2.4, peak: 0.03, decay: 0.08 });
+    // on se coupe un peu la parole, ou on réfléchit
+    return Math.max(0.4, seconds + between(-0.35, 0.8));
+  });
+  return bed.voice();
+};
+
+/** Une grande pièce pleine de monde, derrière une porte. */
+const nextRoom = (ctx: BaseAudioContext): Voice => {
+  const bed = new Bed(ctx, 4.5);
+  const door = filter(ctx, "lowpass", 620, 0.6);
+  door.connect(bed.output);
+  chatter(bed, door, { people: 8, distance: [0.8, 2.5], pause: [0.3, 2.5] });
+  bed.every(7, 18, () => laughter(door, 2, 1));
+  return bed.voice();
+};
+
+/** Une place noire de monde. */
+const throng = (ctx: BaseAudioContext): Voice => {
+  const bed = new Bed(ctx, 2.6);
+  const square = createRoom(bed, 1.6, 0.12);
+  chatter(bed, square, { people: 24, distance: [2, 8], pause: [0.1, 1.2] });
+  bed.every(2, 7, () =>
+    speak(place(square, { distance: between(3, 7) }), {
+      who: anyAdult(),
+      style: "shout",
+    })
+  );
+  bed.every(5, 14, () => laughter(square, 2, 4));
+  return bed.voice();
+};
+
+/** Une foule en colère : des cris, des coups, un grondement. */
+const riot = (ctx: BaseAudioContext): Voice => {
+  const bed = new Bed(ctx, 1.9);
+  const street = createRoom(bed, 1.4, 0.12);
+  chatter(bed, street, {
+    people: 16,
+    distance: [1.5, 6],
+    style: "shout",
+    pause: [0.2, 1.8],
+  });
+  bed.every(3, 8, () =>
+    speak(place(street, { distance: between(2, 5) }), {
+      who: anyAdult(),
+      style: "cheer",
+    })
+  );
+  bed.every(2.5, 8, () => {
+    // on cogne sur une porte, un baril
+    const seat = place(street, { distance: between(1, 3) });
+    const blows = 1 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < blows; i++) {
+      const at = i * between(0.26, 0.34);
+      ping(seat, { at, from: 150, to: 60, peak: 0.9, decay: 0.16 });
+      burst(seat, { at, from: 1500, to: 200, peak: 0.6, decay: 0.07 });
+    }
+  });
+  return bed.voice();
+};
+
+/** Des fidèles qui récitent ensemble, dans la pierre. */
+const prayer = (ctx: BaseAudioContext): Voice => {
+  const bed = new Bed(ctx, 1.5);
+  const nave = createRoom(bed, 3.2, 0.16);
+  const faithful = [0, 1, 2, 3, 5, 7].map((who, index) => ({
+    voice: { ...CAST[who], pitch: CAST[who].tract > 1.08 ? 196 : 98 },
+    seat: place(nave, { distance: 1.5 + index * 0.6 }),
+  }));
+  const verses: Array<Array<AudioBuffer>> = [];
+  bed.rhythm((_, at) => {
+    if (verses.length < 5) {
+      const text = composeSpeech("pray");
+      verses.push(
+        faithful.map(({ voice }) => toBuffer(renderSpeech(text, voice, "pray")))
+      );
+    }
+    const verse =
+      verses.length < 5
+        ? verses[verses.length - 1]
+        : verses[Math.floor(Math.random() * verses.length)];
+    // jamais tout à fait ensemble
+    const seconds = verse.map((buffer, index) =>
+      playBuffer(faithful[index].seat, buffer, at + between(0, 0.09))
+    );
+    return Math.max(...seconds) + between(0.7, 1.3);
+  });
+  return bed.voice();
+};
+
+const children = (ctx: BaseAudioContext): Voice => {
+  const bed = new Bed(ctx, 1.7);
+  const yard = createRoom(bed, 0.7, 0.05);
+  chatter(bed, yard, {
+    people: 4,
+    distance: [1, 3.5],
+    pause: [0.6, 4],
+    who: anyChild,
+  });
+  bed.every(1.5, 6, () => {
+    const isLaugh = Math.random() < 0.55;
+    speak(place(yard, { distance: between(1, 4) }), {
+      who: anyChild(),
+      style: isLaugh ? "laugh" : "shout",
+    });
   });
   return bed.voice();
 };
@@ -598,35 +1060,22 @@ const breath = (ctx: BaseAudioContext): Voice => {
   return bed.voice();
 };
 
-/** Des voix sans mots, qui viennent de partout. */
+/** Des voix qui chuchotent, et qui viennent de partout. */
 const whispers = (ctx: BaseAudioContext): Voice => {
-  const bed = new Bed(ctx, 7);
-  const hall = createHall(ctx, 1.8);
-  chain(hall, gain(ctx, 0.5), bed.output);
+  const bed = new Bed(ctx, 1.5);
+  const room = createRoom(bed, 2, 0.16);
   const murmur = () => {
-    const pan = panned(ctx, bed.output, between(-1, 1));
-    pan.connect(hall);
-    const level = between(0.35, 0.9);
-    const syllables = 4 + Math.floor(Math.random() * 7);
-    let at = 0;
-    for (let i = 0; i < syllables; i++) {
-      const isHiss = Math.random() < 0.3;
-      burst(pan, {
-        at,
-        color: isHiss ? "white" : "pink",
-        type: "bandpass",
-        from: isHiss ? between(4200, 6500) : between(900, 2600),
-        to: isHiss ? undefined : between(900, 2600),
-        q: isHiss ? 2 : 4,
-        peak: level * (isHiss ? 0.3 : 1),
-        attack: between(0.02, 0.05),
-        decay: between(0.07, 0.16),
-      });
-      at += between(0.11, 0.24);
-    }
+    const isClose = Math.random() < 0.3;
+    speak(
+      place(room, {
+        distance: isClose ? 0.2 : between(0.8, 2),
+        pan: between(-1, 1),
+      }),
+      { who: anyAdult(), style: "whisper" }
+    );
   };
   murmur();
-  bed.every(0.5, 2.2, murmur);
+  bed.every(0.6, 2.2, murmur);
   return bed.voice();
 };
 
@@ -866,7 +1315,17 @@ const clang = (
   );
 
 const market = (ctx: BaseAudioContext): Voice =>
-  blend(ctx, [[crowd(ctx), 1.1]], (bed) => {
+  blend(ctx, [], (bed) => {
+    const square = createRoom(bed, 0.9, 0.07);
+    square.gain.value = 1.7;
+    chatter(bed, square, { people: 13, distance: [1.5, 6], pause: [0.2, 2] });
+    // les marchands appellent le client
+    bed.every(2.5, 7, () =>
+      speak(place(square, { distance: between(1.5, 4) }), {
+        who: anyAdult(),
+        style: "shout",
+      })
+    );
     // une charrette passe, tirée au pas
     bed.every(9, 20, (output) => {
       const pan = panned(ctx, output, between(-0.8, 0.8));
@@ -1168,12 +1627,12 @@ const musicBox = (ctx: BaseAudioContext): Voice => {
 type BuiltinAmbience = {
   id: string;
   label: string;
-  /** « place » : un lieu ; « stress » : de quoi serrer la gorge. */
-  group: "place" | "stress";
+  /** Un lieu, du monde autour, ou de quoi serrer la gorge. */
+  group: "place" | "people" | "stress";
   create: (ctx: BaseAudioContext) => Voice;
 };
 
-export const BUILTIN_AMBIENCES: ReadonlyArray<BuiltinAmbience> = [
+const AMBIENCES: ReadonlyArray<BuiltinAmbience> = [
   { id: "fire", label: "Feu de camp", group: "place", create: fire },
   { id: "camp", label: "Campement", group: "place", create: camp },
   { id: "crowd", label: "Taverne", group: "place", create: crowd },
@@ -1194,6 +1653,22 @@ export const BUILTIN_AMBIENCES: ReadonlyArray<BuiltinAmbience> = [
     group: "place",
     create: (ctx) => wind(ctx, 0.6),
   },
+  {
+    id: "conversation",
+    label: "Conversation",
+    group: "people",
+    create: conversation,
+  },
+  {
+    id: "next-room",
+    label: "Salle à côté",
+    group: "people",
+    create: nextRoom,
+  },
+  { id: "throng", label: "Foule", group: "people", create: throng },
+  { id: "riot", label: "Foule en colère", group: "people", create: riot },
+  { id: "prayer", label: "Prière", group: "people", create: prayer },
+  { id: "children", label: "Enfants", group: "people", create: children },
   { id: "dread", label: "Tension", group: "stress", create: dread },
   {
     id: "heartbeat",
@@ -1233,21 +1708,24 @@ export const BUILTIN_AMBIENCES: ReadonlyArray<BuiltinAmbience> = [
 type BuiltinEffect = {
   id: string;
   label: string;
+  group: "scene" | "danger" | "people";
   /** Durée à peu près, pendant laquelle la musique s'efface. */
   seconds: number;
   play: (output: AudioNode) => void;
 };
 
-export const BUILTIN_EFFECTS: ReadonlyArray<BuiltinEffect> = [
+const EFFECTS: ReadonlyArray<BuiltinEffect> = [
   {
     id: "thunder",
     label: "Tonnerre",
+    group: "danger",
     seconds: 4,
     play: (output) => thunder(output),
   },
   {
     id: "explosion",
     label: "Explosion",
+    group: "danger",
     seconds: 3,
     play: (output) => {
       ping(output, { from: 120, to: 28, peak: 0.9, decay: 0.9 });
@@ -1266,6 +1744,7 @@ export const BUILTIN_EFFECTS: ReadonlyArray<BuiltinEffect> = [
   {
     id: "knock",
     label: "On frappe",
+    group: "scene",
     seconds: 1.5,
     play: (output) =>
       [0, 0.32, 0.64].forEach((at) => {
@@ -1283,13 +1762,21 @@ export const BUILTIN_EFFECTS: ReadonlyArray<BuiltinEffect> = [
   {
     id: "door",
     label: "Porte",
+    group: "scene",
     seconds: 2.5,
     play: (output) => {
       // le grincement : des à-coups de plus en plus serrés, puis elle claque
+      const ctx = output.context;
+      const wood = gain(ctx, 3.2);
+      wood.connect(output);
+      const hinge = gain(ctx, 1);
+      [620, 1350, 2700].forEach((pitch) =>
+        chain(hinge, filter(ctx, "bandpass", pitch, 5), wood)
+      );
       let at = 0;
       for (let i = 0; i < 34; i++) {
         const progress = i / 34;
-        ping(output, {
+        ping(hinge, {
           at,
           type: "sawtooth",
           from: 210 + Math.sin(progress * 5) * 90 + progress * 160,
@@ -1312,6 +1799,7 @@ export const BUILTIN_EFFECTS: ReadonlyArray<BuiltinEffect> = [
   {
     id: "bell",
     label: "Cloche",
+    group: "scene",
     seconds: 5,
     play: (output) =>
       BELL_PARTIALS.forEach(([ratio, peak, decay]) =>
@@ -1321,6 +1809,7 @@ export const BUILTIN_EFFECTS: ReadonlyArray<BuiltinEffect> = [
   {
     id: "horn",
     label: "Cor",
+    group: "scene",
     seconds: 3,
     play: (output) => {
       const ctx = output.context;
@@ -1343,6 +1832,7 @@ export const BUILTIN_EFFECTS: ReadonlyArray<BuiltinEffect> = [
   {
     id: "sword",
     label: "Épées",
+    group: "danger",
     seconds: 1.5,
     play: (output) =>
       [0, 0.28].forEach((at) => {
@@ -1370,6 +1860,7 @@ export const BUILTIN_EFFECTS: ReadonlyArray<BuiltinEffect> = [
   {
     id: "magic",
     label: "Magie",
+    group: "scene",
     seconds: 2.5,
     play: (output) => {
       const ctx = output.context;
@@ -1398,6 +1889,7 @@ export const BUILTIN_EFFECTS: ReadonlyArray<BuiltinEffect> = [
   {
     id: "roar",
     label: "Rugissement",
+    group: "danger",
     seconds: 2.5,
     play: (output) => {
       const ctx = output.context;
@@ -1443,6 +1935,7 @@ export const BUILTIN_EFFECTS: ReadonlyArray<BuiltinEffect> = [
   {
     id: "impact",
     label: "Choc sourd",
+    group: "danger",
     seconds: 1,
     play: (output) => {
       ping(output, { from: 110, to: 35, peak: 1, decay: 0.45 });
@@ -1452,6 +1945,7 @@ export const BUILTIN_EFFECTS: ReadonlyArray<BuiltinEffect> = [
   {
     id: "jolt",
     label: "Sursaut",
+    group: "danger",
     seconds: 2.5,
     play: (output) => {
       // un grattement de cordes très haut, sur un coup de masse
@@ -1478,6 +1972,7 @@ export const BUILTIN_EFFECTS: ReadonlyArray<BuiltinEffect> = [
   {
     id: "howl",
     label: "Hurlement",
+    group: "danger",
     seconds: 4,
     play: (output) => {
       const ctx = output.context;
@@ -1505,8 +2000,81 @@ export const BUILTIN_EFFECTS: ReadonlyArray<BuiltinEffect> = [
     },
   },
   {
+    id: "laughter",
+    label: "Rires",
+    group: "people",
+    seconds: 3,
+    play: (output) => {
+      const near = gain(output.context, 2.4);
+      near.connect(output);
+      laughter(near, 6, 1.2);
+    },
+  },
+  {
+    id: "cheers",
+    label: "Acclamations",
+    group: "people",
+    seconds: 5,
+    play: (output) => {
+      const near = gain(output.context, 1.5);
+      near.connect(output);
+      for (let i = 0; i < 16; i++) {
+        speak(place(near, { distance: between(1, 3.5) }), {
+          who: anyAdult(),
+          style: "cheer",
+          at: i < 6 ? between(0, 0.25) : between(0.2, 2.4),
+        });
+      }
+      playBuffer(near, renderApplause(4.5, 26), 0.3);
+    },
+  },
+  {
+    id: "applause",
+    label: "Applaudissements",
+    group: "people",
+    seconds: 5,
+    play: (output) => {
+      const near = gain(output.context, 2);
+      near.connect(output);
+      playBuffer(near, renderApplause(5, 34), 0);
+    },
+  },
+  {
+    id: "gasp",
+    label: "Stupeur",
+    group: "people",
+    seconds: 2,
+    play: (output) => {
+      const near = gain(output.context, 1.8);
+      near.connect(output);
+      for (let i = 0; i < 9; i++) {
+        speak(place(near, { distance: between(0.8, 2.5) }), {
+          who: anyAdult(),
+          style: "gasp",
+          at: between(0, 0.18),
+        });
+      }
+    },
+  },
+  {
+    id: "scream",
+    label: "Cri",
+    group: "people",
+    seconds: 2.5,
+    play: (output) => {
+      const { context } = output;
+      const near = gain(context, 2.6);
+      near.connect(output);
+      chain(near, createHall(context, 1.6), gain(context, 0.12), output);
+      const woman = { ...createSpeaker("woman"), pitch: between(215, 260) };
+      const cry = renderSpeech(composeSpeech("scream"), woman, "scream");
+      playBuffer(near, toBuffer(cry), 0);
+    },
+  },
+  {
     id: "success",
     label: "Réussite",
+    group: "scene",
     seconds: 2,
     play: (output) =>
       [0, 4, 7, 12].forEach((step, index) =>
@@ -1525,6 +2093,7 @@ export const BUILTIN_EFFECTS: ReadonlyArray<BuiltinEffect> = [
   {
     id: "failure",
     label: "Échec",
+    group: "scene",
     seconds: 2,
     play: (output) =>
       [0, -1, -2, -6].forEach((step, index) =>
@@ -1539,3 +2108,62 @@ export const BUILTIN_EFFECTS: ReadonlyArray<BuiltinEffect> = [
       ),
   },
 ];
+
+/** Mesurés puis corrigés : passer d'un son à l'autre ne surprend personne. */
+const LEVELS: Record<string, number> = {
+  camp: 1.3,
+  market: 0.8,
+  temple: 1.5,
+  forest: 2.8,
+  night: 2.8,
+  sea: 1.9,
+  ship: 1.6,
+  stream: 2.3,
+  swamp: 2,
+  cave: 1.5,
+  rain: 1.5,
+  wind: 1.4,
+  insects: 1.6,
+  breath: 1.4,
+  chains: 1.5,
+  creaks: 1.5,
+  "next-room": 0.22,
+  throng: 0.5,
+  riot: 0.75,
+  dread: 0.7,
+  rumble: 0.7,
+  laughter: 0.6,
+  scream: 0.5,
+  applause: 1.8,
+  magic: 3.2,
+  horn: 1.7,
+  thunder: 1.8,
+  explosion: 0.75,
+  bell: 0.75,
+  sword: 1.3,
+};
+
+export const BUILTIN_AMBIENCES = AMBIENCES.map(
+  (ambience): BuiltinAmbience => ({
+    ...ambience,
+    create: (ctx) => {
+      const { output, stop } = ambience.create(ctx);
+      const level = gain(ctx, LEVELS[ambience.id] ?? 1);
+      output.connect(level);
+      return { output: level, stop };
+    },
+  })
+);
+
+export const BUILTIN_EFFECTS = EFFECTS.map(
+  (effect): BuiltinEffect => ({
+    ...effect,
+    play: (output) => {
+      const level = gain(output.context, LEVELS[effect.id] ?? 1);
+      level.connect(output);
+      effect.play(level);
+      // l'écho compris, il ne reste rien à entendre
+      window.setTimeout(() => level.disconnect(), (effect.seconds + 6) * 1000);
+    },
+  })
+);

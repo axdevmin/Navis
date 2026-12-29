@@ -109,10 +109,13 @@ const PopupSurface = styled.div`
 `;
 
 const WINDOW_MARGIN = 12;
+const TOP_BAR_HEIGHT = 56;
 
 /** Panneau d'un bouton du rail, remonté s'il dépasse le bas de la fenêtre. */
 const ToolbarPopup = (props: {
   children: React.ReactNode;
+  /** Le menu d'un outil en main : il s'efface devant un autre menu. */
+  isTool?: boolean;
 }): React.ReactElement => {
   const ref = React.useRef<HTMLDivElement>(null);
   React.useLayoutEffect(() => {
@@ -121,7 +124,17 @@ const ToolbarPopup = (props: {
     if (!popup || !anchor) return;
     const place = () => {
       const { top } = anchor.getBoundingClientRect();
-      const lowest = window.innerHeight - WINDOW_MARGIN - popup.offsetHeight;
+      // la barre de son, en bas, reste cliquable
+      const bar = parseFloat(
+        getComputedStyle(popup).getPropertyValue("--sound-bar-height")
+      );
+      const floor = window.innerHeight - (bar || 0) - WINDOW_MARGIN;
+      // plus haut que l'écran : il défile, sans passer sous la barre du haut
+      const room = floor - TOP_BAR_HEIGHT - WINDOW_MARGIN;
+      const isTall = popup.scrollHeight > room;
+      popup.style.maxHeight = isTall ? `${room}px` : "";
+      popup.style.overflowY = isTall ? "auto" : "";
+      const lowest = floor - popup.offsetHeight;
       popup.style.top = `${Math.min(0, lowest - top)}px`;
     };
     place();
@@ -133,7 +146,11 @@ const ToolbarPopup = (props: {
       window.removeEventListener("resize", place);
     };
   }, []);
-  return <PopupSurface ref={ref}>{props.children}</PopupSurface>;
+  return (
+    <PopupSurface ref={ref} data-toolbar-popup={props.isTool ? "tool" : "menu"}>
+      {props.children}
+    </PopupSurface>
+  );
 };
 
 /** Repousse ce qui suit au bas du rail. */
