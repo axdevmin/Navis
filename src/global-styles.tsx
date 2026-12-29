@@ -6,11 +6,6 @@ export const globalStyles = css`
   ${cssVars}
 
   @font-face {
-    font-family: "folkard";
-    src: url("${buildUrl("/fonts/folkard.woff")}") format("woff");
-  }
-
-  @font-face {
     font-family: "KnightsTemplar";
     src: url("${buildUrl("/fonts/KnightsTemplar.woff")}") format("woff");
   }

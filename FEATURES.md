@@ -16,6 +16,11 @@
   - **Brouillard pas envoyé** : le serveur retient si les joueurs ont le dernier brouillard, l'état affiché reste juste après un rechargement
   - **Échap** ferme le panneau de droite ; un panneau en panne n'emporte plus tout l'écran
   - **Ajouter** ouvre la bibliothèque (personnages et images) ; **Carnet** réunit les notes de la carte, celles de la séance et le wiki ; la grille, le repos, les sauvegardes sont dans le menu « … » en haut à droite
+- **Emblème et écrans d'attente** — la boussole des capes est le logo partout (écrans, onglet, écran d'accueil, Android), dans un dessin simplifié en petit :
+  - **Chargement** : l'aiguille cherche le nord, puis un cercle s'ouvre sur la carte ; sans connexion elle s'affole et Navis réessaie tout seul
+  - **En attente d'une carte** : les illustrations de tous les récits du wiki, tirées au hasard, chacune avec la date de sa séance et le titre de sa scène (une image sans l'un des deux n'est pas montrée) ; les joueurs voient aussi qui est déjà à la table. Sans wiki, une rose des vents dont le message se lit des quatre côtés de la table
+  - **« Que fait cet écran ? »** : l'aiguille hésite, puis montre le choix qu'on regarde
+  - **Connexion et choix du personnage** : la même boussole à côté du formulaire ; elle s'affole si le mot de passe est faux
 - **Séances** — préparer, clôturer, relire ; notes de séance et de carte ; une carte rejouée reprend où elle en était ou repart de la préparation ; les PV suivent les héros ; repos de groupe
 - **Combat** — initiative tirée pour tous au lancement (en option, les joueurs lancent la leur) ; ennemis du même nom réunis dans un seul tour ; états avec une durée
 - **Plateau et joueurs séparés** — à l'arrivée, chaque écran choisit ; le plateau s'ouvre en plein écran et ses boutons ne paraissent que si la souris bouge. L'ordre du tour, lui, reste affiché en combat ; chaque joueur peut recentrer sa carte et masquer sa barre d'outils

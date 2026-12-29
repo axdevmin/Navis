@@ -35,6 +35,13 @@ export default ({ roleMiddleware, outline, outlineSpace }: Dependencies) => {
     handle(() => ({ url: outline.address }))
   );
 
+  // pour les joueurs : le plateau et les téléphones attendent la même carte
+  router.get(
+    "/outline/memories",
+    roleMiddleware.pc,
+    handle(() => (outline.isConfigured ? outline.getMemories() : []))
+  );
+
   router.get(
     "/outline/search",
     roleMiddleware.dm,

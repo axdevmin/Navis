@@ -1,114 +1,47 @@
 import * as React from "react";
 import styled from "@emotion/styled/macro";
-import { BackgroundImageContainer } from "./background-image-container";
-import { BrandLogoText } from "./brand-logo-text";
+import {
+  CompassGate,
+  FieldLabel,
+  Footnote,
+  TextField,
+} from "./brand/compass-gate";
+import * as Button from "./button";
 import { ds } from "./design-system";
 
 const Form = styled.form`
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  max-width: 380px;
+
+  button {
+    width: 100%;
+    justify-content: center;
+    margin-top: 16px;
+  }
 `;
 
-const InputField = styled.input`
-  width: 100%;
-  height: 44px;
-  padding: 0 16px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid ${ds.colors.borderStrong};
-  border-radius: ${ds.radii.md};
-  color: ${ds.colors.textPrimary};
-  font-family: ${ds.font.sans};
+const ErrorMessage = styled.p`
+  margin: 10px 0 0;
   font-size: 14px;
-  outline: none;
-  transition: all ${ds.transitions.fast};
-
-  &::placeholder {
-    color: ${ds.colors.textMuted};
-  }
-
-  &:focus {
-    border-color: ${ds.colors.accent};
-    background: rgba(227, 181, 101, 0.06);
-    box-shadow: 0 0 0 3px rgba(227, 181, 101, 0.12);
-  }
-`;
-
-const SubmitButton = styled.button`
-  width: 100%;
-  height: 44px;
-  background: ${ds.colors.accent};
-  color: ${ds.colors.onAccent};
-  border: none;
-  border-radius: ${ds.radii.md};
-  font-family: ${ds.font.sans};
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all ${ds.transitions.fast};
-  letter-spacing: 0.01em;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(227, 181, 101, 0.2);
-
-  &:hover {
-    background: ${ds.colors.accentHover};
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(227, 181, 101, 0.35),
-      0 0 0 1px rgba(227, 181, 101, 0.4);
-  }
-
-  &:active {
-    transform: translateY(0);
-  }
-`;
-
-const ErrorBox = styled.div`
-  background: ${ds.colors.dangerMuted};
-  border: 1px solid rgba(229, 72, 77, 0.3);
-  border-radius: ${ds.radii.md};
-  padding: 12px 16px;
+  line-height: 1.5;
   color: #f87171;
-  font-size: 13px;
-  font-family: ${ds.font.sans};
-  display: flex;
-  align-items: center;
-  gap: 8px;
 `;
 
-const SwitchLink = styled.a`
-  display: block;
-  text-align: center;
-  margin-top: 24px;
-  color: ${ds.colors.textMuted};
-  font-family: ${ds.font.sans};
-  font-size: 12px;
-  text-decoration: none;
-  transition: color ${ds.transitions.fast};
-  letter-spacing: 0.02em;
-
-  &:hover {
-    color: ${ds.colors.accent};
-  }
-`;
-
-const RoleBadge = styled.div`
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: ${ds.colors.accentMuted};
-  border: 1px solid ${ds.colors.accentBorder};
-  border-radius: ${ds.radii.sm};
-  padding: 4px 12px;
-  font-size: 11px;
-  font-weight: 600;
-  color: ${ds.colors.accent};
-  font-family: ${ds.font.sans};
-  margin: 0 auto 24px;
-`;
-
-const BadgeWrapper = styled.div`
-  display: flex;
-  justify-content: center;
-`;
+const COPY = {
+  DM: {
+    title: "Écran du MJ",
+    label: "Mot de passe du MJ",
+    question: "Vous êtes joueur ?",
+    link: "Aller à l'écran des joueurs",
+    href: "/",
+  },
+  PC: {
+    title: "Entrer à la table",
+    label: "Mot de passe des joueurs",
+    question: "Vous êtes le MJ ?",
+    link: "Ouvrir l'écran du MJ",
+    href: "/mj",
+  },
+};
 
 export const AuthenticationScreen: React.FC<{
   onAuthenticate: (password: string) => void;
@@ -118,15 +51,14 @@ export const AuthenticationScreen: React.FC<{
   const [password, setPassword] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [isLoading, setIsLoading] = React.useState(false);
+  const copy = COPY[requiredRole];
 
   return (
-    <BackgroundImageContainer>
-      <BrandLogoText />
-      <BadgeWrapper>
-        <RoleBadge>
-          {requiredRole === "DM" ? "Maître du Jeu" : "Joueur"}
-        </RoleBadge>
-      </BadgeWrapper>
+    <CompassGate
+      title={copy.title}
+      // l'aiguille s'affole tant que le mot de passe n'est pas corrigé
+      needle={isLoading ? "search" : error ? "lost" : "drift"}
+    >
       <Form
         onSubmit={async (ev) => {
           ev.preventDefault();
@@ -142,34 +74,43 @@ export const AuthenticationScreen: React.FC<{
               result.data.role === requiredRole ||
               result.data.role === "DM"
             ) {
+              // cet écran disparaît : plus rien à mettre à jour ici
               onAuthenticate(password);
-            } else {
-              setError("Mot de passe invalide. Veuillez réessayer.");
+              return;
             }
+            setError("Ce n'est pas le bon mot de passe. Réessayez.");
           } catch {
             setError("Impossible de se connecter. Vérifiez votre réseau.");
-          } finally {
-            setIsLoading(false);
           }
+          setIsLoading(false);
         }}
       >
-        <InputField
+        <FieldLabel htmlFor="password">{copy.label}</FieldLabel>
+        <TextField
+          id="password"
           type="password"
-          placeholder={`Mot de passe ${
-            requiredRole === "DM" ? "MJ" : "joueur"
-          }`}
+          autoComplete="current-password"
           value={password}
-          onChange={(ev) => setPassword(ev.target.value)}
+          onChange={(ev) => {
+            setPassword(ev.target.value);
+            setError(null);
+          }}
+          aria-invalid={error !== null}
+          aria-describedby={error ? "password-error" : undefined}
           autoFocus
         />
-        {error ? <ErrorBox>{error}</ErrorBox> : null}
-        <SubmitButton type="submit" disabled={isLoading}>
-          {isLoading ? "Connexion..." : "Se connecter"}
-        </SubmitButton>
+        {error ? (
+          <ErrorMessage id="password-error" role="alert">
+            {error}
+          </ErrorMessage>
+        ) : null}
+        <Button.Primary big type="submit" disabled={isLoading}>
+          {isLoading ? "Connexion…" : "Se connecter"}
+        </Button.Primary>
       </Form>
-      <SwitchLink href={requiredRole === "DM" ? "/" : "/mj"}>
-        {requiredRole === "DM" ? "Aller à la vue joueurs" : "Aller à la vue MJ"}
-      </SwitchLink>
-    </BackgroundImageContainer>
+      <Footnote>
+        {copy.question} <a href={copy.href}>{copy.link}</a>
+      </Footnote>
+    </CompassGate>
   );
 };

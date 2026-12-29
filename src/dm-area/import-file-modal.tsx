@@ -10,7 +10,7 @@ import { sendRequest, ISendRequestTask } from "../http-request";
 import { LIBRARY_IMAGES_CHANGED_EVENT } from "./library/image-shelf";
 import { buildApiUrl } from "../public-url";
 import { useAccessToken } from "../hooks/use-access-token";
-import { LoadingSpinner } from "../loading-spinner";
+import { Emblem } from "../brand/emblem";
 import { AnimatedDotDotDot } from "../animated-dot-dot-dot";
 import { generateSHA256FileHash } from "../crypto";
 import { importFileModal_MapImageRequestUploadMutation } from "./__generated__/importFileModal_MapImageRequestUploadMutation.graphql";
@@ -302,8 +302,8 @@ const ImageImportModal: React.FC<{
         <Modal.Body>
           {areButtonsDisabled ? (
             <div style={{ padding: "8px 0" }}>
-              <div style={{ textAlign: "center" }}>
-                <LoadingSpinner state="inProgress" />
+              <div style={{ display: "flex", justifyContent: "center" }}>
+                <Emblem size={120} needle="search" />
               </div>
               <div style={{ marginTop: 16 }}>
                 <ProgressBar

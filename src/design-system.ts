@@ -78,7 +78,6 @@ export const ds = {
 
   font: {
     sans: "'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
-    brand: "folkard, palitino, serif",
   },
 
   zIndex: {

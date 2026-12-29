@@ -26,6 +26,7 @@ const NumberIncrementStepperLoose = loose(NumberIncrementStepper);
 const NumberDecrementStepperLoose = loose(NumberDecrementStepper);
 import graphql from "babel-plugin-relay/macro";
 import { ReactRelayContext, useFragment, useMutation } from "relay-hooks";
+import { SmallEmblem } from "../brand/emblem";
 import * as Icon from "../feather-icons";
 import { Range } from "../range";
 import { Toolbar } from "../toolbar";
@@ -2778,7 +2779,9 @@ export const DmMap = (props: {
                   title="Mes cartes : en ouvrir une, ou la lancer en direct"
                   aria-label={`Mes cartes, carte ouverte : ${map.title}`}
                 >
-                  <BrandMark>N</BrandMark>
+                  <BrandMark>
+                    <SmallEmblem size={18} />
+                  </BrandMark>
                   <MapTitleText>{map.title}</MapTitleText>
                   <Icon.ChevronDown boxSize="14px" />
                 </MapTitleButton>
@@ -3230,10 +3233,6 @@ const BrandMark = styled.span`
   border-radius: 5px;
   background: ${ds.colors.accent};
   color: ${ds.colors.onAccent};
-  font-family: ${ds.font.brand};
-  font-size: 14px;
-  line-height: 1;
-  padding-top: 4px;
 `;
 
 const MapTitleButton = styled.button`

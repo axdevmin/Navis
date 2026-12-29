@@ -4,7 +4,8 @@ import { ReactRelayContext, useMutation } from "relay-hooks";
 import { useLiveQuery } from "./hooks/use-live-query";
 import graphql from "babel-plugin-relay/macro";
 import styled from "@emotion/styled/macro";
-import { SplashScreen } from "./splash-screen";
+import { keyframes } from "@emotion/react";
+import { EMBLEM_TOP, SplashScreen } from "./splash-screen";
 import { AuthenticationScreen } from "./authentication-screen";
 import { buildApiUrl } from "./public-url";
 import { AuthenticatedAppShell } from "./authenticated-app-shell";
@@ -30,20 +31,47 @@ import { ViewMode, useViewMode } from "./player/view-mode";
 import * as userSession from "./chat/user-session";
 import { SoundBoundary } from "./sound/sound-boundary";
 import { SoundOutput } from "./sound/sound-output";
-import { useRandomBackground } from "./hooks/use-random-background";
+import { WaitingScreen } from "./player/waiting-screen";
+import { ds } from "./design-system";
 
-const AbsoluteFullscreenContainer = styled.div`
+const openTo = (radius: string) => keyframes`
+  from { clip-path: circle(0px at 50% ${EMBLEM_TOP}); }
+  to { clip-path: circle(${radius} at 50% ${EMBLEM_TOP}); }
+`;
+const openRim = openTo("calc(76% + 14px)");
+const openMap = openTo("76%");
+const OPENING = "1.1s cubic-bezier(0.7, 0, 0.2, 1)";
+
+/** Mince bord de laiton autour de la carte qui s'ouvre. */
+const Rim = styled.div`
   position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+  inset: 0;
+  background: ${ds.colors.accent};
+  animation: ${openRim} ${OPENING} both;
+`;
+
+/**
+ * La carte reste cachée jusqu'à ce qu'elle soit complète, puis s'ouvre en
+ * cercle depuis l'emblème de l'écran de chargement ou d'attente.
+ */
+const MapStage = styled.div`
+  position: relative;
+  height: 100vh;
+
+  &[data-state="loading"] {
+    clip-path: circle(0 at 50% ${EMBLEM_TOP});
+  }
+
+  &[data-state="opening"] {
+    animation: ${openMap} ${OPENING} both;
+  }
 `;
 
 const PlayerMap_ActiveMapQuery = graphql`
   query playerArea_PlayerMap_ActiveMapQuery @live {
     activeMap {
       id
+      mediaType
       ...mapView_MapFragment
       ...boardOverlay_MapFragment
       ...playerHud_MapFragment
@@ -57,6 +85,92 @@ const MapPingMutation = graphql`
     mapPing(input: $input)
   }
 `;
+
+/** Ce qui s'affiche tant que la carte n'est pas ouverte. */
+const Cover = (props: {
+  /** On sait si une carte est diffusée. */
+  hasLoaded: boolean;
+  state: "none" | "loading" | "opening";
+  mode: ViewMode;
+  fetch: typeof window.fetch;
+}) => {
+  // la carte qui arrive après une attente s'ouvre sur l'écran d'attente
+  const [hasWaited, setHasWaited] = React.useState(false);
+  const isWaiting = props.hasLoaded && props.state === "none";
+  React.useEffect(() => {
+    if (isWaiting) setHasWaited(true);
+  }, [isWaiting]);
+
+  if (isWaiting || hasWaited) {
+    return (
+      <WaitingScreen
+        mode={props.mode}
+        fetch={props.fetch}
+        isArriving={props.state !== "none"}
+      />
+    );
+  }
+  return (
+    <SplashScreen
+      text={props.hasLoaded ? "Ouverture de la carte" : undefined}
+      needle={props.state === "opening" ? "north" : "search"}
+    />
+  );
+};
+
+/** Où en est la carte diffusée : absente, en chargement, qui s'ouvre, ouverte. */
+const useMapOpening = (
+  map: { readonly id: string; readonly mediaType: string } | null,
+  controlRef: React.MutableRefObject<MapControlInterface | null>
+) => {
+  const mapId = map?.id ?? null;
+  const [loadedMapId, setLoadedMapId] = React.useState<string | null>(null);
+  const [readyMapId, setReadyMapId] = React.useState<string | null>(null);
+  const [openMapId, setOpenMapId] = React.useState<string | null>(null);
+  const latestMapId = React.useRef(mapId);
+  latestMapId.current = mapId;
+
+  // carte arrêtée : relancée, elle s'ouvrira de nouveau
+  React.useEffect(() => {
+    if (mapId !== null) return;
+    setLoadedMapId(null);
+    setReadyMapId(null);
+    setOpenMapId(null);
+  }, [mapId]);
+
+  // Chargée ne veut pas dire dessinée : la scène se prépare encore. Ouverte
+  // trop tôt, elle montrerait un rond noir.
+  React.useEffect(() => {
+    if (mapId === null || loadedMapId !== mapId) return;
+    let drawnFrames = 0;
+    let frame = 0;
+    const step = () => {
+      if (controlRef.current) drawnFrames++;
+      if (drawnFrames > 3) setReadyMapId(mapId);
+      else frame = window.requestAnimationFrame(step);
+    };
+    frame = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(frame);
+  }, [mapId, loadedMapId, controlRef]);
+
+  const isReady =
+    // une vidéo YouTube ne dit pas quand elle est prête
+    mapId !== null && (readyMapId === mapId || map?.mediaType === "video_url");
+  const state: "none" | "loading" | "opening" | "open" =
+    mapId === null
+      ? "none"
+      : openMapId === mapId
+      ? "open"
+      : isReady
+      ? "opening"
+      : "loading";
+
+  return {
+    state,
+    onReady: React.useCallback(() => setLoadedMapId(latestMapId.current), []),
+    onOpened: () => setOpenMapId(mapId),
+  };
+};
 
 const PlayerMap = (props: {
   fetch: typeof window.fetch;
@@ -73,10 +187,8 @@ const PlayerMap = (props: {
   const [mapPing] = useMutation<playerArea_MapPingMutation>(MapPingMutation);
 
   const mapId = currentMap?.data?.activeMap?.id ?? null;
-  const showSplashScreen = mapId === null;
-
-  const randomBackground = useRandomBackground();
   const controlRef = React.useRef<MapControlInterface | null>(null);
+  const opening = useMapOpening(currentMap.data?.activeMap ?? null, controlRef);
 
   React.useEffect(() => {
     const contextmenuListener = (ev: Event) => {
@@ -123,12 +235,22 @@ const PlayerMap = (props: {
 
   return (
     <>
-      <div
+      {opening.state === "open" ? null : (
+        <Cover
+          hasLoaded={currentMap.data !== null && currentMap.data !== undefined}
+          state={opening.state}
+          mode={props.mode}
+          fetch={fetch}
+        />
+      )}
+      {opening.state === "opening" ? <Rim /> : null}
+      <MapStage
+        data-state={opening.state}
+        onAnimationEnd={(ev) => {
+          if (ev.target === ev.currentTarget) opening.onOpened();
+        }}
         style={{
-          background: currentMap.data?.activeMap
-            ? "#0b0b0c"
-            : `url("${randomBackground}") center/cover no-repeat #0b0b0c`,
-          height: "100vh",
+          background: mapId ? ds.colors.bg : undefined,
           cursor: isPointing ? "crosshair" : undefined,
         }}
       >
@@ -179,19 +301,12 @@ const PlayerMap = (props: {
                   UpdateTokenContext,
                 ]}
                 fogOpacity={1}
+                onReady={opening.onReady}
               />
             </React.Suspense>
           ) : null}
         </FlatContextProvider>
-      </div>
-      {showSplashScreen ? (
-        <AbsoluteFullscreenContainer>
-          <SplashScreen
-            text="En attente d'une carte"
-            tagline={props.mode === "board" ? "Plateau" : "Table des joueurs"}
-          />
-        </AbsoluteFullscreenContainer>
-      ) : null}
+      </MapStage>
       {props.mode === "board" ? (
         <BoardOverlay
           map={currentMap.data?.activeMap ?? null}
@@ -333,7 +448,7 @@ export const PlayerArea: React.FC<{
   );
 
   if (mode === "LOADING") {
-    return <SplashScreen text="Chargement..." tagline="Table des joueurs" />;
+    return <SplashScreen />;
   }
 
   if (mode === "AUTHENTICATE") {

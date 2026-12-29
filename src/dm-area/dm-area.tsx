@@ -328,7 +328,9 @@ const Content = ({
   return (
     <ErrorBoundary>
       <FetchContext.Provider value={localFetch}>
-        {!dmAreaResponse.data?.map && (
+        {!dmAreaResponse.data && !dmAreaResponse.error ? (
+          <SplashScreen />
+        ) : !dmAreaResponse.data?.map ? (
           <div
             style={{
               position: "fixed",
@@ -339,7 +341,7 @@ const Content = ({
               zIndex: 0,
             }}
           />
-        )}
+        ) : null}
         {(dmAreaResponse.error === null &&
           // because it is a live query isLoading is always true
           // thanks relay :D
@@ -686,7 +688,7 @@ export const DmArea = () => {
   );
 
   if (mode === "loading") {
-    return <SplashScreen text="Chargement..." />;
+    return <SplashScreen />;
   } else if (mode === "authenticate") {
     return (
       <AuthenticationScreen

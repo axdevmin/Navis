@@ -5,7 +5,7 @@ import { RelayEnvironmentProvider, useMutation } from "relay-hooks";
 import graphql from "babel-plugin-relay/macro";
 import { authenticatedAppShell_BoardConnectMutation } from "./__generated__/authenticatedAppShell_BoardConnectMutation.graphql";
 import { useStaticRef } from "./hooks/use-static-ref";
-import { SplashScreen } from "./splash-screen";
+import { ConnectionLostScreen, SplashScreen } from "./splash-screen";
 import { ChatToggleButton } from "./chat-toggle-button";
 import { Chat } from "./chat";
 import { useChatSoundsAndUnreadCount } from "./chat/chat";
@@ -230,7 +230,7 @@ const AuthenticatedAppShellRenderer: React.FC<{
     return <>{renderGate(() => setIsGateOpen(true))}</>;
   }
   if (!isReady) {
-    return null;
+    return <SplashScreen />;
   }
 
   return (
@@ -416,20 +416,13 @@ export const AuthenticatedAppShell: React.FC<{
     };
   }, [socket, password, role]);
 
-  const tagline = role === "Player" ? "Plateau des Joueurs" : undefined;
-
   // Écran d'attente seulement avant la toute première connexion : ensuite, une
   // coupure laisse la carte affichée sous un bandeau.
   if (sessionCount === 0) {
-    return (
-      <SplashScreen
-        text={
-          connectionMode === "disconnected"
-            ? "Connexion perdue. Reconnexion..."
-            : "Connexion..."
-        }
-        tagline={tagline}
-      />
+    return connectionMode === "disconnected" ? (
+      <ConnectionLostScreen />
+    ) : (
+      <SplashScreen />
     );
   }
 

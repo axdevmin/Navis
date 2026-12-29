@@ -3,12 +3,12 @@ import { useLiveQuery } from "../hooks/use-live-query";
 import graphql from "babel-plugin-relay/macro";
 
 import styled from "@emotion/styled/macro";
+import { CompassGate, FieldLabel, TextField } from "../brand/compass-gate";
 import { ds } from "../design-system";
 import * as Button from "../button";
 import * as Icon from "../feather-icons";
 import * as userSession from "../chat/user-session";
 import { Portrait } from "../combat-strip";
-import { Brand, Title, WelcomeBackground } from "./welcome-screen";
 import { isSameCharacter } from "./character";
 import { joinScreen_Query } from "./__generated__/joinScreen_Query.graphql";
 
@@ -40,40 +40,9 @@ const JoinScreenQuery = graphql`
   }
 `;
 
-const Label = styled.label`
-  display: block;
-  margin-bottom: 8px;
-  font-size: 14px;
-  font-weight: 500;
-  color: ${ds.colors.textSecondary};
-`;
-
-const NameInput = styled.input`
-  width: 100%;
-  height: 46px;
-  margin-bottom: 24px;
-  padding: 0 14px;
-  border-radius: ${ds.radii.md};
-  border: 1px solid ${ds.colors.borderStrong};
-  background: ${ds.colors.surface};
-  color: ${ds.colors.textPrimary};
-  font-family: ${ds.font.sans};
-  /* 16 px : en dessous, iOS agrandit la page à la saisie */
-  font-size: 16px;
-
-  &::placeholder {
-    color: ${ds.colors.textMuted};
-  }
-
-  &:focus {
-    outline: none;
-    border-color: ${ds.colors.accent};
-  }
-`;
-
 const Characters = styled.div`
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 8px;
   margin-bottom: 24px;
 `;
@@ -163,9 +132,11 @@ export const JoinScreen = (props: {
   }
 
   return (
-    <WelcomeBackground>
-      <Brand>Navis</Brand>
-      <Title>Qui joues-tu ce soir ?</Title>
+    <CompassGate
+      title="Qui joues-tu ce soir ?"
+      needle={name.trim() === "" ? "drift" : "north"}
+      isLong
+    >
       <form
         onSubmit={(ev) => {
           ev.preventDefault();
@@ -177,18 +148,19 @@ export const JoinScreen = (props: {
           });
         }}
       >
-        <Label htmlFor="join-name">Ton prénom</Label>
-        <NameInput
+        <FieldLabel htmlFor="join-name">Ton prénom</FieldLabel>
+        <TextField
           id="join-name"
           value={name}
           onChange={(ev) => setName(ev.target.value)}
           maxLength={40}
           autoComplete="given-name"
           autoFocus={name === ""}
+          style={{ marginBottom: 24 }}
         />
-        <Label as="div" id="join-characters">
+        <FieldLabel as="div" id="join-characters">
           Ton personnage
-        </Label>
+        </FieldLabel>
         {characters.length === 0 ? (
           <Empty>
             {data
@@ -240,6 +212,6 @@ export const JoinScreen = (props: {
           </Button.Secondary>
         </Actions>
       </form>
-    </WelcomeBackground>
+    </CompassGate>
   );
 };
