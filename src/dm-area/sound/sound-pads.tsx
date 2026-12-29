@@ -14,14 +14,14 @@ type Item = soundBar_Query["response"]["soundLibrary"][number];
 
 const AMBIENCE_GROUPS = [
   { id: "place", label: "Lieux" },
-  { id: "people", label: "Gens" },
+  { id: "people", label: "Voix et foule" },
   { id: "stress", label: "Stress" },
 ] as const;
 
 const EFFECT_GROUPS = [
   { id: "scene", label: "Dans la scène" },
   { id: "danger", label: "Danger" },
-  { id: "people", label: "Gens" },
+  { id: "people", label: "Voix et foule" },
 ] as const;
 
 type PadSound = {
