@@ -420,3 +420,38 @@ test("le volume d'une ambiance suit la séance, l'ambiance prête et l'oubli", a
   sounds.change({ mood: { id: "tavern", isOn: true } });
   expect(getVolume("crowd")).toBeUndefined();
 });
+
+test("un son retiré de Navis est remplacé dans ce que le MJ avait gardé", () => {
+  const settings = new Settings({ dataDirectory: directory });
+  settings.set("soundMoods", [
+    {
+      id: "peur",
+      name: "Peur",
+      musicId: null,
+      ambiences: ["racing-heart", "heartbeat", "rumble", "rain"],
+      volumes: { "racing-heart": 0.9, heartbeat: 0.4, rumble: 0.2 },
+    },
+  ]);
+  settings.set("soundState", {
+    ...sounds.getState(),
+    ambiences: ["next-room"],
+    ambienceVolumes: { "next-room": 0.3 },
+    changedAt: now,
+  });
+  sounds.close();
+  sounds = createSounds();
+  expect(sounds.listMoods()).toEqual([
+    {
+      id: "peur",
+      name: "Peur",
+      musicId: null,
+      ambiences: ["heartbeat", "dread", "rain"],
+      // le volume choisi pour le cœur l'emporte sur celui du son retiré
+      volumes: { heartbeat: 0.4, dread: 0.2 },
+    },
+  ]);
+  expect(sounds.getState()).toMatchObject({
+    ambiences: ["conversation"],
+    ambienceVolumes: { conversation: 0.3 },
+  });
+});

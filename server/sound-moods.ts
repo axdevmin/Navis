@@ -83,6 +83,30 @@ export const DEFAULT_MOODS: ReadonlyArray<SoundMood> = STARTERS.map((mood) => ({
   musicId: null,
 }));
 
+/** Sons retirés de Navis, et celui qui les remplace dans ce que le MJ a gardé. */
+const RETIRED_SOUNDS: ReadonlyMap<string, string> = new Map([
+  ["next-room", "conversation"],
+  ["racing-heart", "heartbeat"],
+  ["rumble", "dread"],
+]);
+const renew = (sound: string) => RETIRED_SOUNDS.get(sound) ?? sound;
+
+/** Sans doublon : un son et son remplaçant pouvaient jouer ensemble. */
+export const renewSounds = (sounds: ReadonlyArray<string>): Array<string> =>
+  Array.from(new Set(sounds.map(renew)));
+
+/** Le volume que le MJ avait déjà donné au remplaçant reste le bon. */
+export const renewVolumes = (
+  volumes: Record<string, number>
+): Record<string, number> => ({
+  ...Object.fromEntries(
+    Object.entries(volumes).map(([sound, volume]) => [renew(sound), volume])
+  ),
+  ...Object.fromEntries(
+    Object.entries(volumes).filter(([sound]) => !RETIRED_SOUNDS.has(sound))
+  ),
+});
+
 type Heard = { musicId: string | null; ambiences: ReadonlyArray<string> };
 
 /** Cette ambiance est celle qu'on entend, sans rien de plus ni de moins. */

@@ -1,6 +1,6 @@
 import { BUILTIN_AMBIENCES, BUILTIN_EFFECTS } from "./builtin-sounds";
 import { loopRecording, preloadTakes } from "./recordings";
-import type { Voice } from "./synth";
+import type { Voice } from "./recordings";
 import { AMBIENCE_VOLUME } from "../../server/sound-moods";
 import { getWeatherLayers, HeardWeather } from "./weather-sound";
 

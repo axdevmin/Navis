@@ -8,26 +8,18 @@ const files = fs
   .filter((name) => name.endsWith(".m4a"))
   .map((name) => name.replace(".m4a", ""));
 
-/** Ceux-là, aucun micro ne les capte. */
-const MADE = [
-  "breath",
-  "dread",
-  "heartbeat",
-  "music-box",
-  "racing-heart",
-  "rising-strings",
-  "rumble",
-];
+/** Aucun micro ne le capte : Navis le fabrique. */
+const MADE = "heartbeat";
 
 test("chaque son enregistré a son fichier, et chaque fichier sert", () => {
   const ambiences = BUILTIN_AMBIENCES.map(({ id }) => id);
-  const recorded = ambiences.filter((id) => !MADE.includes(id));
+  const recorded = ambiences.filter((id) => id !== MADE);
   const takes = BUILTIN_EFFECTS.flatMap((effect) => effect.takes);
   // la météo a en plus sa pluie battante
   expect([...files].sort()).toEqual(
     [...recorded, ...takes, "rain-heavy"].sort()
   );
-  expect(ambiences).toEqual(expect.arrayContaining(MADE));
+  expect(ambiences).toContain(MADE);
 });
 
 test("le serveur accepte le nom de chaque son, et aucun ne se répète", () => {

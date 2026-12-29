@@ -9,6 +9,8 @@ import {
   DEFAULT_MOODS,
   MAX_MOOD_NAME_LENGTH,
   MAX_MOODS,
+  renewSounds,
+  renewVolumes,
   SoundMood,
 } from "./sound-moods";
 import { parseYouTubeLink } from "./youtube-links";
@@ -235,6 +237,8 @@ export class Sounds {
     return {
       ...defaultSoundState,
       ...saved,
+      ambiences: renewSounds(saved?.ambiences ?? []),
+      ambienceVolumes: renewVolumes(saved?.ambienceVolumes ?? {}),
       music: isKnown ? music : null,
       mixer: { ...defaultSoundState.mixer, ...saved?.mixer },
       ...(saved && this.now() - saved.changedAt > FORGOTTEN_AFTER_MS
@@ -608,7 +612,13 @@ export class Sounds {
   }
 
   listMoods(): Array<SoundMood> {
-    return this.settings.get("soundMoods") ?? [...DEFAULT_MOODS];
+    const saved = this.settings.get("soundMoods");
+    if (!saved) return [...DEFAULT_MOODS];
+    return saved.map((mood) => ({
+      ...mood,
+      ambiences: renewSounds(mood.ambiences),
+      volumes: renewVolumes(mood.volumes ?? {}),
+    }));
   }
 
   private requireMood(id: string): SoundMood {

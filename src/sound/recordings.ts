@@ -3,10 +3,12 @@
  * licences dans `CREDITS.md`), réglés d'avance au même niveau perçu.
  */
 import { buildUrl } from "../public-url";
-import type { Voice } from "./synth";
+
+/** Un son qui dure ; `stop` libère tout ce qu'il a démarré. */
+export type Voice = { output: AudioNode; stop: () => void };
 
 /** Gardés un an par les navigateurs : à changer avec un enregistrement. */
-const VERSION = 1;
+const VERSION = 2;
 /**
  * Marge au début et à la fin d'une boucle, où le son continue de tourner : le
  * raccord tombe juste, même si le décodeur décale le fichier d'un rien.
