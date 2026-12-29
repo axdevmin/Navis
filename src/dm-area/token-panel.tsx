@@ -5,19 +5,28 @@ import graphql from "babel-plugin-relay/macro";
 import { useFragment, useMutation } from "relay-hooks";
 import styled from "@emotion/styled/macro";
 import { ds } from "../design-system";
+import { controlBase } from "../ui";
+import * as Icon from "../feather-icons";
 import { TokenInspector } from "../token-inspector";
 import { useSelectedItems } from "../shared-token-state";
 import { UpdateTokenContext } from "../update-token-context";
 import { Portrait } from "../combat-strip";
 import { levaPluginTokenImage } from "../leva-plugin/leva-plugin-token-image";
 import { HitPointsEditor } from "./combat/hit-points-editor";
-import { TokenSpeech } from "./token-speech";
+import { InitiativeField } from "./combat/initiative-field";
+import {
+  BubbleDurationPicker,
+  TokenSpeech,
+  useBubbleDuration,
+} from "./token-speech";
 import { ConditionTimers } from "./combat/condition-timers";
 import { isSameTurn } from "../../server/combat-turns";
 import {
   tokenPanel_MapFragment,
   tokenPanel_MapFragment$key,
 } from "./__generated__/tokenPanel_MapFragment.graphql";
+import { tokenPanel_RemoveParticipantMutation } from "./__generated__/tokenPanel_RemoveParticipantMutation.graphql";
+import { tokenPanel_UpdateParticipantMutation } from "./__generated__/tokenPanel_UpdateParticipantMutation.graphql";
 import { tokenPanel_UpdateManyMutation } from "./__generated__/tokenPanel_UpdateManyMutation.graphql";
 
 const TokenPanelMapFragment = graphql`
@@ -49,6 +58,7 @@ const TokenPanelMapFragment = graphql`
       currentParticipantId
       participants {
         id
+        name
         tokenId
         faction
         initiative
@@ -63,28 +73,58 @@ const TokenPanelMapFragment = graphql`
   }
 `;
 
+const UpdateParticipantMutation = graphql`
+  mutation tokenPanel_UpdateParticipantMutation(
+    $input: CombatUpdateParticipantInput!
+  ) {
+    combatUpdateParticipant(input: $input) {
+      updatedMap {
+        id
+        ...tokenPanel_MapFragment
+        ...combatStrip_MapFragment
+      }
+    }
+  }
+`;
+
+const RemoveParticipantMutation = graphql`
+  mutation tokenPanel_RemoveParticipantMutation(
+    $input: CombatRemoveParticipantInput!
+  ) {
+    combatRemoveParticipant(input: $input) {
+      updatedMap {
+        id
+        ...tokenPanel_MapFragment
+        ...combatStrip_MapFragment
+      }
+    }
+  }
+`;
+
 /** Réglages du ou des tokens sélectionnés. */
 export const TokenPanel = (props: {
   map: tokenPanel_MapFragment$key;
-}): React.ReactElement => {
+  /** À droite du nom : fermer le panneau. */
+  actions: React.ReactNode;
+}): React.ReactElement | null => {
   const map = useFragment(TokenPanelMapFragment, props.map);
   const [selectedItems] = useSelectedItems();
   const [first] = Array.from(selectedItems.entries());
 
-  if (!first) {
-    return (
-      <Empty>
-        Cliquez sur un token de la carte pour ses points de vie, ses états et sa
-        visibilité.
-      </Empty>
-    );
-  }
-  if (selectedItems.size > 1) return <MultiTokenPanel mapId={map.id} />;
+  if (!first) return null;
+  if (selectedItems.size > 1)
+    return <MultiTokenPanel mapId={map.id} actions={props.actions} />;
 
   const [tokenId, store] = first;
   // la clé vide les champs en cours de saisie quand on change de token
   return (
-    <SingleTokenPanel key={tokenId} map={map} tokenId={tokenId} store={store} />
+    <SingleTokenPanel
+      key={tokenId}
+      map={map}
+      tokenId={tokenId}
+      store={store}
+      actions={props.actions}
+    />
   );
 };
 
@@ -92,8 +132,16 @@ const SingleTokenPanel = (props: {
   map: tokenPanel_MapFragment;
   tokenId: string;
   store: StoreType;
+  actions: React.ReactNode;
 }) => {
   const updateToken = React.useContext(UpdateTokenContext);
+  const bubbleDuration = useBubbleDuration();
+  const [updateParticipant] = useMutation<tokenPanel_UpdateParticipantMutation>(
+    UpdateParticipantMutation
+  );
+  const [removeParticipant] = useMutation<tokenPanel_RemoveParticipantMutation>(
+    RemoveParticipantMutation
+  );
   const { combat } = props.map;
   const token = props.map.tokens.find((token) => token.id === props.tokenId);
   const participant = combat.isActive
@@ -114,6 +162,12 @@ const SingleTokenPanel = (props: {
     token.tokenType === "character" ||
     token.tokenType === "creature";
   const imageUrl = token.tokenImage?.url ?? token.imageUrl;
+  const mapId = props.map.id;
+  const isGrouped =
+    participant !== undefined &&
+    combat.participants.some(
+      (other) => other.id !== participant.id && isSameTurn(other, participant)
+    );
 
   return (
     <TokenInspector
@@ -137,6 +191,99 @@ const SingleTokenPanel = (props: {
             : `Initiative ${participant.initiative}`
           : null
       }
+      actions={props.actions}
+      conditionTimers={
+        participant && token.conditions.length > 0 ? (
+          <Timers>
+            <ConditionTimers
+              mapId={mapId}
+              participantId={participant.id}
+              conditions={token.conditions}
+              timers={participant.conditionTimers}
+            />
+          </Timers>
+        ) : null
+      }
+      speech={
+        <TokenSpeech
+          mapId={mapId}
+          tokenId={token.id}
+          name={token.label}
+          seconds={bubbleDuration.seconds}
+          spoken={
+            (props.map.bubbles ?? []).find(
+              ({ tokenId }) => tokenId === token.id
+            )?.text ?? null
+          }
+          isVisibleForPlayers={token.isVisibleForPlayers}
+        />
+      }
+      settings={<BubbleDurationPicker {...bubbleDuration} />}
+      combat={
+        participant
+          ? {
+              summary: isGrouped
+                ? "Joue avec son groupe"
+                : "Initiative, K.O., retirer",
+              body: (
+                <>
+                  <CombatRow>
+                    <span>
+                      {isGrouped ? "Initiative du groupe" : "Initiative"}
+                    </span>
+                    <InitiativeField
+                      participant={participant}
+                      label={participant.name}
+                      onChange={(initiative) =>
+                        updateParticipant({
+                          variables: {
+                            input: {
+                              mapId,
+                              participantId: participant.id,
+                              initiative,
+                            },
+                          },
+                        })
+                      }
+                    />
+                  </CombatRow>
+                  {isGrouped ? (
+                    <CombatButton
+                      type="button"
+                      onClick={() =>
+                        updateParticipant({
+                          variables: {
+                            input: {
+                              mapId,
+                              participantId: participant.id,
+                              leaveGroup: true,
+                            },
+                          },
+                        })
+                      }
+                    >
+                      <Icon.ExternalLink boxSize="14px" />
+                      Jouer séparément du groupe
+                    </CombatButton>
+                  ) : null}
+                  <CombatButton
+                    type="button"
+                    onClick={() =>
+                      removeParticipant({
+                        variables: {
+                          input: { mapId, participantId: participant.id },
+                        },
+                      })
+                    }
+                  >
+                    <Icon.X boxSize="14px" />
+                    Retirer du combat
+                  </CombatButton>
+                </>
+              ),
+            }
+          : null
+      }
     >
       {hasHitPoints ? (
         <HitPointsEditor
@@ -150,38 +297,26 @@ const SingleTokenPanel = (props: {
           }
         />
       ) : null}
-      {participant && token.conditions.length > 0 ? (
-        <Timers>
-          <ConditionTimers
-            mapId={props.map.id}
-            participantId={participant.id}
-            conditions={token.conditions}
-            timers={participant.conditionTimers}
-          />
-        </Timers>
-      ) : null}
-      <TokenSpeech
-        mapId={props.map.id}
-        tokenId={token.id}
-        spoken={
-          (props.map.bubbles ?? []).find(({ tokenId }) => tokenId === token.id)
-            ?.text ?? null
-        }
-        isVisibleForPlayers={token.isVisibleForPlayers}
-      />
     </TokenInspector>
   );
 };
 
 const Timers = styled.div`
-  padding-top: 16px;
+  padding-top: 12px;
 `;
 
-const Empty = styled.div`
-  padding: 24px 16px;
-  font-size: 13px;
-  line-height: 1.55;
+const CombatRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 32px;
   color: ${ds.colors.textSecondary};
+`;
+
+const CombatButton = styled.button`
+  ${controlBase}
+  align-self: flex-start;
+  margin-left: -10px;
 `;
 
 const UpdateManyMutation = graphql`
@@ -190,7 +325,10 @@ const UpdateManyMutation = graphql`
   }
 `;
 
-const MultiTokenPanel = (props: { mapId: string }) => {
+const MultiTokenPanel = (props: {
+  mapId: string;
+  actions: React.ReactNode;
+}) => {
   const store = useCreateStore();
   const [selectedItems] = useSelectedItems();
 
@@ -339,6 +477,7 @@ const MultiTokenPanel = (props: { mapId: string }) => {
     <TokenInspector
       store={store}
       title={`${selectedItems.size} tokens sélectionnés`}
+      actions={props.actions}
     />
   );
 };

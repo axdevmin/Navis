@@ -66,6 +66,7 @@ import {
   AreaSelectMapTool,
 } from "../map-tools/area-select-map-tool";
 import { useOnClickOutside } from "../hooks/use-on-click-outside";
+import { useWindowDimensions } from "../hooks/use-window-dimensions";
 import { useAsyncClipboardApi } from "../hooks/use-async-clipboard-api";
 import { MapTokenEntity } from "../map-typings";
 import { useConfirmationDialog } from "../hooks/use-confirmation-dialog";
@@ -104,7 +105,7 @@ import { BackupsModal } from "./backups-modal";
 import { dmMap_DMMapFragment$key } from "./__generated__/dmMap_DMMapFragment.graphql";
 import { dmMap_ShowGridSettingsPopupMapFragment$key } from "./__generated__/dmMap_ShowGridSettingsPopupMapFragment.graphql";
 import { dmMap_ShowGridSettingsPopupGridFragment$key } from "./__generated__/dmMap_ShowGridSettingsPopupGridFragment.graphql";
-import { dmMap_GridSettingButton_MapFragment$key } from "./__generated__/dmMap_GridSettingButton_MapFragment.graphql";
+import { dmMap_GridSettings_MapFragment$key } from "./__generated__/dmMap_GridSettings_MapFragment.graphql";
 import { dmMap_VisionFragment$key } from "./__generated__/dmMap_VisionFragment.graphql";
 import { dmMap_mapUpdateGridMutation } from "./__generated__/dmMap_mapUpdateGridMutation.graphql";
 import { dmMap_GridConfigurator_MapFragment$key } from "./__generated__/dmMap_GridConfigurator_MapFragment.graphql";
@@ -127,17 +128,20 @@ import { Kbd, MOD_KEY, hasModKey, controlBase, floatingSurface } from "../ui";
 import {
   DmDock,
   DockState,
-  DockTab,
+  DockView,
   DOCK_WIDTH,
-  getActiveDockTab,
+  getShownDockView,
+  useNotebook,
 } from "./dm-dock";
-import { DmPresence } from "./dm-presence";
+import { ChatToggleContext } from "../authenticated-app-shell";
+import { MenuItem, MenuSeparator, MoreMenu } from "./more-menu";
 import { SoundBar, SoundSection } from "./sound/sound-bar";
 import { SoundBoundary } from "../sound/sound-boundary";
 import { useSoundChange } from "./sound/use-sound-change";
 import { useSoundCommands } from "./sound/use-sound-commands";
 import { ToggleRow } from "../token-inspector";
-import { PlayersScreen, SyncMode } from "./players-screen";
+import { PlayersScreen } from "./players-screen";
+import type { SyncMode } from "./players-status";
 import { Preparation } from "./preparation";
 import { DicePicker, DICE_TYPES, useRollDice } from "../dice-picker";
 import {
@@ -174,8 +178,7 @@ import type { WeatherType } from "../weather-types";
 import { ds } from "../design-system";
 import { APP_VERSION } from "../version";
 import { dmMap_WeatherButton_MapFragment$key } from "./__generated__/dmMap_WeatherButton_MapFragment.graphql";
-import type { LibraryShelf } from "./library/library-panel";
-import { TokenLibrary } from "./token-library";
+import { LibraryPanel, LibraryShelf } from "./library/library-panel";
 import {
   SharedWithPlayersCard,
   useSharedWithPlayers,
@@ -398,7 +401,7 @@ const MapUpdateGridMutation = graphql`
   }
 `;
 
-const ShowGridSettingsPopup = React.memo(
+const GridSettings = React.memo(
   (props: {
     map: dmMap_ShowGridSettingsPopupMapFragment$key;
     grid: dmMap_ShowGridSettingsPopupGridFragment$key;
@@ -434,125 +437,79 @@ const ShowGridSettingsPopup = React.memo(
     }, 300);
 
     return (
-      <Toolbar.Popup>
-        <VStackLoose minWidth="300px" padding="3">
-          <HStackLoose width="100%" justifyContent="space-between">
-            <BoxLoose>
-              <HeadingLoose size="xs">Paramètres de grille</HeadingLoose>
-            </BoxLoose>
+      <VStackLoose minWidth="300px" padding="3">
+        <HStackLoose width="100%" justifyContent="space-between">
+          <BoxLoose>
+            <HeadingLoose size="xs">Paramètres de grille</HeadingLoose>
+          </BoxLoose>
 
-            <BoxLoose>
-              <Button.Tertiary small onClick={props.enterConfigureGridMode}>
-                <span>Modifier </span>
-                <Icon.Settings boxSize="12px" />
-              </Button.Tertiary>
-            </BoxLoose>
-          </HStackLoose>
+          <BoxLoose>
+            <Button.Tertiary small onClick={props.enterConfigureGridMode}>
+              <span>Modifier </span>
+              <Icon.Settings boxSize="12px" />
+            </Button.Tertiary>
+          </BoxLoose>
+        </HStackLoose>
 
-          <FormControlLoose
-            display="flex"
-            alignItems="center"
-            justifyContent="space-between"
-          >
-            <FormLabelLoose htmlFor="show-grid-toggle">
-              Afficher la grille
-            </FormLabelLoose>
-            <SwitchLoose
-              id="show-grid-toggle"
-              size="lg"
-              isChecked={showGrid}
-              onChange={(ev: React.ChangeEvent<HTMLInputElement>) => {
-                setShowGrid(ev.target.checked);
-                syncState();
-              }}
-            />
-          </FormControlLoose>
-          <FormControlLoose
-            display="flex"
-            alignItems="center"
-            justifyContent="space-between"
-          >
-            <FormLabelLoose htmlFor="show-grid-to-players-toggle">
-              Afficher aux joueurs
-            </FormLabelLoose>
-            <SwitchLoose
-              id="show-grid-to-players-toggle"
-              size="lg"
-              isChecked={showGridToPlayers}
-              onChange={(ev: React.ChangeEvent<HTMLInputElement>) => {
-                setShowGridToPlayers(ev.target.checked);
-                syncState();
-              }}
-            />
-          </FormControlLoose>
-          <FormControlLoose>
-            <FormLabelLoose>Couleur</FormLabelLoose>
-            <ColorPickerInput
-              color={gridColor}
-              onChange={(color) => {
-                setGridColor(color);
-                syncState();
-              }}
-            />
-          </FormControlLoose>
-        </VStackLoose>
-      </Toolbar.Popup>
+        <FormControlLoose
+          display="flex"
+          alignItems="center"
+          justifyContent="space-between"
+        >
+          <FormLabelLoose htmlFor="show-grid-toggle">
+            Afficher la grille
+          </FormLabelLoose>
+          <SwitchLoose
+            id="show-grid-toggle"
+            size="lg"
+            isChecked={showGrid}
+            onChange={(ev: React.ChangeEvent<HTMLInputElement>) => {
+              setShowGrid(ev.target.checked);
+              syncState();
+            }}
+          />
+        </FormControlLoose>
+        <FormControlLoose
+          display="flex"
+          alignItems="center"
+          justifyContent="space-between"
+        >
+          <FormLabelLoose htmlFor="show-grid-to-players-toggle">
+            Afficher aux joueurs
+          </FormLabelLoose>
+          <SwitchLoose
+            id="show-grid-to-players-toggle"
+            size="lg"
+            isChecked={showGridToPlayers}
+            onChange={(ev: React.ChangeEvent<HTMLInputElement>) => {
+              setShowGridToPlayers(ev.target.checked);
+              syncState();
+            }}
+          />
+        </FormControlLoose>
+        <FormControlLoose>
+          <FormLabelLoose>Couleur</FormLabelLoose>
+          <ColorPickerInput
+            color={gridColor}
+            onChange={(color) => {
+              setGridColor(color);
+              syncState();
+            }}
+          />
+        </FormControlLoose>
+      </VStackLoose>
     );
   }
 );
 
-const GridSettingButtonMapFragment = graphql`
-  fragment dmMap_GridSettingButton_MapFragment on Map {
+const GridSettingsMapFragment = graphql`
+  fragment dmMap_GridSettings_MapFragment on Map {
     ...dmMap_ShowGridSettingsPopupMapFragment
     grid {
       ...dmMap_ShowGridSettingsPopupGridFragment
     }
   }
 `;
-
-const GridSettingButton = (props: {
-  enterConfigureGridMode: () => void;
-  map: dmMap_GridSettingButton_MapFragment$key;
-}): React.ReactElement => {
-  const map = useFragment(GridSettingButtonMapFragment, props.map);
-  const [showMenu, setShowMenu] = React.useState(false);
-  const ref = React.useRef<null | HTMLLIElement>(null);
-  useOnClickOutside<HTMLLIElement>(ref, () => {
-    setShowMenu(false);
-  });
-
-  const [dialogNode, showDialog] = useConfirmationDialog();
-
-  return (
-    <Toolbar.Item isOpen={showMenu} ref={ref}>
-      <Toolbar.Button
-        onClick={() => {
-          if (!map.grid) {
-            showDialog({
-              header: "Configurer la grille",
-              body: "Cette carte n'a pas encore de grille. Voulez-vous en ajouter une avec le configurateur ?",
-              onConfirm: props.enterConfigureGridMode,
-              confirmButtonText: "Ajouter",
-            });
-          } else {
-            setShowMenu((showMenu) => !showMenu);
-          }
-        }}
-      >
-        <Icon.Grid boxSize="18px" />
-        <Icon.Label>Grille</Icon.Label>
-      </Toolbar.Button>
-      {showMenu && map.grid ? (
-        <ShowGridSettingsPopup
-          map={map}
-          grid={map.grid}
-          enterConfigureGridMode={props.enterConfigureGridMode}
-        />
-      ) : null}
-      {dialogNode}
-    </Toolbar.Item>
-  );
-};
 
 const TokenMarkerSettings = (): React.ReactElement => {
   const tokenMarkerContext = React.useContext(TokenMarkerContext);
@@ -664,30 +621,74 @@ const TokenMarkerSettings = (): React.ReactElement => {
   );
 };
 
-const TokenLibraryButton = (props: {
-  openLibrary: () => void;
-}): React.ReactElement => {
-  const [isOpen, setIsOpen] = React.useState(false);
+/** Tout ce qu'on pose sur la carte, et les images à montrer. */
+const LibraryButton = (
+  props: React.ComponentProps<typeof LibraryPanel> & {
+    isOpen: boolean;
+    setIsOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  }
+): React.ReactElement => {
+  const { isOpen, setIsOpen, ...panel } = props;
   const ref = React.useRef<HTMLLIElement>(null);
   useOnClickOutside(ref, () => setIsOpen(false));
 
   return (
     <Toolbar.Item isOpen={isOpen} ref={ref}>
-      <Toolbar.Button onClick={() => setIsOpen((v) => !v)}>
+      <Toolbar.Button
+        aria-expanded={isOpen}
+        onClick={() => setIsOpen((value) => !value)}
+      >
         <Icon.Plus boxSize="18px" />
         <Icon.Label>Ajouter</Icon.Label>
       </Toolbar.Button>
       {isOpen ? (
         <Toolbar.Popup>
-          <TokenLibrary
-            openLibrary={() => {
-              setIsOpen(false);
-              props.openLibrary();
+          <LibraryWindow
+            role="dialog"
+            aria-label="Ajouter sur la carte"
+            onKeyDown={(ev) => {
+              if (ev.key === "Escape") setIsOpen(false);
             }}
-          />
+          >
+            <LibraryPanel {...panel} />
+          </LibraryWindow>
         </Toolbar.Popup>
       ) : null}
     </Toolbar.Item>
+  );
+};
+
+const TOP_BAR_HEIGHT = 56;
+const LIBRARY_WIDTH = 348;
+
+const LibraryWindow = styled.div`
+  width: ${LIBRARY_WIDTH}px;
+  max-width: calc(100vw - var(--rail-width) - 24px);
+  /* toute la hauteur entre la barre du haut et celle du son */
+  height: min(
+    640px,
+    calc(100vh - ${TOP_BAR_HEIGHT}px - var(--sound-bar-height) - 26px)
+  );
+`;
+
+/** Le chat, dans la barre du haut : il ouvre le panneau de droite. */
+const ChatButton = (props: {
+  isOpen: boolean;
+  onClick: () => void;
+}): React.ReactElement => {
+  const { hasUnreadMessages } = React.useContext(ChatToggleContext);
+  const isUnread = hasUnreadMessages && !props.isOpen;
+  return (
+    <ChatIconButton
+      type="button"
+      title={isUnread ? "Chat : nouveaux messages" : "Chat"}
+      aria-label={isUnread ? "Chat, nouveaux messages" : "Chat"}
+      aria-expanded={props.isOpen}
+      data-unread={isUnread ? "" : undefined}
+      onClick={props.onClick}
+    >
+      <Icon.MessageCircle boxSize="18px" />
+    </ChatIconButton>
   );
 };
 
@@ -798,71 +799,106 @@ const WEATHER_ICONS: Record<WeatherType, typeof Icon.Cloud> = {
   bloodRain: Icon.CloudBlood,
 };
 
-/**
- * Menu « ⋯ » de la barre de session : actions rares (copie, déconnexion)
- * volontairement éloignées du bouton Envoyer pour éviter les clics accidentels.
- */
+/** Menu « … » de la barre du haut : ce qui sert de temps en temps. */
 const SessionMenu = (props: {
+  /** null : la carte est cachée, il n'y a pas de grille à régler. */
+  map: dmMap_GridSettings_MapFragment$key | null;
+  enterConfigureGridMode: () => void;
+  onRest: () => void;
   onCopy: null | (() => void);
   onLogout: () => void;
 }): React.ReactElement => {
-  const [isOpen, setIsOpen] = React.useState(false);
+  const map = useFragment(GridSettingsMapFragment, props.map);
+  const [isGridShown, setIsGridShown] = React.useState(false);
+  // sur un téléphone, la barre n'a pas la place de son bouton
+  const hasRecorderButton = useWindowDimensions().width > 480;
   const [isBackupsOpen, setIsBackupsOpen] = React.useState(false);
-  const ref = React.useRef<HTMLDivElement>(null);
-  useOnClickOutside(ref, () => setIsOpen(false));
+  const [dialogNode, showDialog] = useConfirmationDialog();
 
   return (
-    <div ref={ref} style={{ position: "relative", display: "flex" }}>
-      <BarIconButton
-        onClick={() => setIsOpen((v) => !v)}
-        title="Plus d'actions"
-        aria-label="Plus d'actions"
-        aria-expanded={isOpen}
-      >
-        <Icon.MoreHorizontal boxSize="18px" />
-      </BarIconButton>
-      {isOpen ? (
-        <SessionMenuList role="menu">
-          {props.onCopy ? (
-            <SessionMenuItem
-              role="menuitem"
-              onClick={() => {
-                setIsOpen(false);
-                props.onCopy?.();
-              }}
-            >
-              <Icon.Clipboard boxSize="16px" />
-              Copier l'image de la carte
-            </SessionMenuItem>
-          ) : null}
-          <SessionMenuItem
-            role="menuitem"
-            onClick={() => {
-              setIsOpen(false);
-              setIsBackupsOpen(true);
-            }}
-          >
-            <Icon.Save boxSize="16px" />
-            Sauvegardes
-          </SessionMenuItem>
-          <SessionMenuItem
-            role="menuitem"
-            danger
-            onClick={() => {
-              setIsOpen(false);
-              props.onLogout();
-            }}
-          >
-            <Icon.LogOut boxSize="16px" />
-            Se déconnecter
-          </SessionMenuItem>
-          <SessionMenuFooter>Navis v{APP_VERSION}</SessionMenuFooter>
-        </SessionMenuList>
-      ) : null}
+    <>
+      <MoreMenu label="Plus d'actions" onClose={() => setIsGridShown(false)}>
+        {(close) => {
+          const choose = (run: () => void) => () => {
+            close();
+            run();
+          };
+          if (isGridShown && map?.grid) {
+            return (
+              <GridSettings
+                map={map}
+                grid={map.grid}
+                enterConfigureGridMode={choose(props.enterConfigureGridMode)}
+              />
+            );
+          }
+          return (
+            <div role="menu" aria-label="Plus d'actions">
+              {map ? (
+                <MenuItem
+                  icon={<Icon.Grid />}
+                  hasMore={map.grid !== null}
+                  onClick={
+                    map.grid
+                      ? () => setIsGridShown(true)
+                      : choose(() =>
+                          showDialog({
+                            header: "Configurer la grille",
+                            body: "Cette carte n'a pas encore de grille. Voulez-vous en ajouter une avec le configurateur ?",
+                            onConfirm: props.enterConfigureGridMode,
+                            confirmButtonText: "Ajouter",
+                          })
+                        )
+                  }
+                >
+                  Régler la grille
+                </MenuItem>
+              ) : null}
+              <MenuItem icon={<Icon.Moon />} onClick={choose(props.onRest)}>
+                Repos du groupe
+              </MenuItem>
+              {hasRecorderButton ? null : (
+                <MenuItem
+                  icon={<Icon.Mic />}
+                  onClick={choose(() =>
+                    window.dispatchEvent(new Event(OPEN_SESSION_RECORDER_EVENT))
+                  )}
+                >
+                  Enregistrer la séance
+                </MenuItem>
+              )}
+              {map && props.onCopy ? (
+                <MenuItem
+                  icon={<Icon.Clipboard />}
+                  onClick={choose(props.onCopy)}
+                >
+                  Copier l'image de la carte
+                </MenuItem>
+              ) : null}
+              <MenuItem
+                icon={<Icon.Save />}
+                onClick={choose(() => setIsBackupsOpen(true))}
+              >
+                Sauvegardes
+              </MenuItem>
+              <MenuSeparator />
+              <MenuItem
+                icon={<Icon.LogOut />}
+                isDanger
+                onClick={choose(props.onLogout)}
+              >
+                Se déconnecter
+              </MenuItem>
+              <SessionMenuFooter>Navis v{APP_VERSION}</SessionMenuFooter>
+            </div>
+          );
+        }}
+      </MoreMenu>
       {isBackupsOpen ? (
         <BackupsModal close={() => setIsBackupsOpen(false)} />
       ) : null}
-    </div>
+      {dialogNode}
+    </>
   );
 };
 
@@ -1248,12 +1284,14 @@ const DMMapFragment = graphql`
     }
     ...mapView_MapFragment
     ...mapContextMenuRenderer_MapFragment
-    ...dmMap_GridSettingButton_MapFragment
+    ...dmMap_GridSettings_MapFragment
     ...dmMap_GridConfigurator_MapFragment
     ...dmMap_WeatherButton_MapFragment
     ...dmMap_CombatSetup_MapFragment
     ...combatBar_MapFragment
     ...dmDock_MapFragment
+    ...commandPalette_MapFragment
+    description
     rooms {
       id
       name
@@ -1974,13 +2012,25 @@ export const DmMap = (props: {
     isPreparingRef.current = isPreparing;
   });
   const [dock, setDock] = React.useState<DockState>({
-    tab: null,
-    isTokenForced: false,
+    view: null,
+    isTokenShown: false,
   });
-  const openDock = (tab: DockTab) => {
+  const openDock = (view: DockView) => {
     // l'écran de préparation cache le panneau
     setIsPreparing(false);
-    setDock({ tab, isTokenForced: false });
+    setDock({ view, isTokenShown: false });
+  };
+  const shownDockView = isPreparing
+    ? null
+    : getShownDockView(dock, map.combat.isActive);
+  const toggleDock = (view: DockView) =>
+    shownDockView === view
+      ? setDock({ view: null, isTokenShown: false })
+      : openDock(view);
+  const notebook = useNotebook();
+  const openNotebook = (shelf: typeof notebook.shelf) => {
+    notebook.setShelf(shelf);
+    openDock("notebook");
   };
   const [soundSection, setSoundSection] = React.useState<SoundSection | null>(
     null
@@ -1990,13 +2040,21 @@ export const DmMap = (props: {
   const [libraryShelf, setLibraryShelf] =
     React.useState<LibraryShelf>("characters");
   const openLibrary = (shelf: LibraryShelf) => {
+    setIsPreparing(false);
     setLibraryShelf(shelf);
-    openDock("library");
+    setIsLibraryOpen(true);
   };
-  const isDockOpen = getActiveDockTab(dock, map.combat.isActive) !== null;
+  const [isLibraryOpen, setIsLibraryOpen] = React.useState(false);
   const [expandedParticipantId, setExpandedParticipantId] = React.useState<
     string | null
   >(null);
+  const [isAddingParticipant, setIsAddingParticipant] = React.useState(false);
+  const openTurnOrder = (options: { isAdding: boolean }) => {
+    setIsAddingParticipant(options.isAdding);
+    openDock("combat");
+  };
+  /** Là où l'aperçu des joueurs s'épingle, sur la carte. */
+  const [pinHost, setPinHost] = React.useState<HTMLElement | null>(null);
   const rollDice = useRollDice(map.id);
   const changeSound = useSoundChange();
   const soundCommands = useSoundCommands(changeSound);
@@ -2088,14 +2146,6 @@ export const DmMap = (props: {
           },
         ]
       : []),
-    {
-      id: "wiki",
-      title: "Chercher dans le wiki",
-      group: "Session",
-      icon: <Icon.Book boxSize="16px" />,
-      keywords: "outline resume seance projeter texte pnj lieu",
-      run: () => openDock("wiki"),
-    },
     {
       id: "recorder",
       title: "Enregistrer la séance",
@@ -2241,7 +2291,23 @@ export const DmMap = (props: {
             group: "Ouvrir",
             icon: <Icon.Swords boxSize="16px" />,
             keywords: "combat initiative participants pv",
-            run: () => openDock("combat"),
+            run: () => openTurnOrder({ isAdding: false }),
+          },
+          {
+            id: "combat:add",
+            title: "Ajouter un participant au combat",
+            group: "Ouvrir",
+            icon: <Icon.Plus boxSize="16px" />,
+            keywords: "renfort ennemi initiative",
+            run: () => openTurnOrder({ isAdding: true }),
+          },
+          {
+            id: "combat:end",
+            title: "Terminer le combat",
+            group: "Ouvrir",
+            icon: <Icon.X boxSize="16px" />,
+            keywords: "fin arreter explorer",
+            run: () => askEndCombat("Terminer le combat"),
           },
         ]
       : [
@@ -2328,15 +2394,31 @@ export const DmMap = (props: {
     },
     {
       id: "notes",
-      title: "Notes de la carte et de la séance",
+      title: "Carnet : notes de cette carte",
       group: "Ouvrir",
       icon: <Icon.FileText boxSize="16px" />,
       keywords: "texte description memo",
-      run: () => openDock("notes"),
+      run: () => openNotebook("map"),
+    },
+    {
+      id: "notes:session",
+      title: "Carnet : notes de la séance",
+      group: "Ouvrir",
+      icon: <Icon.FileText boxSize="16px" />,
+      keywords: "texte memo",
+      run: () => openNotebook("session"),
+    },
+    {
+      id: "wiki",
+      title: "Carnet : wiki",
+      group: "Ouvrir",
+      icon: <Icon.Book boxSize="16px" />,
+      keywords: "outline resume seance projeter texte pnj lieu",
+      run: () => openNotebook("wiki"),
     },
     {
       id: "grid",
-      title: "Configurer la grille",
+      title: "Régler la grille",
       group: "Ouvrir",
       icon: <Icon.Grid boxSize="16px" />,
       keywords: "quadrillage cases",
@@ -2369,6 +2451,13 @@ export const DmMap = (props: {
 
   const isConfiguringGridOverride = toolOverride === ConfigureGridMapTool;
   const isExploring = !isPreparing && !map.combat.isActive;
+  const askEndCombat = (header: string) =>
+    showDialog({
+      header,
+      body: "L'ordre d'initiative et la manche en cours seront perdus.",
+      confirmButtonText: "Terminer le combat",
+      onConfirm: () => endCombat({ variables: { input: { mapId: map.id } } }),
+    });
   const changeMode = (mode: SessionMode) => {
     if (mode === "prepare") {
       setIsPreparing(true);
@@ -2378,21 +2467,21 @@ export const DmMap = (props: {
     if (mode === "combat" && !map.combat.isActive) {
       setIsCombatSetupOpen(true);
     } else if (mode === "explore" && !isPreparing && map.combat.isActive) {
-      showDialog({
-        header: "Revenir à l'exploration",
-        body: "Le combat sera terminé : l'ordre d'initiative et la manche en cours seront perdus.",
-        confirmButtonText: "Terminer le combat",
-        onConfirm: () => endCombat({ variables: { input: { mapId: map.id } } }),
-      });
+      askEndCombat("Revenir à l'exploration");
     }
   };
 
-  /** Au centre de ce que le MJ voit de la carte, hors du panneau de droite. */
+  /** Au centre de ce que le MJ voit de la carte, hors des panneaux ouverts. */
   const getDropPoint = (): [number, number] => {
     const context = controlRef.current?.getContext();
     if (!context) return [0, 0];
+    const right = window.innerWidth - (shownDockView === null ? 0 : DOCK_WIDTH);
+    // sur un écran étroit, la bibliothèque prend presque toute la place
+    const left = isLibraryOpen
+      ? Math.min(LIBRARY_WIDTH + 110, Math.max(0, right - 80))
+      : 0;
     const [x, y] = context.helper.coordinates.screenToImage([
-      (window.innerWidth - (isDockOpen ? DOCK_WIDTH : 0)) / 2,
+      (left + right) / 2,
       window.innerHeight / 2,
     ]);
     return [Math.round(x), Math.round(y)];
@@ -2524,7 +2613,7 @@ export const DmMap = (props: {
       ]}
     >
       <Screen
-        data-dock={isDockOpen && !isPreparing ? "open" : undefined}
+        data-dock={shownDockView === null ? undefined : "open"}
         data-preparing={isPreparing ? "" : undefined}
         data-fullscreen={isConfiguringGridOverride ? "" : undefined}
       >
@@ -2574,8 +2663,10 @@ export const DmMap = (props: {
                   onChangeLayout={setCombatLayout}
                   onSelectParticipant={(participantId) => {
                     setExpandedParticipantId(participantId);
-                    openDock("combat");
+                    openTurnOrder({ isAdding: false });
                   }}
+                  openOrder={openTurnOrder}
+                  end={() => askEndCombat("Terminer le combat")}
                 />
               </StripContainer>
               {undoState.undoLabel !== null || undoState.redoLabel !== null ? (
@@ -2603,33 +2694,21 @@ export const DmMap = (props: {
                   ) : null}
                 </UndoBar>
               ) : null}
-              <PlayersScreen
-                isDockOpen={isDockOpen}
-                password={props.password}
-                shown={
-                  isCurrentMapLive ? "this" : isOtherMapLive ? "other" : "none"
-                }
-                hasUnsentFog={hasUnsentFog}
-                isSending={isSending}
-                shared={shared}
-                syncMode={syncMode}
-                changeSyncMode={changeSyncMode}
-                send={sendToPlayers}
-                stop={props.hideMap}
-              />
+              <div ref={setPinHost} />
               <DmDock
                 map={map}
                 state={dock}
                 setState={setDock}
                 getDropPoint={getDropPoint}
-                libraryShelf={libraryShelf}
-                setLibraryShelf={setLibraryShelf}
+                notebook={notebook}
                 expandedParticipantId={expandedParticipantId}
                 setExpandedParticipantId={setExpandedParticipantId}
+                isAddingParticipant={isAddingParticipant}
+                setIsAddingParticipant={setIsAddingParticipant}
               />
             </>
           )}
-          {shared && (isPreparing || isConfiguringGridOverride) ? (
+          {shared && isConfiguringGridOverride ? (
             <SharedWithPlayersCard shared={shared} />
           ) : null}
         </Stage>
@@ -2677,9 +2756,35 @@ export const DmMap = (props: {
                 ))}
               </Modes>
               <TopBarSide isEnd>
-                <DmPresence />
+                <PlayersScreen
+                  password={props.password}
+                  shown={
+                    isCurrentMapLive
+                      ? "this"
+                      : isOtherMapLive
+                      ? "other"
+                      : "none"
+                  }
+                  hasUnsentFog={hasUnsentFog}
+                  isSending={isSending}
+                  shared={shared}
+                  syncMode={syncMode}
+                  changeSyncMode={changeSyncMode}
+                  send={isPreparing ? null : sendToPlayers}
+                  stop={props.hideMap}
+                  pinHost={pinHost}
+                />
+                <ChatButton
+                  isOpen={shownDockView === "chat"}
+                  onClick={() => toggleDock("chat")}
+                />
                 <SessionRecorderControls />
                 <SessionMenu
+                  map={isPreparing ? null : map}
+                  enterConfigureGridMode={() =>
+                    setToolOverride(ConfigureGridMapTool)
+                  }
+                  onRest={() => setIsResting(true)}
                   onCopy={asyncClipBoardApi ? copyMapToClipboard : null}
                   onLogout={props.onLogout}
                 />
@@ -2764,20 +2869,32 @@ export const DmMap = (props: {
                   />
                   <WeatherButton map={map} />
                   <DiceButton mapId={map.id} />
-                  <TokenLibraryButton
-                    openLibrary={() => openLibrary("characters")}
+                  <LibraryButton
+                    isOpen={isLibraryOpen}
+                    setIsOpen={setIsLibraryOpen}
+                    mapId={map.id}
+                    shelf={libraryShelf}
+                    setShelf={setLibraryShelf}
+                    getDropPoint={getDropPoint}
                   />
                   <Toolbar.Spacer />
-                  <GridSettingButton
-                    map={map}
-                    enterConfigureGridMode={() => {
-                      setToolOverride(ConfigureGridMapTool);
-                    }}
-                  />
+                  <Toolbar.Item
+                    isOpen={shownDockView === "notebook"}
+                    hasIndicator={map.description.trim() !== ""}
+                  >
+                    <Toolbar.Button
+                      onClick={() => toggleDock("notebook")}
+                      aria-expanded={shownDockView === "notebook"}
+                      title="Carnet : notes de la carte, de la séance et wiki"
+                    >
+                      <Icon.Book boxSize="18px" />
+                      <Icon.Label>Carnet</Icon.Label>
+                    </Toolbar.Button>
+                  </Toolbar.Item>
                   <Toolbar.Item isOpen={isPaletteOpen}>
                     <Toolbar.Button
                       onClick={() => setIsPaletteOpen(true)}
-                      title={`Chercher une action ou une carte (${MOD_KEY} K)`}
+                      title={`Chercher partout dans Navis (${MOD_KEY} K)`}
                     >
                       <Icon.Search boxSize="18px" />
                       <Icon.Label>Chercher</Icon.Label>
@@ -2793,10 +2910,19 @@ export const DmMap = (props: {
       {isPaletteOpen ? (
         <CommandPalette
           commands={paletteCommands}
-          currentMapId={map.id}
+          map={map}
+          getDropPoint={getDropPoint}
           onLoadMap={(mapId) => {
             setIsPreparing(false);
             props.loadMap(mapId);
+          }}
+          onOpenWikiPage={(pageId) => {
+            notebook.openPage(pageId);
+            openDock("notebook");
+          }}
+          onShowMap={(point) => {
+            setIsPreparing(false);
+            if (point) controlRef.current?.controls.reveal(point);
           }}
           close={() => setIsPaletteOpen(false)}
         />
@@ -2815,15 +2941,13 @@ export const DmMap = (props: {
 
 type SessionMode = "prepare" | "explore" | "combat";
 
-const TOP_BAR_HEIGHT = 56;
-
 const Screen = styled.div`
   --rail-width: 84px;
   --dock-width: 0px;
   /* la barre de son, sous tout ce qui flotte en bas de la carte */
   --sound-bar-height: 48px;
-  /* la bande du combat évite les onglets du panneau fermé */
-  --strip-end: 88px;
+  /* la bande du combat s'arrête au panneau de droite */
+  --strip-end: 12px;
   position: absolute;
   inset: 0;
   background: ${ds.colors.bg};
@@ -2836,7 +2960,6 @@ const Screen = styled.div`
 
   @media (max-width: 720px), (max-height: 700px) {
     --rail-width: 52px;
-    --strip-end: 72px;
   }
 `;
 
@@ -2964,7 +3087,12 @@ const TopBarSide = styled.div<{ isEnd?: boolean }>`
   align-items: center;
   justify-content: ${(p) => (p.isEnd ? "flex-end" : "flex-start")};
   gap: 4px;
-  min-width: 0;
+  /* à l'étroit, c'est le nom de la carte qui se raccourcit */
+  min-width: ${(p) => (p.isEnd ? "max-content" : "0")};
+
+  @media (max-width: 380px) {
+    gap: 0;
+  }
 `;
 
 const Modes = styled.div`
@@ -2992,6 +3120,10 @@ const ModeButton = styled.button`
   @media (max-width: 720px) {
     padding: 0 7px;
     font-size: 12px;
+  }
+
+  @media (max-width: 480px) {
+    padding: 0 4px;
   }
 `;
 
@@ -3022,10 +3154,10 @@ const MapTitleButton = styled.button`
   font-weight: 600;
 
   @media (max-width: 480px) {
-    flex: 1 1 50px;
-    min-width: 50px;
-    gap: 4px;
-    padding: 0 4px 0 5px;
+    min-width: 0;
+    gap: 2px;
+    padding: 0 2px 0 4px;
+    overflow: hidden;
   }
 
   > svg {
@@ -3043,33 +3175,35 @@ const MapTitleText = styled.span`
   @media (max-width: 720px) {
     max-width: 88px;
   }
+
+  @media (max-width: 480px) {
+    display: none;
+  }
 `;
 
-const BarIconButton = styled.button`
+const ChatIconButton = styled.button`
   ${controlBase}
+  position: relative;
+  flex-shrink: 0;
   justify-content: center;
   width: 32px;
   padding: 0;
-`;
 
-const SessionMenuList = styled.div`
-  ${floatingSurface}
-  position: absolute;
-  top: calc(100% + 12px);
-  right: -5px;
-  min-width: 230px;
-  padding: 5px;
-  z-index: 100;
-`;
+  &[aria-expanded="true"] {
+    background: ${ds.colors.selected};
+    color: ${ds.colors.textPrimary};
+  }
 
-const SessionMenuItem = styled.button<{ danger?: boolean }>`
-  ${controlBase}
-  width: 100%;
-  color: ${(p) => (p.danger ? ds.colors.danger : ds.colors.textPrimary)};
-
-  &:hover {
-    background: ${(p) => (p.danger ? ds.colors.dangerMuted : ds.colors.hover)};
-    color: ${(p) => (p.danger ? ds.colors.danger : ds.colors.textPrimary)};
+  &[data-unread]::after {
+    content: "";
+    position: absolute;
+    top: 5px;
+    right: 5px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: ${ds.colors.accent};
+    box-shadow: 0 0 0 2px ${ds.colors.surface};
   }
 `;
 
@@ -3276,10 +3410,11 @@ const GridStep = styled.div<{ isCurrent: boolean }>`
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 32px;
-  padding: 0 8px;
+  min-height: 32px;
+  padding: 6px 8px;
   border-radius: ${ds.radii.md};
   font-size: 13px;
+  line-height: 1.3;
   background: ${(p) => (p.isCurrent ? ds.colors.accentMuted : "transparent")};
   color: ${(p) => (p.isCurrent ? ds.colors.textPrimary : ds.colors.textMuted)};
 `;
@@ -3288,6 +3423,7 @@ const GridStepNumber = styled.span`
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   width: 18px;
   height: 18px;
   border-radius: 50%;

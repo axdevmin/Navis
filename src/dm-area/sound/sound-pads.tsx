@@ -135,10 +135,14 @@ export const SoundPads = (props: {
           type="search"
           value={search}
           placeholder={
-            usage === "ambience" ? "Chercher une ambiance" : "Chercher un effet"
+            usage === "ambience"
+              ? "Chercher une ambiance"
+              : "Chercher un bruitage"
           }
           aria-label={
-            usage === "ambience" ? "Chercher une ambiance" : "Chercher un effet"
+            usage === "ambience"
+              ? "Chercher une ambiance"
+              : "Chercher un bruitage"
           }
           onChange={(ev) => {
             if (!isSearching) setHeight(listRef.current?.offsetHeight ?? 0);

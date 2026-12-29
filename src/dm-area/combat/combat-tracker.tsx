@@ -1,5 +1,4 @@
 import * as React from "react";
-import { useConfirmationDialog } from "../../hooks/use-confirmation-dialog";
 import {
   ConditionIcon,
   ConditionToggleGrid,
@@ -11,10 +10,9 @@ import { useFragment, useMutation } from "relay-hooks";
 import styled from "@emotion/styled/macro";
 import { ds } from "../../design-system";
 import * as Icon from "../../feather-icons";
-import { controlBase } from "../../ui";
-import { ToggleRow } from "../../token-inspector";
 import { HitPointsEditor } from "./hit-points-editor";
 import { ConditionTimers } from "./condition-timers";
+import { InitiativeField } from "./initiative-field";
 import { Stepper } from "../../stepper";
 import { getTurnName, groupTurns, moveTurn } from "../../combat-groups";
 import { MAX_COPIES } from "../../../server/combat-turns";
@@ -33,7 +31,6 @@ import {
 import { combatTracker_MapFragment$key } from "./__generated__/combatTracker_MapFragment.graphql";
 import { combatTracker_ReorderMutation } from "./__generated__/combatTracker_ReorderMutation.graphql";
 import { combatTracker_RemoveParticipantMutation } from "./__generated__/combatTracker_RemoveParticipantMutation.graphql";
-import { combatTracker_EndMutation } from "./__generated__/combatTracker_EndMutation.graphql";
 import { combatTracker_UpdateParticipantMutation } from "./__generated__/combatTracker_UpdateParticipantMutation.graphql";
 import { combatTracker_AddParticipantMutation } from "./__generated__/combatTracker_AddParticipantMutation.graphql";
 
@@ -106,17 +103,6 @@ const RemoveParticipantMutation = graphql`
   }
 `;
 
-const EndMutation = graphql`
-  mutation combatTracker_EndMutation($input: CombatEndInput!) {
-    combatEnd(input: $input) {
-      updatedMap {
-        id
-        ...combatTracker_MapFragment
-      }
-    }
-  }
-`;
-
 const UpdateParticipantMutation = graphql`
   mutation combatTracker_UpdateParticipantMutation(
     $input: CombatUpdateParticipantInput!
@@ -148,38 +134,6 @@ const Panel = styled.div`
   flex-direction: column;
   height: 100%;
   font-family: ${ds.font.sans};
-`;
-
-const Header = styled.div`
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-  padding: 8px 8px 8px 16px;
-  color: ${ds.colors.textPrimary};
-  font-size: 13px;
-  font-weight: 600;
-
-  > span {
-    flex: 1;
-  }
-`;
-
-const HeaderButton = styled.button<{ isDanger?: boolean }>`
-  ${controlBase}
-
-  &:hover {
-    color: ${(p) => (p.isDanger ? ds.colors.danger : ds.colors.textPrimary)};
-    background: ${(p) =>
-      p.isDanger ? ds.colors.dangerMuted : ds.colors.hover};
-  }
-`;
-
-const Setting = styled.div`
-  flex-shrink: 0;
-  padding: 4px 16px;
-  border-top: 1px solid ${ds.colors.border};
-  font-size: 13px;
 `;
 
 const AddForm = styled.div`
@@ -420,37 +374,6 @@ const NameInput = styled.input`
   }
 `;
 
-const InitiativeInput = styled.input`
-  flex-shrink: 0;
-  width: 30px;
-  height: 26px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: ${ds.radii.sm};
-  outline: none;
-  background: transparent;
-  color: ${ds.colors.textSecondary};
-  font-family: ${ds.font.sans};
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-
-  &::placeholder {
-    color: ${ds.colors.accent};
-    font-weight: 600;
-  }
-
-  &:hover {
-    background: ${ds.colors.hover};
-  }
-
-  &:focus {
-    border-color: ${ds.colors.accentBorder};
-    background: ${ds.colors.surface};
-    color: ${ds.colors.textPrimary};
-  }
-`;
-
 const HitPointsText = styled.button`
   flex-shrink: 0;
   height: 26px;
@@ -510,39 +433,6 @@ const RowActions = styled.div`
   }
 `;
 
-/** L'initiative d'un participant, ou d'un groupe ; « ? » : on l'attend. */
-const InitiativeField = (props: {
-  participant: {
-    readonly initiative: number;
-    readonly isInitiativePending: boolean;
-  };
-  label: string;
-  onChange: (initiative: number) => void;
-}) => {
-  const { initiative, isInitiativePending } = props.participant;
-  const shown = isInitiativePending ? "" : String(initiative);
-  return (
-    <InitiativeInput
-      // change de valeur quand le serveur la change
-      key={shown}
-      defaultValue={shown}
-      placeholder="?"
-      inputMode="numeric"
-      title={isInitiativePending ? "Initiative attendue" : "Initiative"}
-      aria-label={`Initiative de ${props.label}`}
-      onFocus={(ev) => ev.target.select()}
-      onKeyDown={(ev) => {
-        if (ev.key === "Enter") ev.currentTarget.blur();
-      }}
-      onBlur={(ev) => {
-        const next = parseInt(ev.target.value, 10);
-        if (Number.isNaN(next)) ev.target.value = shown;
-        else if (String(next) !== shown) props.onChange(next);
-      }}
-    />
-  );
-};
-
 /** Ceux qui jouent au même tour, réunis dans un même cadre. */
 const Group = styled.div<{ isCurrent: boolean }>`
   border: 1px solid
@@ -587,10 +477,12 @@ export const CombatTracker = (props: {
   /** Participant déplié : ses points de vie et ses états. */
   expandedId: string | null;
   setExpandedId: (participantId: string | null) => void;
+  /** Le formulaire d'ajout est ouvert. */
+  isAdding: boolean;
+  stopAdding: () => void;
 }): React.ReactElement | null => {
   const map = useFragment(CombatTrackerMapFragment, props.map);
   const [dragOverId, setDragOverId] = React.useState<string | null>(null);
-  const [isAdding, setIsAdding] = React.useState(false);
   const [newName, setNewName] = React.useState("");
   const [newCopies, setNewCopies] = React.useState(1);
   const [newFaction, setNewFaction] = React.useState<CombatFaction>("neutral");
@@ -612,7 +504,6 @@ export const CombatTracker = (props: {
     useMutation<combatTracker_RemoveParticipantMutation>(
       RemoveParticipantMutation
     );
-  const [endCombat] = useMutation<combatTracker_EndMutation>(EndMutation);
   const [updateParticipant] =
     useMutation<combatTracker_UpdateParticipantMutation>(
       UpdateParticipantMutation
@@ -621,10 +512,7 @@ export const CombatTracker = (props: {
     AddParticipantMutation
   );
 
-  const [confirmDialogNode, showDialog] = useConfirmationDialog();
-
   const combat = map.combat;
-  const mapId = map.id;
 
   // garde le participant dont c'est le tour au milieu de la liste
   const listRef = React.useRef<HTMLDivElement | null>(null);
@@ -652,13 +540,6 @@ export const CombatTracker = (props: {
   }
 
   const { participants } = combat;
-  // les PV des héros sont toujours visibles, ceux des autres au choix du MJ
-  const secretHitPoints = participants.filter(
-    (participant) => participant.faction !== "hero" && participant.hpMax != null
-  );
-  const hiddenHitPoints = secretHitPoints.filter((p) => !p.showHpToPlayers);
-  const shownHitPoints = secretHitPoints.filter((p) => p.showHpToPlayers);
-
   const moveParticipant = (draggedId: string, targetId: string) => {
     const reordered = moveTurn(participants, draggedId, targetId);
     if (reordered === null) return;
@@ -705,33 +586,7 @@ export const CombatTracker = (props: {
 
   return (
     <Panel>
-      <Header>
-        <span>Ordre du tour</span>
-        <HeaderButton
-          type="button"
-          aria-expanded={isAdding}
-          onClick={() => setIsAdding((value) => !value)}
-        >
-          <Icon.Plus boxSize="14px" />
-          Ajouter
-        </HeaderButton>
-        <HeaderButton
-          type="button"
-          isDanger
-          onClick={() =>
-            showDialog({
-              header: "Terminer le combat",
-              body: "L'ordre d'initiative et la manche en cours seront perdus.",
-              confirmButtonText: "Terminer le combat",
-              onConfirm: () =>
-                endCombat({ variables: { input: { mapId: map.id } } }),
-            })
-          }
-        >
-          Terminer
-        </HeaderButton>
-      </Header>
-      {isAdding ? (
+      {props.isAdding ? (
         <AddForm onClick={(ev) => ev.stopPropagation()}>
           <AddFormInput
             autoFocus
@@ -743,7 +598,7 @@ export const CombatTracker = (props: {
                 ev.preventDefault();
                 submitNewParticipant();
               } else if (ev.key === "Escape") {
-                setIsAdding(false);
+                props.stopAdding();
               }
             }}
           />
@@ -1111,30 +966,6 @@ export const CombatTracker = (props: {
           })
         )}
       </List>
-      {hiddenHitPoints.length > 0 || shownHitPoints.length > 0 ? (
-        <Setting>
-          <ToggleRow
-            label="Montrer les PV des ennemis aux joueurs"
-            checked={hiddenHitPoints.length === 0}
-            onChange={(showHpToPlayers) => {
-              for (const participant of showHpToPlayers
-                ? hiddenHitPoints
-                : shownHitPoints) {
-                updateParticipant({
-                  variables: {
-                    input: {
-                      mapId: map.id,
-                      participantId: participant.id,
-                      showHpToPlayers,
-                    },
-                  },
-                });
-              }
-            }}
-          />
-        </Setting>
-      ) : null}
-      {confirmDialogNode}
     </Panel>
   );
 };

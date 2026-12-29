@@ -561,7 +561,7 @@ const SoundRow = (props: {
                 [
                   ["music", "Musique"],
                   ["ambience", "Ambiance"],
-                  ["effect", "Effet"],
+                  ["effect", "Bruitage"],
                 ] as const
               ).map(([usage, label]) => (
                 <Segment

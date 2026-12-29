@@ -102,3 +102,12 @@ export const getWikiImages = (
   }
   return Array.from(images).map(([src, title]) => ({ src, title }));
 };
+
+/** Les résumés s'appellent tous « Resumes » : c'est la séance qui les nomme. */
+export const getWikiHeading = (page: {
+  title: string;
+  parentTitle: string | null;
+}) =>
+  page.title === "Resumes" && page.parentTitle
+    ? { main: page.parentTitle, sub: "Résumés" }
+    : { main: page.title, sub: page.parentTitle };

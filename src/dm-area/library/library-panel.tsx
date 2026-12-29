@@ -28,7 +28,7 @@ type Props = {
   getDropPoint: () => [number, number];
 };
 
-/** Onglet « Bibliothèque » du panneau du MJ, à côté de la carte. */
+/** La bibliothèque dans « Ajouter », à côté de la carte. */
 export const LibraryPanel = (props: Props): React.ReactElement => {
   const [isExpanded, setIsExpanded] = React.useState(false);
   const close = () => setIsExpanded(false);

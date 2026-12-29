@@ -17,11 +17,11 @@ export const useWikiRequest = () => {
 };
 
 /**
- * Charge `path`, en ignorant la réponse si on a demandé autre chose depuis.
+ * Charge `path` (`null` : rien à charger), en ignorant la réponse si on a demandé autre chose depuis.
  * Changer `revision` recharge sans repasser par l'état « loading ».
  */
 export const useWiki = <T>(
-  path: string,
+  path: string | null,
   { delay = 0, revision = 0 }: { delay?: number; revision?: number } = {}
 ): Loadable<T> => {
   const request = useWikiRequest();
@@ -32,6 +32,7 @@ export const useWiki = <T>(
     const controller = new AbortController();
     if (loadedPathRef.current !== path) setState({ status: "loading" });
     loadedPathRef.current = path;
+    if (path === null) return;
     const timer = setTimeout(() => {
       request<T>(path, { signal: controller.signal }).then(
         (data) => {

@@ -5,14 +5,22 @@ import { ReactRelayContext } from "relay-hooks";
 import { useLiveQuery } from "../hooks/use-live-query";
 import styled from "@emotion/styled/macro";
 import { ds } from "../design-system";
-import { controlBase, floatingSurface, Kbd } from "../ui";
+import { controlBase, floatingSurface, MOD_KEY } from "../ui";
 import * as Icon from "../feather-icons";
 import { IsDungeonMasterContext } from "../is-dungeon-master-context";
 import { LazyLoadedMapView } from "../lazy-loaded-map-view";
 import { usePersistedState } from "../hooks/use-persisted-state";
+import { useOnClickOutside } from "../hooks/use-on-click-outside";
 import { useWindowDimensions } from "../hooks/use-window-dimensions";
-import { DOCK_WIDTH } from "./dm-dock";
 import { PlayerConnection } from "./player-connection";
+import { PresenceDetails, usePresence } from "./dm-presence";
+import {
+  describeAudience,
+  getPlayersStatus,
+  PlayersStatus,
+  ShownMap,
+  SyncMode,
+} from "./players-status";
 import type { SharedWithPlayers } from "../splash-share-image";
 import { WikiText } from "../wiki-text";
 import { playersScreen_ActiveMapQuery } from "./__generated__/playersScreen_ActiveMapQuery.graphql";
@@ -61,32 +69,33 @@ const SharedOverlay = (props: {
   </Overlay>
 );
 
-/**
- * Comment le brouillard arrive chez les joueurs :
- *  - "direct" : chaque modification est envoyée aussitôt (si la carte est
- *    projetée) ;
- *  - "manual" : rien ne part tant que le MJ n'a pas cliqué sur « Envoyer ».
- * Tokens visibles, météo, combat et dés sont toujours en direct.
- */
-export type SyncMode = "direct" | "manual";
+/** En dessous de cette place, la vignette mangerait la barre du haut. */
+const MIN_WIDTH_FOR_THUMBNAIL = 900;
 
-/** En dessous de cette place, l'aperçu mangerait la carte. */
-const MIN_WIDTH_FOR_PREVIEW = 900;
-/** En dessous, il toucherait les onglets du panneau de droite. */
-const MIN_HEIGHT_FOR_PREVIEW = 740;
-
-const usePreviewState = () =>
-  usePersistedState<"show" | "hidden">("dmPlayersPreview", {
-    encode: (value) => value,
-    decode: (value) => (value === "hidden" ? "hidden" : "show"),
+const usePinnedState = () =>
+  usePersistedState<boolean>("dmPlayersPreviewPinned", {
+    encode: (value) => (value ? "pinned" : ""),
+    decode: (value) => value === "pinned",
   });
 
-/** Tout ce qui concerne ce que voient les joueurs, au même endroit. */
+/** Garde le rendu en direct, quel que soit le cadre qui le montre. */
+const LiveFrame = ({ node }: { node: HTMLElement }) => {
+  const ref = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    ref.current!.appendChild(node);
+  }, [node]);
+  return <Fill ref={ref} />;
+};
+
+const ACTIONS = {
+  send: { short: "Envoyer", long: "Envoyer aux joueurs" },
+  project: { short: "Projeter", long: "Projeter cette carte" },
+};
+
+/** Tout ce qui concerne ce que voient les joueurs, dans la barre du haut. */
 export const PlayersScreen = (props: {
   password: string;
-  isDockOpen: boolean;
-  /** Les joueurs voient : cette carte, une autre, ou aucune. */
-  shown: "this" | "other" | "none";
+  shown: ShownMap;
   /** null : inconnu, la page vient de s'ouvrir. */
   hasUnsentFog: boolean | null;
   isSending: boolean;
@@ -94,174 +103,270 @@ export const PlayersScreen = (props: {
   shared: SharedWithPlayers | null;
   syncMode: SyncMode;
   changeSyncMode: (mode: SyncMode) => void;
-  send: () => void;
+  /** null : la carte du MJ est cachée, il n'y a rien à envoyer d'ici. */
+  send: (() => void) | null;
   stop: () => void;
+  /** Là où épingler l'aperçu, sur la carte du MJ. */
+  pinHost: HTMLElement | null;
 }): React.ReactElement => {
-  const [previewState, setPreviewState] = usePreviewState();
-  const [isEnlarged, setIsEnlarged] = React.useState(false);
   const { shared } = props;
-  const { width, height } = useWindowDimensions();
-  const canPreview =
-    width - (props.isDockOpen ? DOCK_WIDTH : 0) >= MIN_WIDTH_FOR_PREVIEW &&
-    height >= MIN_HEIGHT_FOR_PREVIEW &&
-    (props.shown !== "none" || shared !== null);
-  const isPreviewShown = canPreview && previewState === "show";
+  const presence = usePresence();
+  const [isPinned, setIsPinned] = usePinnedState();
+  const [isOpen, setIsOpen] = React.useState(false);
+  const [isEnlarged, setIsEnlarged] = React.useState(false);
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  useOnClickOutside(containerRef, () => setIsOpen(false));
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const listener = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setIsOpen(false);
+    };
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, [isOpen]);
 
-  const isUpToDate =
-    props.shown === "this" &&
-    (props.hasUnsentFog === false ||
-      (props.syncMode === "direct" && props.hasUnsentFog !== true));
+  const { width } = useWindowDimensions();
+  const hasPreview = props.shown !== "none" || shared !== null;
+  // sur un téléphone, il cacherait la moitié de la carte
+  const pinHost = width > 720 ? props.pinHost : null;
+  const isPinShown = isPinned && hasPreview && pinHost !== null;
+  // épinglé sur la carte, l'aperçu en dit plus que la vignette
+  const hasThumbnail =
+    hasPreview && !isPinShown && width >= MIN_WIDTH_FOR_THUMBNAIL;
+  // une seule carte est dessinée : elle va au plus grand des cadres ouverts
+  const place = isEnlarged
+    ? "large"
+    : isPinShown
+    ? "pin"
+    : isOpen && hasPreview
+    ? "popup"
+    : hasThumbnail
+    ? "thumbnail"
+    : null;
+  const [node] = React.useState(() => {
+    const element = document.createElement("div");
+    element.style.cssText = "position: absolute; inset: 0;";
+    return element;
+  });
+  const hasLiveMap = place !== null && props.shown !== "none";
+  const renderLiveMap = (frame: typeof place) =>
+    place === frame && hasLiveMap ? <LiveFrame node={node} /> : null;
 
-  const status =
-    props.shown === "none"
-      ? "Les joueurs ne voient aucune carte."
-      : props.shown === "other"
-      ? "Les joueurs voient une autre carte."
-      : props.hasUnsentFog === true
-      ? "Brouillard modifié, pas encore envoyé."
-      : isUpToDate
-      ? "Les joueurs voient la même chose que vous."
-      : "Les joueurs voient cette carte.";
+  const status = getPlayersStatus({
+    shown: props.shown,
+    hasUnsentFog: props.hasUnsentFog,
+    syncMode: props.syncMode,
+    sharedTitle: shared?.title ?? null,
+    audience: presence
+      ? describeAudience(presence.boards, presence.players.length)
+      : null,
+  });
+  const action = props.send && status.action ? ACTIONS[status.action] : null;
+  const enlargeButton = (
+    <PreviewButton
+      type="button"
+      title="Agrandir"
+      aria-label="Agrandir l'écran des joueurs"
+      onClick={() => {
+        setIsOpen(false);
+        setIsEnlarged(true);
+      }}
+    >
+      <Icon.Maximize boxSize="14px" />
+    </PreviewButton>
+  );
 
   return (
-    <Card aria-label="Écran des joueurs">
-      <Header>
-        <Icon.Eye boxSize="16px" />
-        <span>Écran des joueurs</span>
-        {isPreviewShown ? (
-          <IconButton
-            type="button"
-            title="Agrandir"
-            aria-label="Agrandir l'écran des joueurs"
-            onClick={() => setIsEnlarged(true)}
-          >
-            <Icon.Maximize boxSize="14px" />
-          </IconButton>
-        ) : null}
-        {canPreview ? (
-          <IconButton
-            type="button"
-            title={isPreviewShown ? "Replier l'aperçu" : "Voir l'aperçu"}
-            aria-label={isPreviewShown ? "Replier l'aperçu" : "Voir l'aperçu"}
-            aria-expanded={isPreviewShown}
-            onClick={() => setPreviewState(isPreviewShown ? "hidden" : "show")}
-          >
-            {isPreviewShown ? (
-              <Icon.ChevronDown boxSize="16px" />
-            ) : (
-              <Icon.ChevronUp boxSize="16px" />
-            )}
-          </IconButton>
-        ) : null}
-      </Header>
-      {isPreviewShown ? (
-        <Preview>
-          {isEnlarged ? null : (
-            <PlayerConnection password={props.password}>
-              <LivePlayersMap />
-            </PlayerConnection>
-          )}
-          {shared ? <SharedOverlay shared={shared} /> : null}
-        </Preview>
-      ) : null}
-      <Footer>
-        {shared ? (
-          <SharedRow role="status">
-            {isPreviewShown ? null : shared.imageUrl ? (
-              <img src={shared.imageUrl} alt="" />
-            ) : (
-              <Icon.FileText boxSize="16px" />
-            )}
-            <div>
-              <strong>{shared.title}</strong>
-              <span>Par-dessus la carte des joueurs</span>
-            </div>
-            <button type="button" onClick={shared.dismiss}>
-              Retirer
-            </button>
-          </SharedRow>
-        ) : null}
-        {/* « ils voient cette carte » serait faux : elle est recouverte */}
-        {shared && props.shown === "this" && !props.hasUnsentFog ? null : (
-          <Status role="status">
-            <Dot
-              tone={
-                props.shown === "none"
-                  ? "off"
-                  : isUpToDate
-                  ? "live"
-                  : props.shown === "other" || props.hasUnsentFog
-                  ? "warning"
-                  : "live"
-              }
-            />
-            {status}
-          </Status>
-        )}
-        {isUpToDate ? null : (
-          <SendButton
-            type="button"
-            onClick={props.send}
-            disabled={props.isSending}
-          >
-            <Icon.Send boxSize="16px" />
-            {props.isSending
-              ? "Envoi…"
-              : props.shown === "this"
-              ? "Envoyer aux joueurs"
-              : "Projeter cette carte"}
-            <Kbd keys={["mod", "S"]} onAccent />
-          </SendButton>
-        )}
-        <Row>
-          <Switch role="radiogroup" aria-label="Envoi du brouillard">
-            {(
-              [
-                [
-                  "direct",
-                  "Direct",
-                  "Chaque modification du brouillard part aussitôt chez les joueurs",
-                ],
-                [
-                  "manual",
-                  "Manuel",
-                  "Le brouillard ne part que lorsque vous cliquez sur Envoyer",
-                ],
-              ] as const
-            ).map(([mode, label, title]) => (
-              <SwitchOption
-                key={mode}
-                type="button"
-                role="radio"
-                aria-checked={props.syncMode === mode}
-                title={title}
-                onClick={() => props.changeSyncMode(mode)}
-              >
-                {label}
-              </SwitchOption>
-            ))}
-          </Switch>
-          {props.shown !== "none" ? (
-            <StopButton
+    <Container ref={containerRef}>
+      {shared || action ? (
+        <Actions>
+          {shared ? (
+            <BarButton
               type="button"
-              onClick={props.stop}
-              title="Les joueurs ne verront plus de carte"
+              onClick={shared.dismiss}
+              title={`Retirer « ${shared.title} » de l'écran des joueurs`}
+              aria-label="Retirer ce qui est montré aux joueurs"
             >
-              <Icon.Pause boxSize="14px" />
-              Arrêter
-            </StopButton>
+              <Icon.X boxSize="16px" />
+              <span>Retirer</span>
+            </BarButton>
           ) : null}
-        </Row>
-      </Footer>
+          {action && props.send ? (
+            <BarButton
+              type="button"
+              isPrimary
+              onClick={props.send}
+              disabled={props.isSending}
+              title={`${action.long} (${MOD_KEY} S)`}
+              aria-label={action.long}
+            >
+              <Icon.Send boxSize="16px" />
+              <span>{props.isSending ? "Envoi…" : action.short}</span>
+            </BarButton>
+          ) : null}
+        </Actions>
+      ) : null}
+      <Trigger
+        type="button"
+        aria-expanded={isOpen}
+        aria-label={`Écran des joueurs : ${status.label}`}
+        title={status.sentence}
+        onClick={() => setIsOpen((value) => !value)}
+      >
+        {hasThumbnail ? (
+          <Thumbnail>
+            {renderLiveMap("thumbnail") ?? <Icon.Eye boxSize="16px" />}
+            {shared ? (
+              shared.imageUrl ? (
+                <img src={shared.imageUrl} alt="" />
+              ) : (
+                <span>
+                  <Icon.FileText boxSize="16px" />
+                </span>
+              )
+            ) : null}
+          </Thumbnail>
+        ) : (
+          <Icon.Eye boxSize="18px" />
+        )}
+        <TriggerText hasAction={action !== null || shared !== null}>
+          <strong>Écran des joueurs</strong>
+          <span role="status">
+            <Dot tone={status.tone} />
+            <span>{status.label}</span>
+          </span>
+        </TriggerText>
+        <Dot tone={status.tone} data-alone />
+      </Trigger>
+      {isOpen ? (
+        <Popup role="dialog" aria-label="Écran des joueurs">
+          {hasPreview && !isPinShown ? (
+            <Preview>
+              {renderLiveMap("popup")}
+              {shared ? <SharedOverlay shared={shared} /> : null}
+              <PreviewButtons>
+                {pinHost ? (
+                  <PreviewButton
+                    type="button"
+                    title="Garder l'aperçu sur la carte"
+                    aria-label="Garder l'aperçu sur la carte"
+                    onClick={() => {
+                      setIsPinned(true);
+                      setIsOpen(false);
+                    }}
+                  >
+                    <Icon.Pin boxSize="14px" />
+                  </PreviewButton>
+                ) : null}
+                {enlargeButton}
+              </PreviewButtons>
+            </Preview>
+          ) : null}
+          <Section>
+            <Line>
+              <Status>
+                <Dot tone={status.tone} />
+                {status.sentence}
+              </Status>
+              {status.isUncertain && props.send ? (
+                <SmallButton
+                  type="button"
+                  onClick={props.send}
+                  disabled={props.isSending}
+                  title={`Envoyer le brouillard (${MOD_KEY} S)`}
+                >
+                  <Icon.Send boxSize="14px" />
+                  Envoyer
+                </SmallButton>
+              ) : null}
+            </Line>
+            <Line>
+              <span>Envoi du brouillard</span>
+              <Switch role="radiogroup" aria-label="Envoi du brouillard">
+                {(
+                  [
+                    [
+                      "direct",
+                      "Direct",
+                      "Chaque modification du brouillard part aussitôt chez les joueurs",
+                    ],
+                    [
+                      "manual",
+                      "Manuel",
+                      "Le brouillard ne part que lorsque vous cliquez sur Envoyer",
+                    ],
+                  ] as const
+                ).map(([mode, label, title]) => (
+                  <SwitchOption
+                    key={mode}
+                    type="button"
+                    role="radio"
+                    aria-checked={props.syncMode === mode}
+                    title={title}
+                    onClick={() => props.changeSyncMode(mode)}
+                  >
+                    {label}
+                  </SwitchOption>
+                ))}
+              </Switch>
+            </Line>
+          </Section>
+          {presence ? (
+            <Section>
+              <PresenceDetails presence={presence} />
+            </Section>
+          ) : null}
+          {props.shown !== "none" ? (
+            <Section>
+              <StopButton
+                type="button"
+                onClick={props.stop}
+                title="Les joueurs ne verront plus de carte"
+              >
+                <Icon.Pause boxSize="14px" />
+                Ne plus rien montrer
+              </StopButton>
+            </Section>
+          ) : null}
+        </Popup>
+      ) : null}
+      {isPinShown && pinHost
+        ? ReactDOM.createPortal(
+            <Pinned aria-label="Aperçu de l'écran des joueurs">
+              <Preview>
+                {renderLiveMap("pin")}
+                {shared ? <SharedOverlay shared={shared} /> : null}
+                <PreviewButtons>
+                  {enlargeButton}
+                  <PreviewButton
+                    type="button"
+                    title="Retirer l'aperçu de la carte"
+                    aria-label="Retirer l'aperçu de la carte"
+                    onClick={() => setIsPinned(false)}
+                  >
+                    <Icon.X boxSize="14px" />
+                  </PreviewButton>
+                </PreviewButtons>
+              </Preview>
+            </Pinned>,
+            pinHost
+          )
+        : null}
       {isEnlarged ? (
         <Enlarged title="Écran des joueurs" close={() => setIsEnlarged(false)}>
-          <PlayerConnection password={props.password}>
-            <LivePlayersMap />
-          </PlayerConnection>
+          {renderLiveMap("large")}
           {shared ? <SharedOverlay shared={shared} isLarge /> : null}
         </Enlarged>
       ) : null}
-    </Card>
+      {hasLiveMap
+        ? ReactDOM.createPortal(
+            <PlayerConnection password={props.password}>
+              <LivePlayersMap />
+            </PlayerConnection>,
+            node
+          )
+        : null}
+    </Container>
   );
 };
 
@@ -296,7 +401,198 @@ export const Enlarged = (props: {
   );
 };
 
-const Card = styled.section`
+const Container = styled.div`
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+
+  /* le panneau s'aligne alors sur la barre entière */
+  @media (max-width: 720px) {
+    position: static;
+  }
+`;
+
+const Actions = styled.div`
+  display: flex;
+  gap: 6px;
+
+  /* plus de place en haut : sous le pouce, au-dessus de la barre de son */
+  @media (max-width: 720px) {
+    position: fixed;
+    right: 12px;
+    bottom: calc(var(--sound-bar-height, 0px) + 12px);
+
+    /* ce qui s'ouvre couvre alors toute la carte */
+    [data-dock] &,
+    body:has([data-toolbar-popup="menu"], #sound-sheet) & {
+      display: none;
+    }
+  }
+`;
+
+const BarButton = styled.button<{ isPrimary?: boolean }>`
+  ${controlBase}
+  height: 36px;
+  padding: 0 14px;
+  background: ${(p) =>
+    p.isPrimary ? ds.colors.accent : ds.colors.surfaceActive};
+  color: ${(p) => (p.isPrimary ? ds.colors.onAccent : ds.colors.textPrimary)};
+  font-weight: 600;
+
+  &:hover {
+    background: ${(p) =>
+      p.isPrimary ? ds.colors.accentHover : ds.colors.surfaceActive};
+    color: ${(p) => (p.isPrimary ? ds.colors.onAccent : ds.colors.textPrimary)};
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: progress;
+  }
+
+  @media (max-width: 820px) {
+    width: 40px;
+    height: 40px;
+    justify-content: center;
+    padding: 0;
+
+    > span {
+      display: none;
+    }
+  }
+
+  @media (max-width: 720px) {
+    width: 46px;
+    height: 46px;
+    box-shadow: ${ds.shadows.lg};
+  }
+`;
+
+const Trigger = styled.button`
+  ${controlBase}
+  position: relative;
+  gap: 10px;
+  height: 44px;
+  padding: 0 10px 0 6px;
+  text-align: left;
+
+  &[aria-expanded="true"] {
+    background: ${ds.colors.selected};
+  }
+
+  /* la pastille seule ne sert que là où le texte n'a pas la place */
+  > [data-alone] {
+    display: none;
+  }
+
+  @media (max-width: 1000px) {
+    min-width: 40px;
+    justify-content: center;
+    padding: 0 6px;
+
+    > [data-alone] {
+      position: absolute;
+      top: 7px;
+      right: 4px;
+      display: block;
+      box-shadow: 0 0 0 2px ${ds.colors.surface};
+    }
+  }
+`;
+
+const Thumbnail = styled.span`
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 60px;
+  height: 34px;
+  overflow: hidden;
+  border-radius: ${ds.radii.sm};
+  background: #000;
+  color: ${ds.colors.textSecondary};
+  pointer-events: none;
+  --animation-toggle-visibility: hidden;
+
+  > img,
+  > span {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  > span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0, 0, 0, 0.7);
+    color: ${ds.colors.accent};
+  }
+`;
+
+const TriggerText = styled.span<{ hasAction: boolean }>`
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.3;
+
+  > strong {
+    color: ${ds.colors.textPrimary};
+    font-weight: 600;
+  }
+
+  > span {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 400;
+  }
+
+  > span > span:last-of-type {
+    max-width: 176px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  @media (max-width: 1240px) {
+    > strong {
+      display: none;
+    }
+
+    /* le bouton d'à côté dit déjà ce qu'il y a à faire */
+    ${(p) => (p.hasAction ? "display: none;" : "")}
+  }
+
+  @media (max-width: 1000px) {
+    display: none;
+  }
+`;
+
+const Popup = styled.div`
+  ${floatingSurface}
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 100;
+  width: 380px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 80px);
+  overflow: hidden auto;
+  background: ${ds.colors.surface};
+
+  @media (max-width: 720px) {
+    top: calc(100% + 8px);
+    right: 12px;
+  }
+`;
+
+const Pinned = styled.section`
   ${floatingSurface}
   position: absolute;
   right: calc(12px + var(--dock-width, 0px));
@@ -307,26 +603,31 @@ const Card = styled.section`
   overflow: hidden;
 `;
 
-const Header = styled.div`
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 6px 0 12px;
-  font-size: 13px;
-  font-weight: 600;
-
-  > span {
-    flex: 1;
-  }
+const Fill = styled.div`
+  position: absolute;
+  inset: 0;
 `;
 
-const IconButton = styled.button`
+const PreviewButtons = styled.div`
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 4px;
+  pointer-events: auto;
+`;
+
+const PreviewButton = styled.button`
   ${controlBase}
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
   padding: 0;
+  background: ${ds.colors.glass};
+  color: ${ds.colors.textPrimary};
+
+  &:hover {
+    background: ${ds.colors.surfaceActive};
+  }
 `;
 
 const Preview = styled.div`
@@ -376,68 +677,34 @@ const OverlayText = styled.div<{ isLarge: boolean }>`
   }
 `;
 
-const SharedRow = styled.div`
-  display: flex;
-  align-items: center;
-  gap: 10px;
-
-  > img {
-    flex-shrink: 0;
-    width: 48px;
-    height: 34px;
-    object-fit: cover;
-    border-radius: ${ds.radii.sm};
-  }
-
-  > div {
-    flex: 1;
-    min-width: 0;
-  }
-
-  strong,
-  span {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  strong {
-    color: ${ds.colors.accent};
-    font-size: 13px;
-    font-weight: 600;
-  }
-
-  span {
-    color: ${ds.colors.textSecondary};
-    font-size: 12px;
-  }
-
-  > button {
-    ${controlBase}
-    flex-shrink: 0;
-    height: 30px;
-    background: ${ds.colors.hover};
-    color: ${ds.colors.textPrimary};
-  }
-`;
-
-const Footer = styled.div`
+const Section = styled.div`
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 10px 12px 12px;
+  padding: 12px 14px;
+  font-size: 13px;
+
+  & + & {
+    border-top: 1px solid ${ds.colors.border};
+  }
+`;
+
+const Line = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
 `;
 
 const Status = styled.div`
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
-  color: ${ds.colors.textSecondary};
+  color: ${ds.colors.textPrimary};
 `;
 
-const Dot = styled.span<{ tone: "live" | "warning" | "off" }>`
+const Dot = styled.span<{ tone: PlayersStatus["tone"] }>`
   flex-shrink: 0;
   width: 7px;
   height: 7px;
@@ -445,34 +712,18 @@ const Dot = styled.span<{ tone: "live" | "warning" | "off" }>`
   background: ${(p) =>
     p.tone === "live"
       ? ds.colors.success
+      : p.tone === "shared"
+      ? ds.colors.accent
       : p.tone === "warning"
       ? ds.colors.warning
       : ds.colors.textMuted};
 `;
 
-const SendButton = styled.button`
+const SmallButton = styled.button`
   ${controlBase}
-  height: 40px;
-  justify-content: center;
-  background: ${ds.colors.accent};
-  color: ${ds.colors.onAccent};
-  font-weight: 600;
-
-  &:hover {
-    background: ${ds.colors.accentHover};
-    color: ${ds.colors.onAccent};
-  }
-
-  &:disabled {
-    opacity: 0.6;
-    cursor: progress;
-  }
-`;
-
-const Row = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-shrink: 0;
+  background: ${ds.colors.hover};
+  color: ${ds.colors.textPrimary};
 `;
 
 const Switch = styled.div`
@@ -498,8 +749,11 @@ const SwitchOption = styled.button`
 
 const StopButton = styled.button`
   ${controlBase}
-  height: 30px;
-  font-size: 12px;
+  justify-content: center;
+  width: 100%;
+  height: 36px;
+  background: ${ds.colors.hover};
+  color: ${ds.colors.textPrimary};
 `;
 
 const Backdrop = styled.div`

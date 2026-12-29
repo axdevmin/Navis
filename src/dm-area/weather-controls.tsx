@@ -120,7 +120,7 @@ export const getWeatherPatchForType = (
 const Container = styled.div`
   padding: 12px;
   width: 340px;
-  max-width: calc(100vw - 24px);
+  max-width: calc(100vw - var(--rail-width, 0px) - 26px);
   display: flex;
   flex-direction: column;
   gap: 12px;

@@ -798,6 +798,21 @@ export const EyeOff = createIcon({
     boxSize: "30px",
   },
 });
+export const Pin = createIcon({
+  displayName: "Pin",
+  viewBox: "0 0 24 24",
+  path: (
+    <path d="M12 17v5M5 17h14v-1.76a2 2 0 00-1.11-1.79l-1.78-.9A2 2 0 0115 10.76V6h1a2 2 0 000-4H8a2 2 0 000 4h1v4.76a2 2 0 01-1.11 1.79l-1.78.9A2 2 0 005 15.24z" />
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});
 export const Eye = createIcon({
   displayName: "Eye",
   viewBox: "0 0 24 24",

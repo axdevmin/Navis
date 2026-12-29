@@ -102,11 +102,9 @@ type TokenPartial = Omit<Partial<MapTokenEntity>, "id">;
 const LoadedMapDiv = styled.div`
   display: flex;
   height: 100vh;
+  /* sur téléphone, la barre d'adresse va et vient */
+  height: 100dvh;
   background-color: black;
-  /* Mobile Chrome 100vh issue with address bar */
-  @media screen and (max-width: 580px) and (-webkit-min-device-pixel-ratio: 0) {
-    height: calc(100vh - 56px);
-  }
 `;
 
 const DmAreaTokenAddManyMutation = graphql`

@@ -96,13 +96,13 @@ const CHANNEL_LABELS: Record<string, string> = {
   music: "Musique",
   weather: "Météo",
   ambience: "Ambiances",
-  effects: "Effets",
+  effects: "Bruitages",
 };
 
 const SECTIONS = [
   { id: "ambience", label: "Ambiances", icon: Icon.Wind },
   { id: "music", label: "Musique", icon: Icon.Music },
-  { id: "effect", label: "Effets", icon: Icon.Burst },
+  { id: "effect", label: "Bruitages", icon: Icon.Burst },
 ] as const;
 export type SoundSection = typeof SECTIONS[number]["id"];
 
@@ -539,7 +539,7 @@ const Volumes = (props: {
     <BarMenu
       id="sound-volumes"
       label="Volumes par type de son"
-      title="Musique, météo, ambiances, effets"
+      title="Musique, météo, ambiances, bruitages"
       wrap={(button) => (
         <Master>{renderChannel("master", "Volume général", button)}</Master>
       )}
@@ -549,7 +549,7 @@ const Volumes = (props: {
         renderChannel(name, label)
       )}
       <ToggleRow
-        label="Baisser la musique pendant un effet"
+        label="Baisser la musique pendant un bruitage"
         checked={props.isDucking}
         onChange={(isDucking) => change({ isDucking })}
       />
@@ -768,7 +768,7 @@ const Sheet = styled.section`
   flex-direction: column;
   gap: 14px;
   --free: calc(100% - 24px - var(--dock-width, 0px));
-  /* à côté de « Écran des joueurs » tant qu'il reste assez de largeur */
+  /* à côté de l'aperçu épinglé tant qu'il reste assez de largeur */
   width: min(680px, max(var(--free) - 300px, min(560px, var(--free))));
   /* l'ordre du tour reste visible et cliquable au-dessus */
   max-height: calc(100% - var(--sound-bar-height) - 88px);

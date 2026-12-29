@@ -2277,6 +2277,8 @@ export type MapControlInterface = {
     center: () => void;
     zoomIn: () => void;
     zoomOut: () => void;
+    /** Amène un point (coordonnées image) à l'écran, s'il n'y est pas. */
+    reveal: (point: Vector2D) => void;
   };
   getContext: () => SharedMapToolState;
 };
@@ -2649,6 +2651,17 @@ const MapViewRenderer = (props: {
             set({
               scale: [scale[0] / 1.1, scale[1] / 1.1, 1],
             });
+          },
+          reveal: (point) => {
+            const [scale] = spring.scale.get();
+            const [offsetX, offsetY] = spring.position.get();
+            const [x, y] =
+              toolContext.helper.imageCoordinatesToThreePoint(point);
+            const isShown =
+              Math.abs(x * scale + offsetX) < viewport.width * 0.4 &&
+              Math.abs(y * scale + offsetY) < viewport.height * 0.4;
+            if (isShown) return;
+            set({ position: [-x * scale, -y * scale, 0] });
           },
         },
         getContext: () => toolContext,

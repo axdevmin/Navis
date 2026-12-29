@@ -2,7 +2,8 @@ import * as React from "react";
 import styled from "@emotion/styled/macro";
 import * as Icon from "../../feather-icons";
 import { ds } from "../../design-system";
-import { controlBase, floatingSurface } from "../../ui";
+import { controlBase, Kbd } from "../../ui";
+import { openCommandPalette } from "../command-palette";
 import { buildApiUrl, buildUrl } from "../../public-url";
 import { useShareTextAction } from "../../hooks/use-share-text-action";
 import { WikiText } from "../../wiki-text";
@@ -11,12 +12,23 @@ import {
   LIBRARY_CHARACTER_DRAG_TYPE,
   LibraryCharacterDragPayload,
 } from "../library/library-character-drag-type";
-import { getWikiImages, getWikiParts, WikiPart } from "./wiki-parts";
+import {
+  getWikiHeading,
+  getWikiImages,
+  getWikiParts,
+  WikiPart,
+} from "./wiki-parts";
 import { useWiki, useWikiRequest } from "./use-wiki";
 import { useAddWikiCharacter, WikiCharacter } from "./use-add-wiki-character";
 
 /** Ouvre le panneau sur l'espace Navis (bouton du panneau Notes). */
 export const OPEN_WIKI_SPACE_EVENT = "navis:open-wiki-space";
+
+export type WikiSearch = {
+  isConfigured: boolean;
+  address: string | null;
+  results: SearchResult[];
+};
 
 type SearchResult = {
   id: string;
@@ -41,25 +53,15 @@ type WikiDocument = {
   sessionImages: WikiImage[];
 };
 
-const SEARCH_DELAY_MS = 300;
-
-/** Les résumés s'appellent tous « Resumes » : c'est la séance qui les nomme. */
-const getHeading = (page: { title: string; parentTitle: string | null }) =>
-  page.title === "Resumes" && page.parentTitle
-    ? { main: page.parentTitle, sub: "Résumés" }
-    : { main: page.title, sub: page.parentTitle };
-
 /** Où en est la lecture du wiki, pour la retrouver en rouvrant le panneau. */
 export const useWikiState = () => {
-  const [query, setQuery] = React.useState("");
   const [tab, setTab] = React.useState<Tab>("summaries");
   const [history, setHistory] = React.useState<string[]>([]);
   const showSpace = React.useCallback(() => {
-    setQuery("");
     setTab("space");
     setHistory([]);
   }, []);
-  return { query, setQuery, tab, setTab, history, setHistory, showSpace };
+  return { tab, setTab, history, setHistory, showSpace };
 };
 
 type Tab = "summaries" | "characters" | "space";
@@ -76,7 +78,7 @@ type Board = ReturnType<typeof useAddWikiCharacter> & {
   notice: string | null;
 };
 
-/** Recherche du MJ dans le wiki, et projection d'un passage aux joueurs. */
+/** Le wiki du MJ, et la projection d'un passage aux joueurs. */
 export const WikiPanel = (props: {
   mapId: string;
   getDropPoint: () => [number, number];
@@ -114,16 +116,13 @@ export const WikiPanel = (props: {
         }}
       >
         {history.length === 0 ? (
-          <Search
+          <Home
             mapId={props.mapId}
-            query={props.state.query}
-            setQuery={props.state.setQuery}
             tab={props.state.tab}
             setTab={props.state.setTab}
             board={board}
             onOpen={(id) => setHistory([id])}
             onOpenImages={setGallery}
-            close={props.close}
           />
         ) : (
           <Page
@@ -133,7 +132,6 @@ export const WikiPanel = (props: {
             onOpen={(id) => setHistory((ids) => [...ids, id])}
             onOpenImages={setGallery}
             onBack={() => setHistory((ids) => ids.slice(0, -1))}
-            close={props.close}
           />
         )}
         {gallery ? (
@@ -357,44 +355,31 @@ const ImageStrip = (props: {
 
 const PAGE_IMAGES = 12;
 
-const Search = (props: {
+const Home = (props: {
   mapId: string;
-  query: string;
-  setQuery: (query: string) => void;
   tab: Tab;
   setTab: (tab: Tab) => void;
   board: Board;
   onOpen: (id: string) => void;
   onOpenImages: (gallery: Gallery) => void;
-  close: () => void;
 }) => {
-  const query = props.query.trim();
-  const state = useWiki<{
-    isConfigured: boolean;
-    address: string | null;
-    results: SearchResult[];
-  }>(`/search?query=${encodeURIComponent(query)}`, {
-    delay: query === "" ? 0 : SEARCH_DELAY_MS,
-  });
+  // sans rien demander, le serveur rend les derniers résumés de séance
+  const state = useWiki<WikiSearch>("/search?query=");
   const isConfigured = state.status !== "done" || state.data.isConfigured;
 
   return (
     <>
       <Header>
-        <Icon.Search boxSize="16px" />
-        <Input
-          autoFocus
-          value={props.query}
-          onChange={(ev) => props.setQuery(ev.target.value)}
-          placeholder="Chercher un PNJ, un lieu, une séance…"
-          aria-label="Chercher dans le wiki"
-          spellCheck={false}
-        />
+        <SearchButton type="button" onClick={openCommandPalette}>
+          <Icon.Search boxSize="16px" />
+          Chercher un PNJ, un lieu, une séance…
+          <Kbd keys={["mod", "K"]} />
+        </SearchButton>
         {state.status === "done" && state.data.address ? (
           <OutlineLink href={state.data.address} title="Ouvrir Outline" />
         ) : null}
       </Header>
-      {query === "" && isConfigured ? (
+      {isConfigured ? (
         <Tabs role="tablist">
           {TABS.map((tab) => (
             <TabButton
@@ -409,12 +394,12 @@ const Search = (props: {
         </Tabs>
       ) : null}
       <Body>
-        {query === "" && isConfigured && props.tab === "characters" ? (
+        {isConfigured && props.tab === "characters" ? (
           <Characters board={props.board} onOpen={props.onOpen} />
-        ) : query === "" && isConfigured && props.tab === "space" ? (
+        ) : isConfigured && props.tab === "space" ? (
           <Space mapId={props.mapId} onOpen={props.onOpen} />
         ) : state.status === "loading" ? (
-          <Hint>Recherche…</Hint>
+          <Hint>Chargement…</Hint>
         ) : state.status === "error" ? (
           <Hint role="alert">{state.message}</Hint>
         ) : !state.data.isConfigured ? (
@@ -423,15 +408,11 @@ const Search = (props: {
             OUTLINE_CLE_API à la configuration du serveur.
           </Hint>
         ) : state.data.results.length === 0 ? (
-          <Hint>
-            {query === ""
-              ? "Aucun résumé de séance pour l'instant."
-              : `Rien dans le wiki pour « ${query} ».`}
-          </Hint>
+          <Hint>Aucun résumé de séance pour l'instant.</Hint>
         ) : (
           <>
             {state.data.results.map((result) => {
-              const { main, sub } = getHeading(result);
+              const { main, sub } = getWikiHeading(result);
               return (
                 <div key={result.id}>
                   <Result onClick={() => props.onOpen(result.id)}>
@@ -470,7 +451,6 @@ const Page = (props: {
   onOpen: (id: string) => void;
   onOpenImages: (gallery: Gallery) => void;
   onBack: () => void;
-  close: () => void;
 }) => {
   const state = useWiki<WikiDocument>(
     `/documents/${encodeURIComponent(props.id)}`
@@ -482,7 +462,7 @@ const Page = (props: {
     () => (page ? getWikiParts(page.markdown) : []),
     [page]
   );
-  const heading = page ? getHeading(page) : null;
+  const heading = page ? getWikiHeading(page) : null;
   const character = props.board.characters.find(({ id }) => id === page?.id);
 
   const openImage = React.useCallback(
@@ -594,14 +574,6 @@ const Header = styled.div`
     flex-shrink: 0;
     color: ${ds.colors.textMuted};
   }
-
-  &:focus-within {
-    border-bottom-color: ${ds.colors.accent};
-  }
-
-  &:focus-within > svg {
-    color: ${ds.colors.accent};
-  }
 `;
 
 const HeaderTitle = styled.div`
@@ -619,22 +591,16 @@ const Muted = styled.span`
   color: ${ds.colors.textMuted};
 `;
 
-const Input = styled.input`
+const SearchButton = styled.button`
+  ${controlBase}
   flex: 1;
   min-width: 0;
-  height: 28px;
-  border: none;
-  /* le cadre de focus est sur toute la ligne de recherche */
-  &&&:focus-visible {
-    outline: none !important;
-  }
-  background: transparent;
-  color: ${ds.colors.textPrimary};
-  font-family: ${ds.font.sans};
-  font-size: 14px;
+  overflow: hidden;
+  background: ${ds.colors.hover};
+  font-weight: 400;
 
-  &::placeholder {
-    color: ${ds.colors.textMuted};
+  > span {
+    margin-left: auto;
   }
 `;
 

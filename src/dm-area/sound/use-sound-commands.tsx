@@ -16,7 +16,7 @@ const Query = graphql`
   }
 `;
 
-const GROUP = "Lancer un son";
+const GROUP = "Sons";
 
 /** Chaque ambiance et chaque effet au clavier : « pluie », Entrée. */
 export const useSoundCommands = (
@@ -28,7 +28,8 @@ export const useSoundCommands = (
     () => [
       ...(moods ?? []).map(({ id, name }) => ({
         id: `mood:${id}`,
-        title: `Ambiance prête : ${name}`,
+        title: name,
+        detail: "Lancer l'ambiance prête",
         group: GROUP,
         isSearchOnly: true,
         icon: <Icon.Music boxSize="16px" />,
@@ -38,22 +39,24 @@ export const useSoundCommands = (
       })),
       ...BUILTIN_AMBIENCES.map(({ id, label, words }) => ({
         id: `ambience:${id}`,
-        title: `Ajouter l'ambiance : ${label}`,
+        title: label,
+        detail: "Ajouter l'ambiance",
         group: GROUP,
         isSearchOnly: true,
         icon: <Icon.Wind boxSize="16px" />,
-        keywords: `bruit ${words ?? ""}`,
+        keywords: `ambiance bruit ${words ?? ""}`,
         run: () => {
           change({ ambience: { sound: id, isOn: true } });
         },
       })),
       ...BUILTIN_EFFECTS.map(({ id, label, words }) => ({
         id: `effect:${id}`,
-        title: `Effet : ${label}`,
+        title: label,
+        detail: "Jouer le bruitage",
         group: GROUP,
         isSearchOnly: true,
         icon: <Icon.Burst boxSize="16px" />,
-        keywords: `bruit jouer ${words ?? ""}`,
+        keywords: `bruitage effet jouer ${words ?? ""}`,
         run: () => {
           change({ effect: id });
         },

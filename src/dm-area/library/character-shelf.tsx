@@ -43,10 +43,7 @@ import {
 } from "./__generated__/characterShelf_Query.graphql";
 import { characterShelf_CreateMutation } from "./__generated__/characterShelf_CreateMutation.graphql";
 import { characterShelf_DeleteMutation } from "./__generated__/characterShelf_DeleteMutation.graphql";
-import {
-  characterShelf_AddToMapMutation,
-  characterShelf_AddToMapMutationVariables,
-} from "./__generated__/characterShelf_AddToMapMutation.graphql";
+import { usePlaceToken } from "./use-place-token";
 
 const Query = graphql`
   query characterShelf_Query {
@@ -84,16 +81,7 @@ const DeleteMutation = graphql`
   }
 `;
 
-const AddToMapMutation = graphql`
-  mutation characterShelf_AddToMapMutation($input: MapTokenAddManyInput!) {
-    mapTokenAddMany(input: $input)
-  }
-`;
-
 type Character = characterShelf_QueryResponse["libraryCharacters"][number];
-type NewToken =
-  characterShelf_AddToMapMutationVariables["input"]["tokens"][number];
-
 /** Modèles fournis avec Navis : ni héros ni ennemis du MJ. */
 const PRESETS_FILTER = "presets";
 
@@ -118,8 +106,7 @@ export const CharacterShelf = (props: {
   );
   const [deleteCharacter] =
     useMutation<characterShelf_DeleteMutation>(DeleteMutation);
-  const [addToMap] =
-    useMutation<characterShelf_AddToMapMutation>(AddToMapMutation);
+  const placeToken = usePlaceToken(props);
   const [dialogNode, showDialog] = useConfirmationDialog();
 
   const [search, setSearch] = React.useState("");
@@ -129,15 +116,10 @@ export const CharacterShelf = (props: {
 
   const refresh = () => retry(undefined, { fetchPolicy: "network-only" });
   const [copies, setCopies] = React.useState(1);
-  const place = (token: Omit<NewToken, "x" | "y">) => {
+  const place = (token: Parameters<typeof placeToken>[0]) => {
     setCopies(1);
-    const [x, y] = props.getDropPoint();
     setActionError(null);
-    addToMap({
-      variables: {
-        input: { mapId: props.mapId, tokens: [{ ...token, x, y }] },
-      },
-    }).catch((err) => {
+    placeToken(token).catch((err) => {
       console.error(err);
       setActionError("Le token n'a pas pu être posé sur la carte.");
     });
@@ -220,13 +202,8 @@ export const CharacterShelf = (props: {
                   place({
                     copies: character.faction === "hero" ? 1 : copies,
                     color: character.color,
-                    rotation: 0,
                     label: character.name,
-                    isVisibleForPlayers: false,
-                    isMovableByPlayers: false,
-                    isLocked: false,
                     tokenType: getLibraryTokenType(character.faction),
-                    isAlive: true,
                     imageUrl: character.tokenImage?.url ?? null,
                   })
                 }
@@ -277,16 +254,11 @@ export const CharacterShelf = (props: {
                     place({
                       copies,
                       color: preset.color,
-                      rotation: 0,
                       label: preset.label,
-                      isVisibleForPlayers: false,
-                      isMovableByPlayers: false,
-                      isLocked: false,
                       tokenType: preset.tokenType,
-                      isAlive: true,
                       imageUrl: preset.imageUrl,
-                      lightType: preset.lightType ?? null,
-                      lightRadius: preset.lightRadius ?? null,
+                      lightType: preset.lightType,
+                      lightRadius: preset.lightRadius,
                     })
                   }
                 />

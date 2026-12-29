@@ -6,11 +6,13 @@ import { ds } from "../../design-system";
 import { controlBase, floatingSurface } from "../../ui";
 import { ConditionIcon, resolveConditions } from "../../token-conditions";
 import * as Icon from "../../feather-icons";
+import { MenuItem, MenuSeparator, MoreMenu } from "../more-menu";
 import { CombatLayout, CombatStrip } from "../../combat-strip";
 import { useSelectedItems, useSelectToken } from "../../shared-token-state";
 import { combatBar_MapFragment$key } from "./__generated__/combatBar_MapFragment.graphql";
 import { combatBar_FinishInitiativeMutation } from "./__generated__/combatBar_FinishInitiativeMutation.graphql";
 import { combatBar_NextTurnMutation } from "./__generated__/combatBar_NextTurnMutation.graphql";
+import { combatBar_ShowHitPointsMutation } from "./__generated__/combatBar_ShowHitPointsMutation.graphql";
 import { combatBar_PreviousTurnMutation } from "./__generated__/combatBar_PreviousTurnMutation.graphql";
 
 const CombatBarMapFragment = graphql`
@@ -24,6 +26,9 @@ const CombatBarMapFragment = graphql`
         name
         tokenId
         isInitiativePending
+        faction
+        hpMax
+        showHpToPlayers
       }
       expirations {
         participantId
@@ -70,6 +75,19 @@ const FinishInitiativeMutation = graphql`
   }
 `;
 
+const ShowHitPointsMutation = graphql`
+  mutation combatBar_ShowHitPointsMutation(
+    $input: CombatUpdateParticipantInput!
+  ) {
+    combatUpdateParticipant(input: $input) {
+      updatedMap {
+        id
+        ...combatBar_MapFragment
+      }
+    }
+  }
+`;
+
 const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable ||
@@ -80,7 +98,7 @@ const isTyping = (target: EventTarget | null) =>
 const usesArrowKeys = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   target.closest(
-    "[role=slider], [role=tablist], [role=radiogroup], [role=dialog]"
+    "[role=slider], [role=tablist], [role=radiogroup], [role=dialog], [role=menu]"
   ) !== null;
 
 /** Ordre du tour au-dessus de la carte du MJ, avec le passage du tour. */
@@ -90,6 +108,9 @@ export const CombatBar = (props: {
   onSelectParticipant: (participantId: string) => void;
   layout: CombatLayout;
   onChangeLayout: (layout: CombatLayout) => void;
+  /** Ouvre l'ordre du tour, avec le formulaire d'ajout ou non. */
+  openOrder: (options: { isAdding: boolean }) => void;
+  end: () => void;
 }): React.ReactElement | null => {
   const map = useFragment(CombatBarMapFragment, props.map);
   const { isActive } = map.combat;
@@ -99,6 +120,9 @@ export const CombatBar = (props: {
     useMutation<combatBar_PreviousTurnMutation>(PreviousTurnMutation);
   const [finishInitiative] = useMutation<combatBar_FinishInitiativeMutation>(
     FinishInitiativeMutation
+  );
+  const [showHitPoints] = useMutation<combatBar_ShowHitPointsMutation>(
+    ShowHitPointsMutation
   );
   const selectToken = useSelectToken();
   const [selectedItems] = useSelectedItems();
@@ -130,6 +154,85 @@ export const CombatBar = (props: {
   const pending = map.combat.participants
     .filter((participant) => participant.isInitiativePending)
     .map((participant) => participant.name);
+  // les PV des héros sont toujours visibles, ceux des autres au choix du MJ
+  const enemies = map.combat.participants.filter(
+    (participant) => participant.faction !== "hero" && participant.hpMax != null
+  );
+  const areEnemyHitPointsShown = enemies.every(
+    (participant) => participant.showHpToPlayers
+  );
+
+  const menu = (
+    <MoreMenu label="Régler le combat">
+      {(close) => (
+        <div role="menu" aria-label="Régler le combat">
+          <MenuItem
+            icon={<Icon.Plus />}
+            onClick={() => {
+              close();
+              props.openOrder({ isAdding: true });
+            }}
+          >
+            Ajouter un participant
+          </MenuItem>
+          <MenuItem
+            icon={<Icon.Swords />}
+            onClick={() => {
+              close();
+              props.openOrder({ isAdding: false });
+            }}
+          >
+            Changer l'ordre du tour
+          </MenuItem>
+          <MenuItem
+            icon={props.layout === "list" ? <Icon.Columns /> : <Icon.List />}
+            onClick={() => {
+              close();
+              props.onChangeLayout(props.layout === "list" ? "strip" : "list");
+            }}
+          >
+            {props.layout === "list"
+              ? "Afficher en bande"
+              : "Afficher en liste"}
+          </MenuItem>
+          {enemies.length > 0 ? (
+            <MenuItem
+              icon={<Icon.Eye />}
+              isChecked={areEnemyHitPointsShown}
+              onClick={() => {
+                const showHpToPlayers = !areEnemyHitPointsShown;
+                for (const enemy of enemies) {
+                  if (enemy.showHpToPlayers === showHpToPlayers) continue;
+                  showHitPoints({
+                    variables: {
+                      input: {
+                        mapId,
+                        participantId: enemy.id,
+                        showHpToPlayers,
+                      },
+                    },
+                  });
+                }
+              }}
+            >
+              Montrer les PV des ennemis
+            </MenuItem>
+          ) : null}
+          <MenuSeparator />
+          <MenuItem
+            icon={<Icon.X />}
+            isDanger
+            onClick={() => {
+              close();
+              props.end();
+            }}
+          >
+            Terminer le combat
+          </MenuItem>
+        </div>
+      )}
+    </MoreMenu>
+  );
 
   return (
     <Container>
@@ -137,7 +240,6 @@ export const CombatBar = (props: {
         map={map}
         showInitiative
         layout={props.layout}
-        onChangeLayout={props.onChangeLayout}
         selectedId={selected?.id ?? null}
         onSelect={({ id, tokenId }) => {
           if (tokenId === null || !selectToken(tokenId)) {
@@ -147,11 +249,12 @@ export const CombatBar = (props: {
       >
         {map.combat.isWaitingInitiative ? (
           <TurnButtons>
+            {menu}
             <NextButton
               type="button"
               title={`On attend ${pending.join(
                 ", "
-              )}. Leur résultat se note aussi dans l'onglet Combat.`}
+              )}. Leur résultat se note aussi dans l'ordre du tour.`}
               onClick={() =>
                 finishInitiative({ variables: { input: { mapId } } })
               }
@@ -162,6 +265,7 @@ export const CombatBar = (props: {
           </TurnButtons>
         ) : (
           <TurnButtons>
+            {menu}
             <PreviousButton
               type="button"
               title="Tour précédent (←)"
@@ -173,9 +277,10 @@ export const CombatBar = (props: {
             <NextButton
               type="button"
               title="Tour suivant (→)"
+              aria-label="Tour suivant"
               onClick={() => nextTurn({ variables: { input: { mapId } } })}
             >
-              Tour suivant
+              <NextLabel>Tour suivant</NextLabel>
               <Icon.ChevronRight boxSize="16px" />
             </NextButton>
           </TurnButtons>
@@ -218,6 +323,12 @@ const Container = styled.div`
 
   > * {
     min-height: 0;
+  }
+
+  /* son menu passe par-dessus les états terminés */
+  > :first-child {
+    position: relative;
+    z-index: 1;
   }
 
   [data-layout="list"] > & {
@@ -288,5 +399,14 @@ const NextButton = styled.button`
   &:hover {
     background: ${ds.colors.accentHover};
     color: ${ds.colors.onAccent};
+  }
+`;
+
+/** Sur téléphone, la place va à ceux qui jouent. */
+const NextLabel = styled.span`
+  @media (max-width: 480px) {
+    [data-layout="strip"] & {
+      display: none;
+    }
   }
 `;
