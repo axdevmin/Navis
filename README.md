@@ -76,7 +76,7 @@ Détails complets : [`FEATURES.md`](FEATURES.md)
 | **BDD**          | SQLite3 v6                                                         |
 | **Templating**   | LiquidJS (macros de dés)                                           |
 | **Audio**        | Howler.js                                                          |
-| **Docker**       | Multi-stage (Node 20-bullseye)                                     |
+| **Docker**       | Multi-stage (Node 20-bookworm)                                     |
 
 ---
 

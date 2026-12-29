@@ -1,4 +1,6 @@
-FROM node:20-bullseye as dependency-builder
+# Debian 12 partout : les paquets de Debian 11 (bullseye), en fin de vie,
+# disparaissent peu à peu de ses serveurs, ffmpeg et le compilateur compris.
+FROM node:20-bookworm as dependency-builder
 
 WORKDIR /usr/src/build
 
@@ -23,9 +25,6 @@ FROM dependency-builder as production-dependency-builder
 RUN npm prune --production
 
 
-# Debian 12 : le dépôt de sécurité de Debian 11 (bullseye), en fin de vie, ne
-# sert plus ffmpeg ni ses dépendances. Les modules compilés plus haut sur
-# Debian 11 y tournent : une glibc plus récente accepte les anciens.
 FROM node:20-bookworm as final
 
 # Create app directory
