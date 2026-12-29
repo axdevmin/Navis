@@ -46,7 +46,51 @@ const download = async (
   }
 };
 
-/** Un lieu enregistré, qui tourne sans raccord à partir d'un point au hasard. */
+const START_ATTEMPTS = 24;
+/** Durée jugée : le fondu d'arrivée en masque la première moitié. */
+const HEARD_SECONDS = 1.5;
+/** Un point sur vingt suffit à juger d'un niveau. */
+const LEVEL_STEP = 20;
+
+const getPower = (samples: Float32Array, from: number, to: number) => {
+  let sum = 0;
+  let count = 0;
+  for (let i = Math.floor(from); i < Math.min(to, samples.length); i++) {
+    if (i % LEVEL_STEP !== 0) continue;
+    sum += samples[i] * samples[i];
+    count++;
+  }
+  return count === 0 ? 0 : sum / count;
+};
+
+/**
+ * Où commencer une boucle : au hasard, mais là où l'on entend quelque chose.
+ * Sinon, cliquer sur « Pas » pendant qu'il s'arrête semblerait ne rien faire.
+ */
+export const pickLoopStart = (
+  buffer: Pick<AudioBuffer, "sampleRate" | "getChannelData">,
+  seconds: number,
+  random: () => number = Math.random
+): number => {
+  const samples = buffer.getChannelData(0);
+  const measure = (from: number, length: number) =>
+    getPower(
+      samples,
+      from * buffer.sampleRate,
+      (from + length) * buffer.sampleRate
+    );
+  const usual = measure(LOOP_EDGE_SECONDS, seconds);
+  let best = { start: LOOP_EDGE_SECONDS, power: -1 };
+  for (let attempt = 0; attempt < START_ATTEMPTS; attempt++) {
+    const start = LOOP_EDGE_SECONDS + random() * seconds;
+    const power = measure(start, HEARD_SECONDS);
+    if (power >= usual / 2) return start;
+    if (power > best.power) best = { start, power };
+  }
+  return best.start;
+};
+
+/** Un lieu enregistré, qui tourne sans raccord. */
 export const loopRecording = (ctx: BaseAudioContext, name: string): Voice => {
   const output = ctx.createGain();
   output.gain.value = 0;
@@ -67,7 +111,7 @@ export const loopRecording = (ctx: BaseAudioContext, name: string): Voice => {
       const at = ctx.currentTime;
       output.gain.setValueAtTime(0, at);
       output.gain.linearRampToValueAtTime(1, at + ARRIVAL_FADE_SECONDS);
-      source.start(at, LOOP_EDGE_SECONDS + Math.random() * seconds);
+      source.start(at, pickLoopStart(buffer, seconds));
     })
     .catch(console.error);
   return {
