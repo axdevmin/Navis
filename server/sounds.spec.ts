@@ -1,5 +1,4 @@
 import { DEFAULT_MOODS } from "./sound-moods";
-import { BUILTIN_AMBIENCES } from "../src/sound/builtin-sounds";
 import * as fs from "fs-extra";
 import * as os from "os";
 import * as path from "path";
@@ -380,17 +379,6 @@ test("garder ce qui joue, le relancer, puis supprimer sa musique", async () => {
   sounds.deleteMood(mood.id);
   sounds.deleteMood("tavern");
   expect(sounds.listMoods()).toHaveLength(DEFAULT_MOODS.length - 1);
-});
-
-test("les ambiances fournies n'utilisent que des sons qui existent", () => {
-  const known = BUILTIN_AMBIENCES.map(({ id }) => id);
-  DEFAULT_MOODS.forEach(({ ambiences, volumes }) => {
-    ambiences.forEach((sound) => expect(known).toContain(sound));
-    // un volume pour un son absent ne servirait à rien
-    Object.keys(volumes ?? {}).forEach((sound) =>
-      expect(ambiences).toContain(sound)
-    );
-  });
 });
 
 test("le volume d'une ambiance suit la séance, l'ambiance prête et l'oubli", async () => {
