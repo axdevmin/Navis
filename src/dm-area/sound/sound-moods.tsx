@@ -123,16 +123,23 @@ export const KeepMood = (props: {
 export const SoundMoods = (props: {
   moods: ReadonlyArray<Mood>;
   heard: { musicId: string | null; ambiences: ReadonlyArray<string> };
+  /** Les ambiances de la carte projetée, tant qu'elles sont arrêtées. */
+  ofMap: { title: string | null; ambiences: ReadonlyArray<string> } | null;
   getName: (sound: string) => string | null;
   change: ReturnType<typeof useSoundChange>;
 }): React.ReactElement => {
-  const { heard, change } = props;
+  const { heard, ofMap, getName, change } = props;
   const [isEditing, setIsEditing] = React.useState(false);
   const { save } = useSaveMood();
   const [mutateDelete] = useMutation<soundMoods_DeleteMutation>(DeleteMutation);
   const showError = useErrorToast();
   const [dialog, confirm] = useConfirmationDialog();
   const isSilent = heard.musicId === null && heard.ambiences.length === 0;
+  const describe = (sounds: ReadonlyArray<string | null>) =>
+    sounds
+      .map((sound) => (sound ? getName(sound) : null))
+      .filter(Boolean)
+      .join(", ");
 
   return (
     <FoldSection
@@ -218,12 +225,19 @@ export const SoundMoods = (props: {
         </EditList>
       ) : (
         <Grid>
+          {ofMap ? (
+            <Card
+              type="button"
+              title={`Relancer les ambiances de « ${ofMap.title ?? ""} »`}
+              onClick={() => change({ resumeMap: true })}
+            >
+              <strong>Reprendre</strong>
+              <small>{describe(ofMap.ambiences)}</small>
+            </Card>
+          ) : null}
           {props.moods.map((mood) => {
             const isOn = isMoodPlaying(mood, heard);
-            const content = [mood.musicId, ...mood.ambiences]
-              .map((sound) => (sound ? props.getName(sound) : null))
-              .filter(Boolean)
-              .join(", ");
+            const content = describe([mood.musicId, ...mood.ambiences]);
             return (
               <Card
                 key={mood.id}

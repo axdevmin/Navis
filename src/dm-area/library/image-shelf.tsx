@@ -18,6 +18,7 @@ import { useSplashShareImageAction } from "../../hooks/use-splash-share-image-ac
 import { FetchContext } from "../fetch-context";
 import { useErrorToast } from "../../hooks/use-error-toast";
 import { isVideoPath } from "./is-video-path";
+import type { ShelfSize } from "./expandable-shelf";
 import {
   AddButton,
   IconButton,
@@ -45,10 +46,8 @@ type Page = { list: Array<LibraryImage>; folders: Array<string> };
 const PAGE_SIZE = 20;
 const SEARCH_DELAY_MS = 200;
 
-export const ImageShelf = (props: {
-  isWide: boolean;
-  isBusyRef: React.MutableRefObject<boolean>;
-}): React.ReactElement => {
+/** Les images à montrer aux joueurs : portraits, lieux, indices. */
+export const ImageShelf = (props: ShelfSize): React.ReactElement => {
   const localFetch = React.useContext(FetchContext);
   const accessToken = useAccessToken();
   const getIsMounted = useGetIsMounted();
@@ -63,14 +62,6 @@ export const ImageShelf = (props: {
     null
   );
   const showErrorToast = useErrorToast();
-  const { isBusyRef } = props;
-  const isUploading = uploadProgress !== null;
-  React.useEffect(() => {
-    isBusyRef.current = isUploading;
-    return () => {
-      isBusyRef.current = false;
-    };
-  }, [isBusyRef, isUploading]);
   const [editedImage, setEditedImage] = React.useState<LibraryImage | null>(
     null
   );
@@ -144,7 +135,7 @@ export const ImageShelf = (props: {
         if (getIsMounted()) setUploadProgress(progress.fraction);
       },
     }).done;
-    // la fenêtre a pu être fermée entre-temps : l'envoi se termine quand même
+    // le carnet a pu être fermé entre-temps : l'envoi se termine quand même
     const fail = (message: string, err: unknown) => {
       if (getIsMounted()) setError(message);
       else showErrorToast(message)(err);
@@ -189,6 +180,7 @@ export const ImageShelf = (props: {
             Importer
           </AddButton>
         }
+        expand={props.expand}
         filters={[
           { id: null, label: "Toutes" },
           ...folders.map((name) => ({ id: name, label: name })),

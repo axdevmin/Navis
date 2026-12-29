@@ -839,6 +839,11 @@ type SoundState {
   """
   ambienceVolumes: [SoundVolume!]!
   effects: [PlayedEffect!]!
+
+  """
+  Celles de la carte projetée, même arrêtées (vide pour les joueurs).
+  """
+  mapAmbiences: [String!]!
   isWeatherOn: Boolean!
   isDucking: Boolean!
   output: SoundOutput!
@@ -1813,6 +1818,7 @@ input SoundChangeInput {
   effect: String
   stopEffect: String
   silence: Boolean
+  resumeMap: Boolean
   isWeatherOn: Boolean
   isDucking: Boolean
   output: SoundOutput

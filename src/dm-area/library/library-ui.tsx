@@ -34,6 +34,8 @@ export const LibraryTools = (props: {
   setSearch: (search: string) => void;
   placeholder: string;
   addButton: React.ReactNode;
+  /** Absent : le rayon est déjà en grand. */
+  expand?: () => void;
   filters: ReadonlyArray<{ id: string | null; label: string }>;
   filter: string | null;
   setFilter: (filter: string | null) => void;
@@ -48,6 +50,16 @@ export const LibraryTools = (props: {
         onChange={(ev) => props.setSearch(ev.target.value)}
       />
       {props.addButton}
+      {props.expand ? (
+        <IconButton
+          type="button"
+          title="Ouvrir en grand"
+          aria-label="Ouvrir en grand"
+          onClick={props.expand}
+        >
+          <Icon.Maximize boxSize="16px" />
+        </IconButton>
+      ) : null}
     </ToolsRow>
     {props.filters.length > 1 ? (
       <Filters role="group" aria-label="Filtrer">

@@ -24,6 +24,10 @@ import { soundBar_Query } from "./__generated__/soundBar_Query.graphql";
 
 const Query = graphql`
   query soundBar_Query @live {
+    activeMap {
+      id
+      title
+    }
     soundMoods {
       id
       name
@@ -48,6 +52,7 @@ const Query = graphql`
       output
       isTitleShown
       ambiences
+      mapAmbiences
       ambienceVolumes {
         sound
         volume
@@ -173,6 +178,8 @@ export const SoundBar = (props: {
   // un instant avant que tous ses champs n'arrivent ici
   const ambiences = state.ambiences ?? [];
   const mixer = state.mixer ?? [];
+  const mapAmbiences = state.mapAmbiences ?? [];
+  const liveTitle = data.activeMap?.title ?? null;
   const music = state.music ?? null;
   const library = (data.soundLibrary ?? []).map((item) => ({
     ...item,
@@ -286,10 +293,20 @@ export const SoundBar = (props: {
                   onPress={(sound) =>
                     change({ ambience: { sound, isOn: !isOn(sound) } })
                   }
+                  hint={
+                    liveTitle === null
+                      ? "Une ambiance tourne en fond jusqu'à ce que vous l'arrêtiez ; plusieurs se superposent."
+                      : `Les ambiances suivent la carte projetée. « ${liveTitle} » garde celles que vous lancez ici, et les retrouve quand vous y revenez.`
+                  }
                 >
                   <SoundMoods
                     moods={data.soundMoods ?? []}
                     heard={heard}
+                    ofMap={
+                      ambiences.length === 0 && mapAmbiences.length > 0
+                        ? { title: liveTitle, ambiences: mapAmbiences }
+                        : null
+                    }
                     getName={getName}
                     change={change}
                   />
@@ -323,6 +340,7 @@ export const SoundBar = (props: {
               <SoundPads
                 key="effect"
                 usage="effect"
+                hint="Un bruitage se joue une fois ; son bouton se remplit jusqu'à la fin du son."
                 mapId={mapId}
                 items={ofUsage("effect")}
                 runs={effectRuns}

@@ -87,7 +87,7 @@ export const LaunchMap = (props: {
       )}
       <Button.Primary big type="button" disabled={isLaunching} onClick={run}>
         <Icon.Play boxSize="16px" />
-        <span>{isLaunching ? "Lancement…" : "Lancer en direct"}</span>
+        <span>{isLaunching ? "Projection…" : "Projeter cette carte"}</span>
       </Button.Primary>
     </Container>
   );

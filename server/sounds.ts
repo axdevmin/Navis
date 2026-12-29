@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import * as fs from "fs-extra";
 import * as path from "path";
+import isEqual from "lodash/isEqual";
 import omit from "lodash/omit";
 import pick from "lodash/pick";
 import uniqBy from "lodash/uniqBy";
@@ -58,6 +59,9 @@ export type PlayedEffect = {
   /** Coupé avant sa fin : l'écran qui le joue l'arrête. */
   isStopped?: boolean;
 };
+
+/** Ce qui tourne sur une carte : elle le retrouve quand on la projette. */
+export type MapAmbience = Pick<SoundState, "ambiences" | "ambienceVolumes">;
 
 export type SoundState = {
   music: {
@@ -175,6 +179,8 @@ export type SoundChange = {
   stopEffect?: string;
   /** Couper musique, ambiances, bruitages et météo d'un coup. */
   silence?: boolean;
+  /** Relancer les ambiances de la carte projetée. */
+  resumeMap?: boolean;
   isWeatherOn?: boolean;
   isDucking?: boolean;
   output?: SoundOutput;
@@ -707,6 +713,63 @@ export class Sounds {
     if (musicId) await this.loadTracks(musicId);
   }
 
+  /** Les ambiances de cette carte, sans les sons retirés depuis. */
+  getMapAmbience(mapId: string | null): MapAmbience | null {
+    const saved = mapId ? this.settings.get("mapAmbiences")[mapId] : undefined;
+    if (!saved) return null;
+    const ambiences = renewSounds(saved.ambiences).filter(
+      (sound) => BUILTIN_SOUND.test(sound) || this.get(sound) !== null
+    );
+    if (ambiences.length === 0) return null;
+    const volumes = renewVolumes(saved.ambienceVolumes);
+    return { ambiences, ambienceVolumes: pick(volumes, ambiences) };
+  }
+
+  private withMapAmbience(
+    mapId: string,
+    { ambiences, ambienceVolumes }: MapAmbience
+  ): Record<string, MapAmbience> {
+    const others = omit(this.settings.get("mapAmbiences"), mapId);
+    if (ambiences.length === 0) return others;
+    const volumes = pick(ambienceVolumes, ambiences);
+    return { ...others, [mapId]: { ambiences, ambienceVolumes: volumes } };
+  }
+
+  /**
+   * Une autre carte est projetée : ses ambiances remplacent celles de la carte
+   * d'avant. La musique continue, elle n'appartient à aucune.
+   */
+  followMap(mapId: string | null, previousMapId: string | null) {
+    if (mapId === previousMapId) return;
+    const state = this.getState();
+    const kept = this.getMapAmbience(mapId);
+    // lancées avant de projeter, elles étaient pour cette carte ; ou elles
+    // tournaient déjà quand Navis ne les liait pas encore aux cartes
+    const owner = previousMapId ?? (kept ? null : mapId);
+    const mapAmbiences =
+      owner && state.ambiences.length > 0 && !this.getMapAmbience(owner)
+        ? this.withMapAmbience(owner, state)
+        : this.settings.get("mapAmbiences");
+    const isAdopted = owner !== null && owner === mapId;
+    this.settings.setMany({
+      mapAmbiences,
+      ...(isAdopted
+        ? null
+        : {
+            soundState: {
+              ...state,
+              ambiences: kept?.ambiences ?? [],
+              ambienceVolumes: {
+                ...omit(state.ambienceVolumes, kept?.ambiences ?? []),
+                ...kept?.ambienceVolumes,
+              },
+              changedAt: this.now(),
+            },
+          }),
+    });
+    this.onChange("Query.soundState");
+  }
+
   private forget(id: string) {
     const moods = this.listMoods();
     if (
@@ -860,6 +923,16 @@ export class Sounds {
         }
       }
     }
+    if (change.resumeMap) {
+      const kept = this.getMapAmbience(this.settings.get("currentMapId"));
+      if (kept) {
+        next.ambiences = kept.ambiences;
+        next.ambienceVolumes = {
+          ...omit(next.ambienceVolumes, kept.ambiences),
+          ...kept.ambienceVolumes,
+        };
+      }
+    }
     if (change.stopEffect !== undefined) {
       next.effects = stopEffects(next.effects, change.stopEffect);
     }
@@ -897,7 +970,21 @@ export class Sounds {
         },
       };
     }
-    this.settings.set("soundState", next);
+    const mapId = this.settings.get("currentMapId");
+    const isAmbienceKept =
+      mapId !== null &&
+      // « Tout arrêter » fait taire la table, la carte garde les siennes
+      !change.silence &&
+      !(
+        isEqual(next.ambiences, state.ambiences) &&
+        isEqual(next.ambienceVolumes, state.ambienceVolumes)
+      );
+    this.settings.setMany({
+      soundState: next,
+      ...(isAmbienceKept
+        ? { mapAmbiences: this.withMapAmbience(mapId!, next) }
+        : null),
+    });
     if (next.music !== state.music) this.follow();
     return this.getState();
   }

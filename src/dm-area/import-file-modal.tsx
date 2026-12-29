@@ -280,7 +280,7 @@ const ImageImportModal: React.FC<{
         setUploadState(null);
         if (result.type === "abort") return;
         if (result.type !== "success") {
-          setErrorMessage("L'import dans la bibliothèque a échoué.");
+          setErrorMessage("L'image n'a pas pu être importée.");
           return;
         }
         window.dispatchEvent(new Event(LIBRARY_IMAGES_CHANGED_EVENT));
@@ -356,7 +356,7 @@ const ImageImportModal: React.FC<{
               <Modal.ActionGroup>
                 <div>
                   <Button.Primary onClick={onClickImportMediaLibraryItem}>
-                    Ajouter à la bibliothèque
+                    Ajouter aux images
                   </Button.Primary>
                 </div>
                 <OrSeperator>ou</OrSeperator>

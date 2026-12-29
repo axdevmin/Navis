@@ -49,7 +49,7 @@ const mapForRole = (map, role) => {
   });
 };
 
-module.exports = ({ roleMiddleware, maps, settings, emitter }) => {
+module.exports = ({ roleMiddleware, maps, settings, sounds, emitter }) => {
   const router = express.Router();
 
   router.get("/map/:id/map", roleMiddleware.pc, (req, res) => {
@@ -242,7 +242,7 @@ module.exports = ({ roleMiddleware, maps, settings, emitter }) => {
             const previousMapId = settings.get("currentMapId");
             settings.set("currentMapId", map.id);
             const { isNewInSession } = await onMapProjected(
-              { settings, maps },
+              { settings, maps, sounds },
               map.id,
               previousMapId
             );

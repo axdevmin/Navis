@@ -115,6 +115,7 @@ const context = (role: string, characterName: string | null = null): any => ({
   session: { id: "u", role },
   user: { get: () => ({ id: "u", name: "Zoé", characterName }) },
   liveQueryStore: { invalidate: () => undefined },
+  sounds: { followMap: () => undefined },
   settings: new Settings({ dataDirectory: directory }),
 });
 

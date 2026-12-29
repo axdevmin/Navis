@@ -207,7 +207,9 @@ export const bootstrapServer = async (
       return;
     }
 
+    const previousMapId = settings.get("currentMapId");
     settings.set("currentMapId", mapId);
+    sounds.followMap(mapId, previousMapId);
     emitter.emit("invalidate", "Query.activeMap");
 
     res.json({
@@ -222,6 +224,7 @@ export const bootstrapServer = async (
     roleMiddleware,
     maps,
     settings,
+    sounds,
     emitter,
   });
   const { router: fileRouter } = createFilesRouter({

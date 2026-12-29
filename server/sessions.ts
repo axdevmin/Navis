@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import type { Maps } from "./maps";
 import type { Settings } from "./settings";
+import type { Sounds } from "./sounds";
 
 /** Séance en préparation ou en cours. Ses cartes : `sessionSceneIds`. */
 export type CurrentSession = {
@@ -104,14 +105,16 @@ export const deletePastSession = (settings: Settings, id: string) =>
   );
 
 /**
- * Une carte vient d'être montrée aux joueurs : elle compte pour la séance, et
- * les héros y arrivent comme ils étaient sur la précédente.
+ * Une carte vient d'être montrée aux joueurs : elle compte pour la séance, les
+ * héros y arrivent comme ils étaient sur la précédente, et ses ambiances
+ * remplacent les autres.
  */
 export const onMapProjected = async (
-  deps: { settings: Settings; maps: Maps },
+  deps: { settings: Settings; maps: Maps; sounds: Sounds },
   mapId: string,
   previousMapId: string | null
 ): Promise<{ isNewInSession: boolean }> => {
+  deps.sounds.followMap(mapId, previousMapId);
   await deps.maps.bringHeroes(previousMapId, mapId);
   const session = getCurrentSession(deps.settings);
   if (session.playedMapIds.includes(mapId)) return { isNewInSession: false };

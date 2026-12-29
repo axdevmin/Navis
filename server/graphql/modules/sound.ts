@@ -256,6 +256,10 @@ const getStateFor = (context: GraphQLContextType) => {
     ambiences: isSilent ? [] : state.ambiences,
     effects: isSilent ? [] : state.effects,
     isWeatherOn: !isSilent && state.isWeatherOn,
+    mapAmbiences: isDm
+      ? context.sounds.getMapAmbience(context.settings.get("currentMapId"))
+          ?.ambiences ?? []
+      : [],
   };
 };
 
@@ -287,6 +291,12 @@ const GraphQLSoundStateType = t.objectType<ReturnType<typeof getStateFor>>({
     t.field({
       name: "effects",
       type: t.NonNull(t.List(t.NonNull(GraphQLPlayedEffectType))),
+    }),
+    t.field({
+      name: "mapAmbiences",
+      description:
+        "Celles de la carte projetée, même arrêtées (vide pour les joueurs).",
+      type: t.NonNull(t.List(t.NonNull(t.String))),
     }),
     t.field({ name: "isWeatherOn", type: t.NonNull(t.Boolean) }),
     t.field({ name: "isDucking", type: t.NonNull(t.Boolean) }),
@@ -418,6 +428,7 @@ export const mutationFields = [
               effect: { type: t.String },
               stopEffect: { type: t.String },
               silence: { type: t.Boolean },
+              resumeMap: { type: t.Boolean },
               isWeatherOn: { type: t.Boolean },
               isDucking: { type: t.Boolean },
               output: { type: GraphQLSoundOutputEnum },
@@ -452,6 +463,7 @@ export const mutationFields = [
               effect: input.effect ?? undefined,
               stopEffect: input.stopEffect ?? undefined,
               silence: input.silence ?? undefined,
+              resumeMap: input.resumeMap ?? undefined,
               isWeatherOn: input.isWeatherOn ?? undefined,
               isDucking: input.isDucking ?? undefined,
               output: input.output ?? undefined,

@@ -296,9 +296,11 @@ const MapList = (props: {
                 />
               ) : null;
             })()}
-            {item.node.title}{" "}
-            {item.node.id === props.liveMapId ? "· en direct" : null}
+            {item.node.title}
             <MapInfo>
+              {item.node.id === props.liveMapId ? (
+                <Projected>Projetée · </Projected>
+              ) : null}
               {describeMap({
                 ...item.node,
                 // déjà dit par le filtre
@@ -320,6 +322,10 @@ const MapInfo = styled.span`
   font-size: 12px;
   font-weight: 400;
   text-overflow: ellipsis;
+`;
+
+const Projected = styled.span`
+  color: ${ds.colors.accent};
 `;
 
 const EmptyList = styled.p`

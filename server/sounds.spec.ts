@@ -34,10 +34,12 @@ let directory: string;
 let now: number;
 let answer: { status: number; title?: string };
 let sounds: Sounds;
+let settings: Settings;
 
-const createSounds = () =>
-  new Sounds({
-    settings: new Settings({ dataDirectory: directory }),
+const createSounds = () => {
+  settings = new Settings({ dataDirectory: directory });
+  return new Sounds({
+    settings,
     dataDirectory: directory,
     youTube: youTube as any,
     now: () => now,
@@ -47,6 +49,7 @@ const createSounds = () =>
       json: async () => ({ title: answer.title }),
     }),
   });
+};
 
 beforeEach(async () => {
   directory = await fs.mkdtemp(path.join(os.tmpdir(), "navis-sounds-"));
@@ -477,4 +480,103 @@ test("un son retiré de Navis est remplacé dans ce que le MJ avait gardé", () 
     ambiences: ["conversation"],
     ambienceVolumes: { conversation: 0.3 },
   });
+});
+
+/** Ce que fait le serveur quand le MJ projette une autre carte. */
+const project = (mapId: string | null) => {
+  const previousMapId = settings.get("currentMapId");
+  settings.set("currentMapId", mapId);
+  sounds.followMap(mapId, previousMapId);
+};
+const press = (sound: string, isOn = true) =>
+  sounds.change({ ambience: { sound, isOn } });
+const heard = () => sounds.getState().ambiences;
+
+test("chaque carte retrouve ses ambiances et leurs volumes, la musique continue", async () => {
+  const { id } = await sounds.addYouTube(VIDEO, "video");
+  project("taverne");
+  press("tavern");
+  press("fire");
+  sounds.change({ ambienceVolume: { sound: "fire", volume: 0.2 } });
+  sounds.change({ play: id });
+
+  project("foret");
+  expect(heard()).toEqual([]);
+  expect(sounds.getState().music?.itemId).toBe(id);
+  press("fire");
+  sounds.change({ ambienceVolume: { sound: "fire", volume: 0.9 } });
+
+  project("taverne");
+  expect(heard()).toEqual(["tavern", "fire"]);
+  expect(sounds.getState().ambienceVolumes["fire"]).toBe(0.2);
+  project("foret");
+  expect(heard()).toEqual(["fire"]);
+  expect(sounds.getState().ambienceVolumes["fire"]).toBe(0.9);
+
+  // arrêtées une à une, elles ne reviennent pas
+  press("fire", false);
+  project("taverne");
+  project("foret");
+  expect(heard()).toEqual([]);
+});
+
+test("projeter de nouveau la même carte ne touche pas au son", () => {
+  project("taverne");
+  press("tavern");
+  sounds.change({ silence: true });
+  project("taverne");
+  expect(heard()).toEqual([]);
+});
+
+test("une ambiance lancée avant de projeter est pour la première carte", () => {
+  press("rain");
+  project("foret");
+  expect(heard()).toEqual(["rain"]);
+  // carte retirée : la table se tait, puis la carte la retrouve
+  project(null);
+  expect(heard()).toEqual([]);
+  project("foret");
+  expect(heard()).toEqual(["rain"]);
+  // une carte qui a les siennes les joue, quoi qu'on ait lancé entre-temps
+  project(null);
+  press("wind");
+  project("foret");
+  expect(heard()).toEqual(["rain"]);
+});
+
+test("« Tout arrêter » n'efface pas les ambiances de la carte, ni la nuit", () => {
+  project("foret");
+  press("rain");
+  sounds.change({ silence: true });
+  expect(heard()).toEqual([]);
+  expect(sounds.getMapAmbience("foret")?.ambiences).toEqual(["rain"]);
+  sounds.change({ resumeMap: true });
+  expect(heard()).toEqual(["rain"]);
+
+  now += 24 * 60 * 60 * 1000;
+  expect(heard()).toEqual([]);
+  // le MJ touche à autre chose d'abord
+  sounds.change({ isDucking: false });
+  project("taverne");
+  project("foret");
+  expect(heard()).toEqual(["rain"]);
+});
+
+test("ce qui tournait avant la mise à jour revient à sa carte", () => {
+  press("rain");
+  settings.set("currentMapId", "foret");
+  project("taverne");
+  expect(heard()).toEqual([]);
+  project("foret");
+  expect(heard()).toEqual(["rain"]);
+});
+
+test("un son supprimé ne revient pas avec la carte", async () => {
+  const { id } = await addFile("ambience");
+  project("foret");
+  press(id);
+  project("taverne");
+  await sounds.delete(id);
+  project("foret");
+  expect(heard()).toEqual([]);
 });

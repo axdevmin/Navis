@@ -27,6 +27,7 @@ import {
   LibraryCharacterDragPayload,
   getLibraryTokenType,
 } from "./library-character-drag-type";
+import type { ShelfSize } from "./expandable-shelf";
 import {
   AddButton,
   LibraryTools,
@@ -93,13 +94,15 @@ const FILTERS = [
   { id: PRESETS_FILTER, label: "Modèles" },
 ];
 
-export const CharacterShelf = (props: {
-  mapId: string;
-  /** Où poser un token ajouté d'un clic (coordonnées image). */
-  getDropPoint: () => [number, number];
-  isWide: boolean;
-  isBusyRef: React.MutableRefObject<boolean>;
-}): React.ReactElement => {
+export const CharacterShelf = (
+  props: {
+    mapId: string;
+    /** Où poser un token ajouté d'un clic (coordonnées image). */
+    getDropPoint: () => [number, number];
+    /** Vrai tant que fermer ferait perdre une création. */
+    isBusyRef: React.MutableRefObject<boolean>;
+  } & ShelfSize
+): React.ReactElement => {
   const { data, error, retry } = useQuery<characterShelf_Query>(
     Query,
     {},
@@ -159,6 +162,7 @@ export const CharacterShelf = (props: {
             Créer
           </AddButton>
         }
+        expand={props.expand}
         filters={FILTERS}
         filter={filter}
         setFilter={setFilter}

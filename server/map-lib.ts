@@ -19,6 +19,7 @@ import { listMapFolders, selectMaps, toMapFolder } from "./map-folders";
 import * as auth from "./auth";
 import type { Settings } from "./settings";
 import { onMapProjected } from "./sessions";
+import type { Sounds } from "./sounds";
 import { invalidateResourcesRT } from "./live-query-store";
 import { assignInitiative, rollForCombat, rollInitiative } from "./combat-lib";
 import {
@@ -34,6 +35,10 @@ type MapsDependency = {
 
 type SettingsDependency = {
   settings: Settings;
+};
+
+type SoundsDependency = {
+  sounds: Sounds;
 };
 
 type UserDependency = auth.SessionDependency & {
@@ -844,7 +849,9 @@ export const combatEndMyTurn = (params: { mapId: string }) =>
 export const launchMap = (params: { mapId: string }) =>
   pipe(
     auth.requireAdmin(),
-    RT.chainW(() => RT.ask<MapsDependency & SettingsDependency>()),
+    RT.chainW(() =>
+      RT.ask<MapsDependency & SettingsDependency & SoundsDependency>()
+    ),
     RT.chainW((deps) => () => async () => {
       const map = await deps.maps.publishSavedFog(params.mapId);
       const previousMapId = deps.settings.get("currentMapId");

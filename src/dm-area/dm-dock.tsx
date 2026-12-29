@@ -7,6 +7,8 @@ import { controlBase, translucentSurface } from "../ui";
 import * as Icon from "../feather-icons";
 import { ChatToggleContext } from "../authenticated-app-shell";
 import { usePropertiesPanel, useSelectedItems } from "../shared-token-state";
+import { ExpandableShelf } from "./library/expandable-shelf";
+import { ImageShelf } from "./library/image-shelf";
 import { CombatTracker } from "./combat/combat-tracker";
 import { MapNotesPanel } from "./map-notes";
 import { SessionNotes } from "./session/session-notes";
@@ -232,12 +234,13 @@ const hasOpenWindow = () =>
       getComputedStyle(element).visibility !== "hidden"
   );
 
-type Shelf = "map" | "session" | "wiki";
+type Shelf = "map" | "session" | "wiki" | "images";
 
 const SHELVES: ReadonlyArray<{ id: Shelf; label: string }> = [
   { id: "map", label: "Cette carte" },
   { id: "session", label: "Séance" },
   { id: "wiki", label: "Wiki" },
+  { id: "images", label: "Images" },
 ];
 
 /** Ce que le carnet montre : on garde le dernier choix. */
@@ -264,7 +267,7 @@ export const useNotebook = () => {
   return { shelf, setShelf, wiki, openPage };
 };
 
-/** Les notes de la carte, celles de la séance et le wiki. */
+/** Les notes de la carte, celles de la séance, le wiki et les images. */
 const Notebook = (props: {
   map: React.ComponentProps<typeof MapNotesPanel>["map"];
   mapId: string;
@@ -275,7 +278,7 @@ const Notebook = (props: {
   const { shelf, setShelf, wiki } = props.notebook;
   return (
     <NotebookContainer>
-      <Shelves role="radiogroup" aria-label="Que lire">
+      <Shelves role="radiogroup" aria-label="Pages du carnet">
         {SHELVES.map(({ id, label }) => (
           <ShelfButton
             key={id}
@@ -294,6 +297,12 @@ const Notebook = (props: {
             <MapNotesPanel map={props.map} autoFocus />
           ) : shelf === "session" ? (
             <SessionNotes autoFocus />
+          ) : shelf === "images" ? (
+            <Images>
+              <ExpandableShelf title="Images">
+                {(size) => <ImageShelf {...size} />}
+              </ExpandableShelf>
+            </Images>
           ) : (
             <WikiPanel
               mapId={props.mapId}
@@ -317,6 +326,12 @@ const NotebookContainer = styled.div`
     flex: 1;
     min-height: 0;
   }
+`;
+
+/** Aligné sur les autres pages du carnet. */
+const Images = styled.div`
+  height: 100%;
+  padding: 0 4px;
 `;
 
 const Shelves = styled.div`

@@ -174,7 +174,8 @@ import type { WeatherType } from "../weather-types";
 import { ds } from "../design-system";
 import { APP_VERSION } from "../version";
 import { dmMap_WeatherButton_MapFragment$key } from "./__generated__/dmMap_WeatherButton_MapFragment.graphql";
-import { LibraryPanel, LibraryShelf } from "./library/library-panel";
+import { CharacterShelf } from "./library/character-shelf";
+import { ExpandableShelf } from "./library/expandable-shelf";
 import {
   SharedWithPlayersCard,
   useSharedWithPlayers,
@@ -617,18 +618,18 @@ const TokenMarkerSettings = (): React.ReactElement => {
   );
 };
 
-/** Tout ce qu'on pose sur la carte, et les images à montrer. */
-const LibraryButton = (
-  props: Omit<React.ComponentProps<typeof LibraryPanel>, "isBusyRef"> & {
-    isOpen: boolean;
-    setIsOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  }
-): React.ReactElement => {
-  const { isOpen, setIsOpen, ...panel } = props;
+/** Les personnages et les modèles que l'on pose sur la carte. */
+const LibraryButton = (props: {
+  mapId: string;
+  getDropPoint: () => [number, number];
+  isOpen: boolean;
+  setIsOpen: React.Dispatch<React.SetStateAction<boolean>>;
+}): React.ReactElement => {
+  const { isOpen, setIsOpen } = props;
   const ref = React.useRef<HTMLLIElement>(null);
   const isBusyRef = React.useRef(false);
   useOnClickOutside(ref, () => {
-    // un personnage en cours de création ou une image qui part : on les garde
+    // un personnage en cours de création : on le garde
     if (!isBusyRef.current) setIsOpen(false);
   });
 
@@ -651,7 +652,16 @@ const LibraryButton = (
             }}
           >
             <PanelBoundary close={() => setIsOpen(false)}>
-              <LibraryPanel {...panel} isBusyRef={isBusyRef} />
+              <ExpandableShelf title="Personnages">
+                {(size) => (
+                  <CharacterShelf
+                    {...size}
+                    mapId={props.mapId}
+                    getDropPoint={props.getDropPoint}
+                    isBusyRef={isBusyRef}
+                  />
+                )}
+              </ExpandableShelf>
             </PanelBoundary>
           </LibraryWindow>
         </Toolbar.Popup>
@@ -688,6 +698,7 @@ const useMapInsets = (): MapInsets => {
 };
 
 const LibraryWindow = styled.div`
+  padding-top: 12px;
   width: ${LIBRARY_WIDTH}px;
   max-width: calc(100vw - var(--rail-width) - 24px);
   /* toute la hauteur entre la barre du haut et celle du son */
@@ -2066,13 +2077,10 @@ export const DmMap = (props: {
   );
   // un outil pris au clavier montre son menu : le son lui laisse la place
   React.useEffect(() => setSoundSection(null), [userSelectedTool]);
-  const [libraryShelf, setLibraryShelf] =
-    React.useState<LibraryShelf>("characters");
-  const openLibrary = (shelf: LibraryShelf) => {
+  const openLibrary = () => {
     setIsPreparing(false);
     // le volet du son prend sa place
     setSoundSection(null);
-    setLibraryShelf(shelf);
     setIsLibraryOpen(true);
   };
   const [isLibraryOpen, setIsLibraryOpen] = React.useState(false);
@@ -2401,27 +2409,28 @@ export const DmMap = (props: {
     },
     {
       id: "maps",
-      title: "Mes cartes : ouvrir ou lancer en direct",
+      title: "Changer de carte : ouvrir ou projeter",
       group: "Ouvrir",
       icon: <Icon.Map boxSize="16px" />,
-      keywords: "changer carte plan live jouer projeter enregistrer audio",
+      keywords:
+        "mes cartes plan live direct lancer jouer projeter enregistrer audio",
       run: props.showMapModal,
     },
     {
       id: "characters",
-      title: "Bibliothèque : personnages",
+      title: "Ajouter un personnage",
       group: "Ouvrir",
       icon: <Icon.Users boxSize="16px" />,
-      keywords: "tokens pions modeles ajouter",
-      run: () => openLibrary("characters"),
+      keywords: "bibliotheque tokens pions modeles",
+      run: openLibrary,
     },
     {
       id: "images",
-      title: "Bibliothèque : images",
+      title: "Carnet : images",
       group: "Ouvrir",
       icon: <Icon.Image boxSize="16px" />,
-      keywords: "medias montrer projeter",
-      run: () => openLibrary("images"),
+      keywords: "bibliotheque medias montrer projeter portraits indices",
+      run: () => openNotebook("images"),
     },
     {
       id: "notes",
@@ -2776,14 +2785,19 @@ export const DmMap = (props: {
               <TopBarSide>
                 <MapTitleButton
                   onClick={props.showMapModal}
-                  title="Mes cartes : en ouvrir une, ou la lancer en direct"
-                  aria-label={`Mes cartes, carte ouverte : ${map.title}`}
+                  title="Choisir la carte à ouvrir ou à projeter sur la table"
+                  aria-label={`Changer de carte, carte ouverte : ${map.title}`}
                 >
                   <BrandMark>
                     <SmallEmblem size={18} />
                   </BrandMark>
                   <MapTitleText>{map.title}</MapTitleText>
-                  <Icon.ChevronDown boxSize="14px" />
+                  <ChangeMap>
+                    <Icon.Map boxSize="15px" />
+                    <span>
+                      Changer <span>de carte</span>
+                    </span>
+                  </ChangeMap>
                 </MapTitleButton>
               </TopBarSide>
               <Modes role="radiogroup" aria-label="Moment de la partie">
@@ -2935,8 +2949,6 @@ export const DmMap = (props: {
                     isOpen={isLibraryOpen}
                     setIsOpen={setIsLibraryOpen}
                     mapId={map.id}
-                    shelf={libraryShelf}
-                    setShelf={setLibraryShelf}
                     getDropPoint={getDropPoint}
                   />
                   <Toolbar.Spacer />
@@ -2947,7 +2959,7 @@ export const DmMap = (props: {
                     <Toolbar.Button
                       onClick={() => toggleDock("notebook")}
                       aria-expanded={shownDockView === "notebook"}
-                      title="Carnet : notes de la carte, de la séance et wiki"
+                      title="Carnet : notes de la carte et de la séance, wiki et images"
                     >
                       <Icon.Book boxSize="18px" />
                       <Icon.Label>Carnet</Icon.Label>
@@ -3240,21 +3252,48 @@ const MapTitleButton = styled.button`
   && {
     flex-shrink: 1;
   }
-  min-width: 110px;
-  padding: 0 8px 0 5px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 3px 0 7px;
+  gap: 8px;
+  border: 1px solid ${ds.colors.border};
   color: ${ds.colors.textPrimary};
   font-weight: 600;
 
-  @media (max-width: 480px) {
-    min-width: 0;
-    gap: 2px;
-    padding: 0 2px 0 4px;
-    overflow: hidden;
+  &:hover {
+    border-color: ${ds.colors.borderStrong};
   }
 
-  > svg {
-    flex-shrink: 0;
-    color: ${ds.colors.textMuted};
+  @media (max-width: 480px) {
+    padding: 0 3px;
+  }
+`;
+
+/** Ce que fait le bouton, en toutes lettres : le nom seul ne le disait pas. */
+const ChangeMap = styled.span`
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: ${ds.radii.sm};
+  background: ${ds.colors.selected};
+  font-size: 12px;
+  font-weight: 500;
+
+  @media (max-width: 1080px) {
+    > span > span {
+      display: none;
+    }
+  }
+
+  @media (max-width: 820px) {
+    padding: 0 6px;
+
+    > span {
+      display: none;
+    }
   }
 `;
 

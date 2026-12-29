@@ -59,6 +59,8 @@ export const SoundPads = (props: {
   onPress: (sound: string) => void;
   /** Couper un bruitage avant sa fin. */
   onStop?: (sound: string) => void;
+  /** Ce qu'il faut savoir de ces sons, en une phrase. */
+  hint: string;
   /** Avant les sons, tant qu'on ne cherche rien. */
   children?: React.ReactNode;
 }): React.ReactElement => {
@@ -163,11 +165,7 @@ export const SoundPads = (props: {
           )
         ) : (
           <>
-            <Hint>
-              {usage === "ambience"
-                ? "Une ambiance tourne en fond jusqu'à ce que vous l'arrêtiez ; plusieurs se superposent."
-                : "Un bruitage se joue une fois ; son bouton se remplit jusqu'à la fin du son."}
-            </Hint>
+            <Hint>{props.hint}</Hint>
             <div>
               {props.children}
               {groups.map(({ id: group, label: title }) => {

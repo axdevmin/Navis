@@ -576,7 +576,8 @@ const Content = ({
                     }
                   }}
                 >
-                  Déposez le fichier ici pour l'importer (carte ou bibliothèque)
+                  Déposez le fichier ici pour l'importer (carte ou image du
+                  carnet)
                 </DropZone>
               </CenterLoose>
             ) : null}

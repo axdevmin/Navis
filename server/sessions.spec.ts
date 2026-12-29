@@ -45,6 +45,7 @@ const context = (characterName: string | null = null) =>
     maps,
     settings,
     liveQueryStore: { invalidate: () => undefined },
+    sounds: { followMap: () => undefined },
   } as any);
 
 const launch = (mapId: string) => RT.run(lib.launchMap({ mapId }), context());
