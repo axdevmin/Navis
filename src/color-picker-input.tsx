@@ -31,6 +31,7 @@ export const ColorPickerInput = (props: {
   return (
     <InputGroupLoose size={props.size} width={props.width}>
       <InputLoose
+        aria-label="Couleur"
         value={value}
         onChange={(ev: React.ChangeEvent<HTMLInputElement>) => {
           const value = ev.target.value;
@@ -49,6 +50,8 @@ export const ColorPickerInput = (props: {
               <PopoverTrigger>
                 <BoxLoose
                   as="button"
+                  type="button"
+                  aria-label="Choisir la couleur"
                   backgroundColor={value}
                   width="55px"
                   height="100%"

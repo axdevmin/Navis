@@ -1472,7 +1472,7 @@ const lightingShaderCommon = `
   uniform float uTime;
   uniform int uLightCount;
   uniform vec4 uLights[MAX_LIGHTS];      // x, y, portée, graine
-  uniform vec2 uLightFlicker[MAX_LIGHTS]; // ampleur, vitesse
+  uniform vec3 uLightFlicker[MAX_LIGHTS]; // ampleur, vitesse, cercle
   uniform sampler2D uRoomMask;
   uniform float uHasRooms;
   varying vec2 vUv;
@@ -1484,7 +1484,7 @@ const lightingShaderCommon = `
 
   float lightFalloff(int i, vec2 p) {
     vec4 light = uLights[i];
-    vec2 flicker = uLightFlicker[i];
+    vec2 flicker = uLightFlicker[i].xy;
     float wave = (0.55 + 0.45 * sin(uTime * flicker.y + light.w))
       * (0.6 + 0.4 * sin(uTime * flicker.y * 2.7 + light.w * 3.1));
     float radius = light.z * (1.0 - flicker.x * wave);
@@ -1531,7 +1531,8 @@ const glowFragmentShader = `
       glow += uLightColors[i] * pow(f, 1.6) * 0.26;
       // cercle discret au bord de la portée (vue du MJ)
       float edge = 1.0 - smoothstep(0.0, 0.025, abs(lightDistance(i, p) - 1.0));
-      glow += uLightColors[i] * edge * 0.6 * uRangeRing;
+      glow += uLightColors[i] * edge * 0.6 * uRangeRing
+        * uLightFlicker[i].z;
     }
     glow += uRoomColor * texture2D(uRoomMask, vUv).r * uHasRooms
       * (0.12 - 0.07 * uRangeRing);
@@ -1601,7 +1602,7 @@ const useLightingUniforms = <TExtra extends Record<string, THREE.IUniform>>(
         value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector4()),
       },
       uLightFlicker: {
-        value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector2()),
+        value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector3()),
       },
       uLightColors: {
         value: Array.from({ length: MAX_LIGHTS }, () => new THREE.Vector3()),
@@ -1631,7 +1632,8 @@ const useLightingUniforms = <TExtra extends Record<string, THREE.IUniform>>(
       );
       uniforms.uLightFlicker.value[i].set(
         light.source.flicker,
-        light.source.flickerSpeed
+        light.source.flickerSpeed,
+        light.hasRangeRing === false ? 0 : 1
       );
       uniforms.uLightColors.value[i].set(...light.source.color);
     }

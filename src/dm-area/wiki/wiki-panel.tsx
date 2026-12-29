@@ -1,9 +1,9 @@
 import * as React from "react";
 import styled from "@emotion/styled/macro";
 import * as Icon from "../../feather-icons";
-import { Toolbar } from "../../toolbar";
 import { ds } from "../../design-system";
-import { controlBase, floatingSurface } from "../../ui";
+import { controlBase, isSearchShortcut, Kbd } from "../../ui";
+import { openCommandPalette } from "../command-palette";
 import { buildApiUrl, buildUrl } from "../../public-url";
 import { useShareTextAction } from "../../hooks/use-share-text-action";
 import { WikiText } from "../../wiki-text";
@@ -12,12 +12,23 @@ import {
   LIBRARY_CHARACTER_DRAG_TYPE,
   LibraryCharacterDragPayload,
 } from "../library/library-character-drag-type";
-import { getWikiImages, getWikiParts, WikiPart } from "./wiki-parts";
-import { useWiki, useWikiRequest } from "./use-wiki";
+import {
+  getWikiHeading,
+  getWikiImages,
+  getWikiParts,
+  WikiPart,
+} from "./wiki-parts";
+import { isWikiSearch, useWiki, useWikiRequest } from "./use-wiki";
 import { useAddWikiCharacter, WikiCharacter } from "./use-add-wiki-character";
 
 /** Ouvre le panneau sur l'espace Navis (bouton du panneau Notes). */
 export const OPEN_WIKI_SPACE_EVENT = "navis:open-wiki-space";
+
+export type WikiSearch = {
+  isConfigured: boolean;
+  address: string | null;
+  results: SearchResult[];
+};
 
 type SearchResult = {
   id: string;
@@ -42,63 +53,15 @@ type WikiDocument = {
   sessionImages: WikiImage[];
 };
 
-const SEARCH_DELAY_MS = 300;
-
-/** Les résumés s'appellent tous « Resumes » : c'est la séance qui les nomme. */
-const getHeading = (page: { title: string; parentTitle: string | null }) =>
-  page.title === "Resumes" && page.parentTitle
-    ? { main: page.parentTitle, sub: "Résumés" }
-    : { main: page.title, sub: page.parentTitle };
-
-/** Recherche du MJ dans le wiki, et projection d'un passage aux joueurs. */
-export const WikiButton = (props: {
-  mapId: string;
-  getDropPoint: () => [number, number];
-  isOpen: boolean;
-  setIsOpen: (isOpen: boolean) => void;
-}): React.ReactElement => {
-  // gardés ici pour retrouver sa page en rouvrant le panneau
-  const [query, setQuery] = React.useState("");
+/** Où en est la lecture du wiki, pour la retrouver en rouvrant le panneau. */
+export const useWikiState = () => {
   const [tab, setTab] = React.useState<Tab>("summaries");
   const [history, setHistory] = React.useState<string[]>([]);
-
-  const setIsOpenRef = React.useRef(props.setIsOpen);
-  setIsOpenRef.current = props.setIsOpen;
-  React.useEffect(() => {
-    const listener = () => {
-      setQuery("");
-      setTab("space");
-      setHistory([]);
-      setIsOpenRef.current(true);
-    };
-    window.addEventListener(OPEN_WIKI_SPACE_EVENT, listener);
-    return () => window.removeEventListener(OPEN_WIKI_SPACE_EVENT, listener);
+  const showSpace = React.useCallback(() => {
+    setTab("space");
+    setHistory([]);
   }, []);
-
-  return (
-    <Toolbar.Item isOpen={props.isOpen}>
-      <Toolbar.Button
-        onClick={() => props.setIsOpen(!props.isOpen)}
-        title="Chercher dans le wiki, projeter un passage, ajouter un personnage"
-      >
-        <Icon.Book boxSize="16px" />
-        <Icon.Label>Wiki</Icon.Label>
-      </Toolbar.Button>
-      {props.isOpen ? (
-        <WikiPanel
-          mapId={props.mapId}
-          getDropPoint={props.getDropPoint}
-          close={() => props.setIsOpen(false)}
-          query={query}
-          setQuery={setQuery}
-          tab={tab}
-          setTab={setTab}
-          history={history}
-          setHistory={setHistory}
-        />
-      ) : null}
-    </Toolbar.Item>
-  );
+  return { tab, setTab, history, setHistory, showSpace };
 };
 
 type Tab = "summaries" | "characters" | "space";
@@ -115,20 +78,18 @@ type Board = ReturnType<typeof useAddWikiCharacter> & {
   notice: string | null;
 };
 
-const WikiPanel = (props: {
+/** Le wiki du MJ, et la projection d'un passage aux joueurs. */
+export const WikiPanel = (props: {
   mapId: string;
   getDropPoint: () => [number, number];
   close: () => void;
-  query: string;
-  setQuery: (query: string) => void;
-  tab: Tab;
-  setTab: (tab: Tab) => void;
-  history: string[];
-  setHistory: React.Dispatch<React.SetStateAction<string[]>>;
-}) => {
-  const { history, setHistory } = props;
+  state: ReturnType<typeof useWikiState>;
+}): React.ReactElement => {
+  const { history, setHistory } = props.state;
   const [gallery, setGallery] = React.useState<Gallery | null>(null);
-  const characters = useWiki<WikiCharacter[]>("/characters");
+  const characters = useWiki<WikiCharacter[]>("/characters", {
+    isValid: Array.isArray,
+  });
   const board: Board = {
     ...useAddWikiCharacter({
       mapId: props.mapId,
@@ -146,9 +107,8 @@ const WikiPanel = (props: {
   return (
     <>
       <Panel
-        // le cadrage du portrait s'ouvre au même endroit : on lui laisse la place
-        style={board.cropperNode ? { display: "none" } : undefined}
         onKeyDown={(ev) => {
+          if (isSearchShortcut(ev)) return;
           // la saisie ne doit déclencher aucun raccourci de la carte
           ev.stopPropagation();
           if (ev.key !== "Escape") return;
@@ -157,16 +117,13 @@ const WikiPanel = (props: {
         }}
       >
         {history.length === 0 ? (
-          <Search
+          <Home
             mapId={props.mapId}
-            query={props.query}
-            setQuery={props.setQuery}
-            tab={props.tab}
-            setTab={props.setTab}
+            tab={props.state.tab}
+            setTab={props.state.setTab}
             board={board}
             onOpen={(id) => setHistory([id])}
             onOpenImages={setGallery}
-            close={props.close}
           />
         ) : (
           <Page
@@ -176,7 +133,6 @@ const WikiPanel = (props: {
             onOpen={(id) => setHistory((ids) => [...ids, id])}
             onOpenImages={setGallery}
             onBack={() => setHistory((ids) => ids.slice(0, -1))}
-            close={props.close}
           />
         )}
         {gallery ? (
@@ -361,12 +317,6 @@ const Space = (props: { mapId: string; onOpen: (id: string) => void }) => {
   );
 };
 
-const Close = ({ onClick }: { onClick: () => void }) => (
-  <IconButton onClick={onClick} aria-label="Fermer le wiki">
-    <Icon.X boxSize="14px" />
-  </IconButton>
-);
-
 const OutlineLink = (props: { href: string; title: string }) => (
   <OutlineAnchor
     href={props.href}
@@ -406,45 +356,33 @@ const ImageStrip = (props: {
 
 const PAGE_IMAGES = 12;
 
-const Search = (props: {
+const Home = (props: {
   mapId: string;
-  query: string;
-  setQuery: (query: string) => void;
   tab: Tab;
   setTab: (tab: Tab) => void;
   board: Board;
   onOpen: (id: string) => void;
   onOpenImages: (gallery: Gallery) => void;
-  close: () => void;
 }) => {
-  const query = props.query.trim();
-  const state = useWiki<{
-    isConfigured: boolean;
-    address: string | null;
-    results: SearchResult[];
-  }>(`/search?query=${encodeURIComponent(query)}`, {
-    delay: query === "" ? 0 : SEARCH_DELAY_MS,
+  // sans rien demander, le serveur rend les derniers résumés de séance
+  const state = useWiki<WikiSearch>("/search?query=", {
+    isValid: isWikiSearch,
   });
   const isConfigured = state.status !== "done" || state.data.isConfigured;
 
   return (
     <>
       <Header>
-        <Icon.Search boxSize="16px" />
-        <Input
-          autoFocus
-          value={props.query}
-          onChange={(ev) => props.setQuery(ev.target.value)}
-          placeholder="Chercher un PNJ, un lieu, une séance…"
-          aria-label="Chercher dans le wiki"
-          spellCheck={false}
-        />
+        <SearchButton type="button" onClick={openCommandPalette}>
+          <Icon.Search boxSize="16px" />
+          Chercher dans le wiki
+          <Kbd keys={["mod", "K"]} />
+        </SearchButton>
         {state.status === "done" && state.data.address ? (
           <OutlineLink href={state.data.address} title="Ouvrir Outline" />
         ) : null}
-        <Close onClick={props.close} />
       </Header>
-      {query === "" && isConfigured ? (
+      {isConfigured ? (
         <Tabs role="tablist">
           {TABS.map((tab) => (
             <TabButton
@@ -459,12 +397,12 @@ const Search = (props: {
         </Tabs>
       ) : null}
       <Body>
-        {query === "" && isConfigured && props.tab === "characters" ? (
+        {isConfigured && props.tab === "characters" ? (
           <Characters board={props.board} onOpen={props.onOpen} />
-        ) : query === "" && isConfigured && props.tab === "space" ? (
+        ) : isConfigured && props.tab === "space" ? (
           <Space mapId={props.mapId} onOpen={props.onOpen} />
         ) : state.status === "loading" ? (
-          <Hint>Recherche…</Hint>
+          <Hint>Chargement…</Hint>
         ) : state.status === "error" ? (
           <Hint role="alert">{state.message}</Hint>
         ) : !state.data.isConfigured ? (
@@ -473,15 +411,11 @@ const Search = (props: {
             OUTLINE_CLE_API à la configuration du serveur.
           </Hint>
         ) : state.data.results.length === 0 ? (
-          <Hint>
-            {query === ""
-              ? "Aucun résumé de séance pour l'instant."
-              : `Rien dans le wiki pour « ${query} ».`}
-          </Hint>
+          <Hint>Aucun résumé de séance pour l'instant.</Hint>
         ) : (
           <>
             {state.data.results.map((result) => {
-              const { main, sub } = getHeading(result);
+              const { main, sub } = getWikiHeading(result);
               return (
                 <div key={result.id}>
                   <Result onClick={() => props.onOpen(result.id)}>
@@ -520,7 +454,6 @@ const Page = (props: {
   onOpen: (id: string) => void;
   onOpenImages: (gallery: Gallery) => void;
   onBack: () => void;
-  close: () => void;
 }) => {
   const state = useWiki<WikiDocument>(
     `/documents/${encodeURIComponent(props.id)}`
@@ -532,7 +465,7 @@ const Page = (props: {
     () => (page ? getWikiParts(page.markdown) : []),
     [page]
   );
-  const heading = page ? getHeading(page) : null;
+  const heading = page ? getWikiHeading(page) : null;
   const character = props.board.characters.find(({ id }) => id === page?.id);
 
   const openImage = React.useCallback(
@@ -570,7 +503,6 @@ const Page = (props: {
         {page ? (
           <OutlineLink href={page.url} title="Ouvrir cette page dans Outline" />
         ) : null}
-        <Close onClick={props.close} />
       </Header>
       <Body>
         {page && page.sessionImages.length > 0 ? (
@@ -626,17 +558,10 @@ const Page = (props: {
 };
 
 const Panel = styled.div`
-  ${floatingSurface}
-  background: ${ds.colors.surface};
-  position: absolute;
-  bottom: calc(100% + 12px);
-  right: -6px;
-  width: 460px;
-  max-width: calc(100vw - 24px);
-  height: min(620px, calc(100vh - 160px));
+  position: relative;
   display: flex;
   flex-direction: column;
-  z-index: 100;
+  height: 100%;
   text-align: left;
 `;
 
@@ -669,19 +594,16 @@ const Muted = styled.span`
   color: ${ds.colors.textMuted};
 `;
 
-const Input = styled.input`
+const SearchButton = styled.button`
+  ${controlBase}
   flex: 1;
   min-width: 0;
-  height: 28px;
-  border: none;
-  outline: none !important;
-  background: transparent;
-  color: ${ds.colors.textPrimary};
-  font-family: ${ds.font.sans};
-  font-size: 14px;
+  overflow: hidden;
+  background: ${ds.colors.hover};
+  font-weight: 400;
 
-  &::placeholder {
-    color: ${ds.colors.textMuted};
+  > span {
+    margin-left: auto;
   }
 `;
 
@@ -726,6 +648,8 @@ const GalleryView = (props: {
 
   return (
     <GalleryContainer
+      role="dialog"
+      aria-label={image.title || "Image"}
       onKeyDown={(ev) => {
         if (ev.key === "ArrowLeft") move(-1);
         if (ev.key === "ArrowRight") move(1);

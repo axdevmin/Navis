@@ -17,6 +17,44 @@ export const floatingSurface = `
   box-shadow: ${ds.shadows.lg};
   color: ${ds.colors.textPrimary};
   font-family: ${ds.font.sans};
+
+  @media (prefers-reduced-transparency: reduce) {
+    background: ${ds.colors.surface};
+  }
+`;
+
+/**
+ * Surface d'une barre ou d'un panneau collé au bord : la carte s'y devine,
+ * floue et assombrie pour que le texte se lise même sur une carte de neige.
+ * L'effet est porté par un calque à part : posé sur la barre elle-même, il
+ * retiendrait les menus en `position: fixed` et annulerait leur propre flou.
+ * La barre doit être positionnée et avoir un `z-index`.
+ */
+export const translucentSurface = (opacity = 0.7) => `
+  background: transparent;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: ${ds.colors.surface};
+    pointer-events: none;
+  }
+
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    &::before {
+      background: rgba(20, 20, 22, ${opacity});
+      backdrop-filter: ${ds.blur.bar};
+      -webkit-backdrop-filter: ${ds.blur.bar};
+    }
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    &::before {
+      background: ${ds.colors.surface};
+    }
+  }
 `;
 
 /** Base d'un contrôle cliquable de 32 px posé sur une surface. */
@@ -87,6 +125,11 @@ export const MOD_KEY = isMac ? "⌘" : "Ctrl";
 /** Vrai si l'événement porte le modificateur principal de la plateforme. */
 export const hasModKey = (ev: KeyboardEvent | React.KeyboardEvent): boolean =>
   isMac ? ev.metaKey : ev.ctrlKey;
+
+/** ⌘K : la recherche s'ouvre de partout, même d'un champ de saisie. */
+export const isSearchShortcut = (
+  ev: KeyboardEvent | React.KeyboardEvent
+): boolean => hasModKey(ev) && ev.key.toLowerCase() === "k";
 
 /**
  * Affiche un raccourci sous forme de touches : `<Kbd keys={["mod", "S"]} />`.

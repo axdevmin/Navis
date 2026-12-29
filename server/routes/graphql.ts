@@ -24,6 +24,8 @@ import { createTokenImageUploadRegister } from "../token-image-lib";
 import type { Maps } from "../maps";
 import { createMapImageUploadRegister } from "../map-lib";
 import type { Settings } from "../settings";
+import type { SessionRecordings } from "../session-recordings";
+import type { Sounds } from "../sounds";
 
 type MaybePromise<T> = Promise<T> | T;
 
@@ -36,6 +38,8 @@ type Dependencies = {
   publicUrl: string;
   maps: Maps;
   settings: Settings;
+  sessionRecordings: SessionRecordings;
+  sounds: Sounds;
   emitter: EventEmitter;
 };
 
@@ -47,6 +51,8 @@ export default ({
   publicUrl,
   maps,
   settings,
+  sessionRecordings,
+  sounds,
   emitter,
   roleMiddleware,
 }: Dependencies) => {
@@ -56,10 +62,18 @@ export default ({
 
   const user = createUser({
     sendUserConnectedMessage: ({ name }) =>
-      chat.addOperationalMessage({ content: `**${name}** connected.` }),
+      chat.addOperationalMessage({
+        content: `**${name}** a rejoint la table.`,
+      }),
     sendUserDisconnectedMessage: ({ name }) =>
-      chat.addOperationalMessage({ content: `**${name}** disconnected.` }),
+      chat.addOperationalMessage({ content: `**${name}** a quitté la table.` }),
     pubSub,
+    onChange: () =>
+      liveQueryStore.invalidate([
+        "Query.users",
+        "Query.usersCount",
+        "Query.boardsCount",
+      ]),
   });
 
   const splashImageState = createSplashImageState();
@@ -143,6 +157,8 @@ export default ({
         maps,
         mapImageUploadRegister,
         settings,
+        sessionRecordings,
+        sounds,
       };
 
       return {

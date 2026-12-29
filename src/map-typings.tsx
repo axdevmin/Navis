@@ -41,6 +41,11 @@ export type MapTokenEntity = {
   visionRadius?: number;
   /** false : le brouillard se referme derrière le token. */
   visionMemory?: boolean;
+  /** Points de vie (null : non suivis). */
+  hp?: number | null;
+  hpMax?: number | null;
+  /** Le MJ montre ces points de vie aux joueurs. */
+  showHpToPlayers?: boolean;
   reference: null | {
     type: "note";
     id: string;

@@ -21,6 +21,9 @@ import createGraphQLRouter from "./routes/graphql";
 import createNotesRouter from "./routes/notes";
 import createSessionRecordingsRouter from "./routes/session-recordings";
 import { SessionRecordings } from "./session-recordings";
+import { Sounds } from "./sounds";
+import { YouTubeAudio } from "./youtube-audio";
+import createSoundsRouter from "./routes/sounds";
 import { NextcloudClient } from "./nextcloud";
 import createOutlineRouter from "./routes/outline";
 import { Outline } from "./outline";
@@ -71,6 +74,12 @@ export const bootstrapServer = async (
     dataDirectory: env.DATA_DIRECTORY,
     processTask,
     nextcloud: env.NEXTCLOUD ? new NextcloudClient(env.NEXTCLOUD) : null,
+  });
+
+  const sounds = new Sounds({
+    settings,
+    dataDirectory: env.DATA_DIRECTORY,
+    youTube: new YouTubeAudio({ dataDirectory: env.DATA_DIRECTORY }),
   });
 
   app.use(busboy());
@@ -158,6 +167,9 @@ export const bootstrapServer = async (
   app.use(authorizationMiddleware);
 
   const emitter = new EventEmitter();
+  sounds.onChange = (resource) => emitter.emit("invalidate", resource);
+  maps.bubbles.onChange = (mapId) => emitter.emit("invalidate", `Map:${mapId}`);
+  maps.onHeroesSynced = (mapId) => emitter.emit("invalidate", `Map:${mapId}`);
 
   apiRouter.get("/auth", (req, res) => {
     return res.status(200).json({
@@ -167,7 +179,8 @@ export const bootstrapServer = async (
     });
   });
 
-  apiRouter.get("/active-map", requiresPcRole, (req, res) => {
+  // la carte entière, secrets du MJ compris : les joueurs passent par GraphQL
+  apiRouter.get("/active-map", requiresDmRole, (req, res) => {
     let activeMap = null;
     const activeMapId = settings.get("currentMapId");
     if (activeMapId) {
@@ -194,7 +207,9 @@ export const bootstrapServer = async (
       return;
     }
 
+    const previousMapId = settings.get("currentMapId");
     settings.set("currentMapId", mapId);
+    sounds.followMap(mapId, previousMapId);
     emitter.emit("invalidate", "Query.activeMap");
 
     res.json({
@@ -209,6 +224,7 @@ export const bootstrapServer = async (
     roleMiddleware,
     maps,
     settings,
+    sounds,
     emitter,
   });
   const { router: fileRouter } = createFilesRouter({
@@ -263,6 +279,8 @@ export const bootstrapServer = async (
     publicUrl: env.PUBLIC_URL,
     maps,
     settings,
+    sessionRecordings,
+    sounds,
     emitter,
   });
   const notesImportRouter = createNotesRouter({ db, roleMiddleware });
@@ -271,6 +289,7 @@ export const bootstrapServer = async (
   // apiRouter.use(notesRouter);
   apiRouter.use(fileRouter);
   apiRouter.use(sessionRecordingsRouter);
+  apiRouter.use(createSoundsRouter({ roleMiddleware, sounds, emitter }).router);
   apiRouter.use(outlineRouter);
   apiRouter.use(backupsRouter);
   app.use(graphqlRouter);
@@ -399,6 +418,7 @@ export const bootstrapServer = async (
   const close = async () => {
     await outlineSpace.stop();
     backups.stop();
+    sounds.close();
     await new Promise<void>((resolve) => io.close(() => resolve()));
     // des requêtes préparées peuvent retenir la base : plus rien n'y écrit
     await db.close().catch((err) => console.error("Fermeture :", err.message));

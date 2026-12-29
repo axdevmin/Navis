@@ -34,6 +34,12 @@ export type OutlineDocument = {
   sessionImages: OutlineImage[];
 };
 
+/** Une scène déjà jouée, que les joueurs revoient en attendant une carte. */
+export type OutlineMemory = OutlineImage & {
+  /** Jour de la séance, « 2026-11-14 ». */
+  date: string;
+};
+
 export type OutlineCharacter = {
   id: string;
   /** Nom sans la mention « (mort) », portée par `isAlive`. */
@@ -72,6 +78,12 @@ const PARENT_CACHE_MS = 10 * 60 * 1000;
 const RESULT_LIMIT = 20;
 /** Titre donné par le pipeline à la page des résumés de chaque séance. */
 const SUMMARY_TITLE = "Resumes";
+/** Celui de la page du récit, que le MJ illustre lui-même. */
+const STORY_TITLE = "Recit d'aventure";
+const isStory = (title: string) => /^r[ée]cit/i.test(title);
+/** « Session du 14/11/2026 (191 min) » */
+const SESSION_DATE = /\b(\d{2})\/(\d{2})\/(\d{4})\b/;
+const HEADING = /^#{1,6}\s+(.+?)\s*#*$/;
 
 /** Collection du wiki où le MJ pioche ses personnages. */
 const CHARACTERS_COLLECTION = "Personnages";
@@ -97,6 +109,7 @@ const IMAGE =
 const SESSION_IMAGES_MS = 2 * 60 * 1000;
 /** Vignettes montrées sous un résultat. */
 const RESULT_IMAGES = 8;
+const MEMORIES_MS = 30 * 60 * 1000;
 
 const ATTACHMENT_LINK =
   /\]\((?:https?:\/\/[^/\s)]+)?\/api\/attachments\.redirect\?id=([0-9a-f-]{36})[^)]*\)/gi;
@@ -111,6 +124,10 @@ export class Outline {
     string,
     { images: Promise<OutlineImage[]>; expiresAt: number }
   >();
+  private memories: {
+    result: Promise<OutlineMemory[]>;
+    expiresAt: number;
+  } | null = null;
   private parents = new Map<
     string,
     { title: Promise<string | null>; expiresAt: number }
@@ -285,7 +302,6 @@ export class Outline {
       parentDocumentId: sessionId,
       limit: 100,
     }).then((pages) => {
-      const isStory = (title: string) => /^r[ée]cit/i.test(title);
       return withoutRepeats(
         pages
           .filter((page) => page.id !== document.id)
@@ -366,6 +382,66 @@ export class Outline {
         { query: trimmed, limit: RESULT_LIMIT }
       )
     );
+  }
+
+  /**
+   * Images de tous les récits, pour l'écran d'attente : seulement celles dont
+   * on connaît la séance et la scène. Seul le récit est lu : il raconte ce que
+   * les joueurs ont vécu, alors que les pages voisines peuvent montrer ce que
+   * le MJ leur réserve.
+   */
+  getMemories(): Promise<OutlineMemory[]> {
+    if (this.memories && this.memories.expiresAt > Date.now()) {
+      return this.memories.result;
+    }
+    const memories = {
+      result: this.findMemories(),
+      expiresAt: Date.now() + MEMORIES_MS,
+    };
+    this.memories = memories;
+    memories.result.catch(() => {
+      if (this.memories === memories) this.memories = null;
+    });
+    return memories.result;
+  }
+
+  private async findMemories(): Promise<OutlineMemory[]> {
+    const documents = await this.call<RawDocument[]>(
+      "documents.search_titles",
+      { query: STORY_TITLE, limit: 100 }
+    );
+    const memories: OutlineMemory[] = [];
+    // une page après l'autre : rien ne presse, et le wiki sert aussi à table
+    for (const document of documents) {
+      if (!isStory(document.title)) continue;
+      const parentTitle = await this.getParentTitle(document);
+      const [, day, month, year] = SESSION_DATE.exec(parentTitle ?? "") ?? [];
+      if (!year) continue;
+      const { text = "" } =
+        document.text === undefined
+          ? await this.call<RawDocument>("documents.info", { id: document.id })
+          : document;
+      const date = `${year}-${month}-${day}`;
+      memories.push(
+        ...this.getScenes(text).map((scene) => ({ ...scene, date }))
+      );
+    }
+    return memories;
+  }
+
+  /** Images d'un récit, chacune avec le titre de la scène où elle est placée. */
+  private getScenes(text: string): OutlineImage[] {
+    let scene = "";
+    return withoutRepeats(
+      text.split(/\r?\n/).flatMap((line) => {
+        const heading = HEADING.exec(line.trim());
+        if (heading) scene = heading[1].replace(/[*_`~\\]/g, "").trim();
+        return this.getImages(line).map(({ src, title }) => ({
+          src,
+          title: scene || title,
+        }));
+      })
+    ).filter(({ title }) => title !== "");
   }
 
   /** Fiches de la collection « Personnages », rangées par dossier. */

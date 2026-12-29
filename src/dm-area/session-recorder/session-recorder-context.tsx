@@ -66,7 +66,8 @@ type SessionRecorderContextValue = {
   releaseMicrophone: () => void;
   selectMicrophone: (deviceId: string) => void;
   /** Avec un identifiant, poursuit une séance existante. */
-  start: (recordingId?: string) => Promise<void>;
+  /** false : pas de micro, voir `microphoneError`. */
+  start: (recordingId?: string) => Promise<boolean>;
   pause: () => void;
   resume: () => void;
   stop: () => Promise<void>;
@@ -479,14 +480,14 @@ export const SessionRecorderProvider: React.FC<{ fetch: LocalFetch }> = ({
   );
 
   const start = async (recordingId?: string) => {
-    if (phaseRef.current !== "idle") return;
+    if (phaseRef.current !== "idle") return true;
     setPhase("starting");
     try {
       // le panneau est peut-être encore en train d'ouvrir le micro
       await connectingRef.current;
       if (!microphoneRef.current?.isConnected && !(await connectMicrophone())) {
         setPhase("idle");
-        return;
+        return false;
       }
       const recording: SessionRecording = recordingId
         ? recordings.find((item) => item.id === recordingId)
@@ -508,6 +509,7 @@ export const SessionRecorderProvider: React.FC<{ fetch: LocalFetch }> = ({
       throw error;
     }
     refresh().catch(console.error);
+    return true;
   };
 
   const pause = () => {

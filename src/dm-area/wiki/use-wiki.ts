@@ -16,13 +16,28 @@ export const useWikiRequest = () => {
   );
 };
 
+/** Un serveur plus ancien ou un proxy peut répondre tout autre chose. */
+const UNEXPECTED_ANSWER = "Le wiki a envoyé une réponse inattendue.";
+
+export const isWikiSearch = (data: unknown): boolean =>
+  Array.isArray((data as { results?: unknown } | null)?.results);
+
 /**
- * Charge `path`, en ignorant la réponse si on a demandé autre chose depuis.
+ * Charge `path` (`null` : rien à charger), en ignorant la réponse si on a demandé autre chose depuis.
  * Changer `revision` recharge sans repasser par l'état « loading ».
  */
 export const useWiki = <T>(
-  path: string,
-  { delay = 0, revision = 0 }: { delay?: number; revision?: number } = {}
+  path: string | null,
+  {
+    delay = 0,
+    revision = 0,
+    isValid,
+  }: {
+    delay?: number;
+    revision?: number;
+    /** À définir hors du composant : en changer recharge. */
+    isValid?: (data: unknown) => boolean;
+  } = {}
 ): Loadable<T> => {
   const request = useWikiRequest();
   const [state, setState] = React.useState<Loadable<T>>({ status: "loading" });
@@ -32,10 +47,16 @@ export const useWiki = <T>(
     const controller = new AbortController();
     if (loadedPathRef.current !== path) setState({ status: "loading" });
     loadedPathRef.current = path;
+    if (path === null) return;
     const timer = setTimeout(() => {
       request<T>(path, { signal: controller.signal }).then(
         (data) => {
-          if (!controller.signal.aborted) setState({ status: "done", data });
+          if (controller.signal.aborted) return;
+          setState(
+            isValid && !isValid(data)
+              ? { status: "error", message: UNEXPECTED_ANSWER }
+              : { status: "done", data }
+          );
         },
         (err: Error) => {
           if (!controller.signal.aborted) {
@@ -48,7 +69,7 @@ export const useWiki = <T>(
       clearTimeout(timer);
       controller.abort();
     };
-  }, [path, delay, revision, request]);
+  }, [path, delay, revision, isValid, request]);
 
   return state;
 };

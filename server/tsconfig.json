@@ -10,6 +10,10 @@
     "moduleResolution": "node",
     "resolveJsonModule": true,
     "isolatedModules": true,
+    // Un import hors de ce dossier décalerait tout server-build : le serveur
+    // construit ne trouverait plus son index.js. Ici, il fait échouer la
+    // construction.
+    "rootDir": "./",
     "outDir": "./../server-build",
     "typeRoots": ["../node_modules/@types"]
   },

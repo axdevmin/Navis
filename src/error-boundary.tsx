@@ -1,7 +1,8 @@
 import * as React from "react";
 
 type Props = {
-  fallback?: React.ReactNode;
+  /** À la place de ce qui a échoué ; une fonction reçoit de quoi réessayer. */
+  fallback?: React.ReactNode | ((retry: () => void) => React.ReactNode);
   children: React.ReactNode;
 };
 
@@ -24,11 +25,13 @@ export class ErrorBoundary extends React.Component<Props, State> {
     console.error("ErrorBoundary caught:", error, errorInfo);
   }
 
+  retry = () => this.setState({ hasError: false, error: null });
+
   render() {
     if (this.state.hasError) {
-      if (this.props.fallback) {
-        return this.props.fallback;
-      }
+      const { fallback } = this.props;
+      if (typeof fallback === "function") return fallback(this.retry);
+      if (fallback !== undefined) return fallback;
       return (
         <div
           style={{
@@ -48,7 +51,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
             {this.state.error?.message}
           </pre>
           <button
-            onClick={() => this.setState({ hasError: false, error: null })}
+            onClick={this.retry}
             style={{ marginTop: 10, padding: "8px 16px" }}
           >
             Réessayer

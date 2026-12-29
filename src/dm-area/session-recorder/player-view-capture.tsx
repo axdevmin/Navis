@@ -1,16 +1,11 @@
 import * as React from "react";
 import * as ReactDOM from "react-dom";
-import { io, Socket } from "socket.io-client";
-import {
-  ReactRelayContext,
-  RelayEnvironmentProvider,
-  useQuery,
-} from "relay-hooks";
+import { ReactRelayContext } from "relay-hooks";
+import { useLiveQuery } from "../../hooks/use-live-query";
 import graphql from "babel-plugin-relay/macro";
-import { buildApiUrl, getPublicHost } from "../../public-url";
-import { createEnvironment } from "../../relay-environment";
 import { IsDungeonMasterContext } from "../../is-dungeon-master-context";
 import { LazyLoadedMapView } from "../../lazy-loaded-map-view";
+import { PlayerConnection } from "../player-connection";
 import { playerViewCapture_ActiveMapQuery } from "./__generated__/playerViewCapture_ActiveMapQuery.graphql";
 
 const WIDTH = 1600;
@@ -52,7 +47,7 @@ const toJpeg = (source: HTMLCanvasElement) =>
 
 const PlayerMap = (props: Callbacks): React.ReactElement | null => {
   const { data, error } =
-    useQuery<playerViewCapture_ActiveMapQuery>(ActiveMapQuery);
+    useLiveQuery<playerViewCapture_ActiveMapQuery>(ActiveMapQuery);
   const containerRef = React.useRef<HTMLDivElement>(null);
   const activeMap = data?.activeMap ?? null;
   // Retenu par carte : si le MJ en projette une autre pendant la préparation,
@@ -113,18 +108,12 @@ const PlayerMap = (props: Callbacks): React.ReactElement | null => {
 /**
  * Photographie ce que voient les joueurs, hors écran.
  *
- * Réutiliser les données du MJ montrerait les pions cachés : c'est le serveur
- * qui les retire, selon le rôle de la connexion. On ouvre donc une connexion
- * de joueur le temps de la capture. Les images finissent dans des résumés
- * partagés avec la table, rien de secret ne doit y passer.
+ * Passe par une connexion de joueur : les images finissent dans des résumés
+ * partagés avec la table, rien de secret ne doit s'y trouver.
  */
 export const PlayerViewCapture = (
   props: Callbacks & { password: string }
 ): React.ReactElement | null => {
-  const [environment, setEnvironment] = React.useState<ReturnType<
-    typeof createEnvironment
-  > | null>(null);
-
   const isDoneRef = React.useRef(false);
   const once =
     <T,>(callback: (value: T) => void) =>
@@ -136,32 +125,13 @@ export const PlayerViewCapture = (
   const onError = once(props.onError);
 
   React.useEffect(() => {
-    const socket: Socket = io(getPublicHost(), {
-      path: buildApiUrl("/socket.io"),
-      forceNew: true,
-    });
-    const nextEnvironment = createEnvironment(socket);
-    socket.on("connect", () => {
-      socket.emit("authenticate", {
-        password: props.password,
-        desiredRole: "user",
-      });
-    });
-    socket.on("authenticated", () => setEnvironment(nextEnvironment));
     const timeout = window.setTimeout(
       () => onError("La vue des joueurs met trop de temps à s'afficher."),
       TIMEOUT_MS
     );
-    return () => {
-      window.clearTimeout(timeout);
-      socket.close();
-    };
+    return () => window.clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-
-  if (!environment) {
-    return null;
-  }
 
   return ReactDOM.createPortal(
     <div
@@ -175,11 +145,9 @@ export const PlayerViewCapture = (
         pointerEvents: "none",
       }}
     >
-      <RelayEnvironmentProvider environment={environment}>
-        <IsDungeonMasterContext.Provider value={false}>
-          <PlayerMap onCapture={once(props.onCapture)} onError={onError} />
-        </IsDungeonMasterContext.Provider>
-      </RelayEnvironmentProvider>
+      <PlayerConnection password={props.password}>
+        <PlayerMap onCapture={once(props.onCapture)} onError={onError} />
+      </PlayerConnection>
     </div>,
     document.body
   );

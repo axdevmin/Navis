@@ -1,16 +1,16 @@
 import * as React from "react";
 import useAsyncEffect from "@n1ru4l/use-async-effect";
-import { ReactRelayContext, useMutation, useQuery } from "relay-hooks";
+import { ReactRelayContext, useMutation } from "relay-hooks";
+import { useLiveQuery } from "./hooks/use-live-query";
 import graphql from "babel-plugin-relay/macro";
 import styled from "@emotion/styled/macro";
-import { Toolbar } from "./toolbar";
-import * as Icon from "./feather-icons";
-import { SplashScreen } from "./splash-screen";
+import { keyframes } from "@emotion/react";
+import { EMBLEM_TOP, SplashScreen } from "./splash-screen";
 import { AuthenticationScreen } from "./authentication-screen";
 import { buildApiUrl } from "./public-url";
 import { AuthenticatedAppShell } from "./authenticated-app-shell";
 import { useSocket } from "./socket";
-import { MapView, MapControlInterface } from "./map-view";
+import { MapControlInterface } from "./map-view";
 import { usePersistedState } from "./hooks/use-persisted-state";
 import { PlayerMapTool } from "./map-tools/player-map-tool";
 import {
@@ -22,35 +22,60 @@ import { playerArea_PlayerMap_ActiveMapQuery } from "./__generated__/playerArea_
 import { playerArea_MapPingMutation } from "./__generated__/playerArea_MapPingMutation.graphql";
 import { UpdateTokenContext } from "./update-token-context";
 import { LazyLoadedMapView } from "./lazy-loaded-map-view";
-import { useRandomBackground } from "./hooks/use-random-background";
-import { CombatTracker } from "./dm-area/combat/combat-tracker";
+import { MarkAreaMapTool } from "./map-tools/mark-area-map-tool";
+import { BoardOverlay } from "./player/board-overlay";
+import { PlayerHud } from "./player/player-hud";
+import { JoinScreen } from "./player/join-screen";
+import { WelcomeScreen } from "./player/welcome-screen";
+import { ViewMode, useViewMode } from "./player/view-mode";
+import * as userSession from "./chat/user-session";
+import { SoundBoundary } from "./sound/sound-boundary";
+import { SoundOutput } from "./sound/sound-output";
+import { WaitingScreen } from "./player/waiting-screen";
+import { ds } from "./design-system";
 
-const ToolbarContainer = styled.div`
+const openTo = (radius: string) => keyframes`
+  from { clip-path: circle(0px at 50% ${EMBLEM_TOP}); }
+  to { clip-path: circle(${radius} at 50% ${EMBLEM_TOP}); }
+`;
+const openRim = openTo("calc(76% + 14px)");
+const openMap = openTo("76%");
+const OPENING = "1.1s cubic-bezier(0.7, 0, 0.2, 1)";
+
+/** Mince bord de laiton autour de la carte qui s'ouvre. */
+const Rim = styled.div`
   position: absolute;
-  display: flex;
-  justify-content: center;
-  pointer-events: none;
-  user-select: none;
-  bottom: 20px;
-  left: 50%;
-  transform: translateX(-50%);
-  white-space: nowrap;
+  inset: 0;
+  background: ${ds.colors.accent};
+  animation: ${openRim} ${OPENING} both;
 `;
 
-const AbsoluteFullscreenContainer = styled.div`
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
+/**
+ * La carte reste cachée jusqu'à ce qu'elle soit complète, puis s'ouvre en
+ * cercle depuis l'emblème de l'écran de chargement ou d'attente.
+ */
+const MapStage = styled.div`
+  position: relative;
+  height: 100vh;
+
+  &[data-state="loading"] {
+    clip-path: circle(0 at 50% ${EMBLEM_TOP});
+  }
+
+  &[data-state="opening"] {
+    animation: ${openMap} ${OPENING} both;
+  }
 `;
 
 const PlayerMap_ActiveMapQuery = graphql`
   query playerArea_PlayerMap_ActiveMapQuery @live {
     activeMap {
       id
+      mediaType
       ...mapView_MapFragment
-      ...combatTracker_MapFragment
+      ...boardOverlay_MapFragment
+      ...playerHud_MapFragment
+      ...soundOutput_MapFragment
     }
   }
 `;
@@ -61,27 +86,109 @@ const MapPingMutation = graphql`
   }
 `;
 
-const PlayerMap = ({
-  fetch,
-  socket,
-  isMapOnly,
-  onLogout,
-}: {
+/** Ce qui s'affiche tant que la carte n'est pas ouverte. */
+const Cover = (props: {
+  /** On sait si une carte est diffusée. */
+  hasLoaded: boolean;
+  state: "none" | "loading" | "opening";
+  mode: ViewMode;
+  fetch: typeof window.fetch;
+}) => {
+  // la carte qui arrive après une attente s'ouvre sur l'écran d'attente
+  const [hasWaited, setHasWaited] = React.useState(false);
+  const isWaiting = props.hasLoaded && props.state === "none";
+  React.useEffect(() => {
+    if (isWaiting) setHasWaited(true);
+  }, [isWaiting]);
+
+  if (isWaiting || hasWaited) {
+    return (
+      <WaitingScreen
+        mode={props.mode}
+        fetch={props.fetch}
+        isArriving={props.state !== "none"}
+      />
+    );
+  }
+  return (
+    <SplashScreen
+      text={props.hasLoaded ? "Ouverture de la carte" : undefined}
+      needle={props.state === "opening" ? "north" : "search"}
+    />
+  );
+};
+
+/** Où en est la carte diffusée : absente, en chargement, qui s'ouvre, ouverte. */
+const useMapOpening = (
+  map: { readonly id: string; readonly mediaType: string } | null,
+  controlRef: React.MutableRefObject<MapControlInterface | null>
+) => {
+  const mapId = map?.id ?? null;
+  const [loadedMapId, setLoadedMapId] = React.useState<string | null>(null);
+  const [readyMapId, setReadyMapId] = React.useState<string | null>(null);
+  const [openMapId, setOpenMapId] = React.useState<string | null>(null);
+  const latestMapId = React.useRef(mapId);
+  latestMapId.current = mapId;
+
+  // carte arrêtée : relancée, elle s'ouvrira de nouveau
+  React.useEffect(() => {
+    if (mapId !== null) return;
+    setLoadedMapId(null);
+    setReadyMapId(null);
+    setOpenMapId(null);
+  }, [mapId]);
+
+  // Chargée ne veut pas dire dessinée : la scène se prépare encore. Ouverte
+  // trop tôt, elle montrerait un rond noir.
+  React.useEffect(() => {
+    if (mapId === null || loadedMapId !== mapId) return;
+    let drawnFrames = 0;
+    let frame = 0;
+    const step = () => {
+      if (controlRef.current) drawnFrames++;
+      if (drawnFrames > 3) setReadyMapId(mapId);
+      else frame = window.requestAnimationFrame(step);
+    };
+    frame = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(frame);
+  }, [mapId, loadedMapId, controlRef]);
+
+  const isReady =
+    // une vidéo YouTube ne dit pas quand elle est prête
+    mapId !== null && (readyMapId === mapId || map?.mediaType === "video_url");
+  const state: "none" | "loading" | "opening" | "open" =
+    mapId === null
+      ? "none"
+      : openMapId === mapId
+      ? "open"
+      : isReady
+      ? "opening"
+      : "loading";
+
+  return {
+    state,
+    onReady: React.useCallback(() => setLoadedMapId(latestMapId.current), []),
+    onOpened: () => setOpenMapId(mapId),
+  };
+};
+
+const PlayerMap = (props: {
   fetch: typeof window.fetch;
   socket: ReturnType<typeof useSocket>;
-  isMapOnly: boolean;
+  mode: ViewMode;
+  /** Revenir au choix « plateau ou joueur » ; absent si l'adresse l'impose. */
+  onLeave: (() => void) | null;
   onLogout: () => void;
 }) => {
-  const currentMap = useQuery<playerArea_PlayerMap_ActiveMapQuery>(
+  const { fetch, socket } = props;
+  const currentMap = useLiveQuery<playerArea_PlayerMap_ActiveMapQuery>(
     PlayerMap_ActiveMapQuery
   );
   const [mapPing] = useMutation<playerArea_MapPingMutation>(MapPingMutation);
 
   const mapId = currentMap?.data?.activeMap?.id ?? null;
-  const showSplashScreen = mapId === null;
-
-  const randomBackground = useRandomBackground();
   const controlRef = React.useRef<MapControlInterface | null>(null);
+  const opening = useMapOpening(currentMap.data?.activeMap ?? null, controlRef);
 
   React.useEffect(() => {
     const contextmenuListener = (ev: Event) => {
@@ -96,7 +203,9 @@ const PlayerMap = ({
   React.useEffect(() => {
     const listener = () => {
       if (document.hidden === false) {
-        currentMap.retry();
+        // depuis ce qu'on a déjà : sinon la carte se ferme et se rouvre à
+        // chaque retour sur l'onglet, ou téléphone déverrouillé
+        currentMap.retry(undefined, { fetchPolicy: "store-and-network" });
       }
     };
 
@@ -124,31 +233,27 @@ const PlayerMap = ({
     [currentMap, fetch]
   );
 
-  const [showItems, setShowItems] = React.useState(true);
-
-  const [wikiAddress, setWikiAddress] = React.useState<string | null>(null);
-  React.useEffect(() => {
-    let isCurrent = true;
-    fetch("/outline/address")
-      .then((response) => response.json())
-      .then((body) => {
-        if (isCurrent) setWikiAddress(body.data?.url ?? null);
-      })
-      // sans adresse, le bouton reste simplement absent
-      .catch(console.error);
-    return () => {
-      isCurrent = false;
-    };
-  }, [fetch]);
+  const [isPointing, setIsPointing] = React.useState(false);
 
   return (
     <>
-      <div
+      {opening.state === "open" ? null : (
+        <Cover
+          hasLoaded={currentMap.data !== null && currentMap.data !== undefined}
+          state={opening.state}
+          mode={props.mode}
+          fetch={fetch}
+        />
+      )}
+      {opening.state === "opening" ? <Rim /> : null}
+      <MapStage
+        data-state={opening.state}
+        onAnimationEnd={(ev) => {
+          if (ev.target === ev.currentTarget) opening.onOpened();
+        }}
         style={{
-          background: currentMap.data?.activeMap
-            ? "#0b0b0c"
-            : `url("${randomBackground}") center/cover no-repeat #0b0b0c`,
-          height: "100vh",
+          background: mapId ? ds.colors.bg : undefined,
+          cursor: isPointing ? "crosshair" : undefined,
         }}
       >
         <FlatContextProvider
@@ -158,6 +263,7 @@ const PlayerMap = ({
               {
                 value: {
                   onMarkArea: ([x, y]) => {
+                    setIsPointing(false);
                     if (currentMap.data?.activeMap) {
                       mapPing({
                         variables: {
@@ -189,7 +295,7 @@ const PlayerMap = ({
             <React.Suspense fallback={null}>
               <LazyLoadedMapView
                 map={currentMap.data.activeMap}
-                activeTool={PlayerMapTool}
+                activeTool={isPointing ? MarkAreaMapTool : PlayerMapTool}
                 controlRef={controlRef}
                 sharedContexts={[
                   MarkAreaToolContext,
@@ -197,122 +303,35 @@ const PlayerMap = ({
                   UpdateTokenContext,
                 ]}
                 fogOpacity={1}
+                onReady={opening.onReady}
               />
             </React.Suspense>
           ) : null}
         </FlatContextProvider>
-        {currentMap.data?.activeMap ? (
-          <CombatTracker map={currentMap.data.activeMap} isEditable={false} />
-        ) : null}
-      </div>
-      {!showSplashScreen ? (
-        isMapOnly ? null : (
-          <>
-            <ToolbarContainer>
-              <Toolbar horizontal transparent>
-                <Toolbar.Logo
-                  cursor="pointer"
-                  role="button"
-                  title={showItems ? "Replier la barre" : "Déplier la barre"}
-                  onClick={() => setShowItems((showItems) => !showItems)}
-                >
-                  {showItems ? (
-                    <Icon.ChevronDown boxSize="16px" />
-                  ) : (
-                    <Icon.ChevronUp boxSize="16px" />
-                  )}
-                </Toolbar.Logo>
-                {showItems ? (
-                  <Toolbar.Group>
-                    <Toolbar.Item>
-                      <Toolbar.Button
-                        onClick={() => {
-                          controlRef.current?.controls.center();
-                        }}
-                        onTouchStart={(ev) => {
-                          ev.preventDefault();
-                          controlRef.current?.controls.center();
-                        }}
-                      >
-                        <Icon.Compass boxSize="16px" />
-                        <Icon.Label>Centrer</Icon.Label>
-                      </Toolbar.Button>
-                    </Toolbar.Item>
-                    <Toolbar.Item>
-                      <Toolbar.LongPressButton
-                        onClick={() => {
-                          controlRef.current?.controls.zoomIn();
-                        }}
-                        onLongPress={() => {
-                          const interval = setInterval(() => {
-                            controlRef.current?.controls.zoomIn();
-                          }, 100);
-                          return () => clearInterval(interval);
-                        }}
-                      >
-                        <Icon.ZoomIn boxSize="16px" />
-                        <Icon.Label>Zoom +</Icon.Label>
-                      </Toolbar.LongPressButton>
-                    </Toolbar.Item>
-                    <Toolbar.Item>
-                      <Toolbar.LongPressButton
-                        onClick={() => {
-                          controlRef.current?.controls.zoomOut();
-                        }}
-                        onLongPress={() => {
-                          const interval = setInterval(() => {
-                            controlRef.current?.controls.zoomOut();
-                          }, 100);
-                          return () => clearInterval(interval);
-                        }}
-                      >
-                        <Icon.ZoomOut boxSize="16px" />
-                        <Icon.Label>Zoom −</Icon.Label>
-                      </Toolbar.LongPressButton>
-                    </Toolbar.Item>
-                    {wikiAddress ? (
-                      <Toolbar.Item>
-                        <Toolbar.Button
-                          title="Ouvrir le wiki dans un nouvel onglet"
-                          onClick={() => {
-                            window.open(wikiAddress, "_blank", "noopener");
-                          }}
-                        >
-                          <Icon.Book boxSize="16px" />
-                          <Icon.Label>Wiki</Icon.Label>
-                        </Toolbar.Button>
-                      </Toolbar.Item>
-                    ) : null}
-                    <Toolbar.Item>
-                      <Toolbar.Button
-                        onClick={() => {
-                          window.location.href = "/mj";
-                        }}
-                      >
-                        <Icon.Shield boxSize="16px" />
-                        <Icon.Label>Mode MJ</Icon.Label>
-                      </Toolbar.Button>
-                    </Toolbar.Item>
-                    <Toolbar.Item>
-                      <Toolbar.Button onClick={onLogout}>
-                        <Icon.LogOut boxSize="16px" />
-                        <Icon.Label>Quitter</Icon.Label>
-                      </Toolbar.Button>
-                    </Toolbar.Item>
-                  </Toolbar.Group>
-                ) : null}
-              </Toolbar>
-            </ToolbarContainer>
-          </>
-        )
+      </MapStage>
+      {props.mode === "board" ? (
+        <BoardOverlay
+          map={currentMap.data?.activeMap ?? null}
+          controlRef={controlRef}
+          onLeave={props.onLeave}
+        />
       ) : (
-        <AbsoluteFullscreenContainer>
-          <SplashScreen
-            text="En attente d'une carte..."
-            tagline="Plateau des Joueurs"
-          />
-        </AbsoluteFullscreenContainer>
+        <PlayerHud
+          map={currentMap.data?.activeMap ?? null}
+          controlRef={controlRef}
+          fetch={fetch}
+          isPointing={isPointing}
+          setIsPointing={setIsPointing}
+          onLeave={props.onLeave}
+          onLogout={props.onLogout}
+        />
       )}
+      <SoundBoundary>
+        <SoundOutput
+          screen={props.mode}
+          map={currentMap.data?.activeMap ?? null}
+        />
+      </SoundBoundary>
     </>
   );
 };
@@ -336,7 +355,10 @@ const usePcPassword = () =>
 const AuthenticatedContent: React.FC<{
   pcPassword: string;
   localFetch: typeof fetch;
-  isMapOnly: boolean;
+  mode: ViewMode;
+  /** Demander son nom et son personnage avant d'entrer. */
+  askWho: boolean;
+  onLeave: (() => void) | null;
   onLogout: () => void;
 }> = (props) => {
   const socket = useSocket();
@@ -345,13 +367,31 @@ const AuthenticatedContent: React.FC<{
     <AuthenticatedAppShell
       password={props.pcPassword}
       socket={socket}
-      isMapOnly={props.isMapOnly}
+      isMapOnly={props.mode === "board"}
       role="Player"
+      renderGate={
+        props.askWho
+          ? (enter) => (
+              <JoinScreen
+                submitLabel="Rejoindre la table"
+                cancelLabel="Retour"
+                onCancel={() => props.onLeave?.()}
+                onJoin={(answer) => {
+                  const id =
+                    userSession.getUser()?.id ?? userSession.createUserId();
+                  userSession.saveUser({ id, ...answer });
+                  enter();
+                }}
+              />
+            )
+          : null
+      }
     >
       <PlayerMap
         fetch={props.localFetch}
         socket={socket}
-        isMapOnly={props.isMapOnly}
+        mode={props.mode}
+        onLeave={props.onLeave}
         onLogout={props.onLogout}
       />
     </AuthenticatedAppShell>
@@ -371,6 +411,12 @@ export const PlayerArea: React.FC<{
   }
 
   const [mode, setMode] = React.useState("LOADING");
+  const [savedViewMode, setViewMode] = useViewMode();
+  // « ?map_only » : lien direct vers le plateau (projecteur, box Android)
+  const viewMode = props.isMapOnly ? "board" : savedViewMode;
+  // Après un choix fait à l'instant on demande qui joue ; en rechargeant la
+  // page on retrouve directement son personnage.
+  const [hasJustChosen, setHasJustChosen] = React.useState(false);
 
   const localFetch = React.useCallback(
     (input, init = {}) => {
@@ -404,7 +450,7 @@ export const PlayerArea: React.FC<{
   );
 
   if (mode === "LOADING") {
-    return <SplashScreen text="Chargement..." tagline="Plateau des Joueurs" />;
+    return <SplashScreen />;
   }
 
   if (mode === "AUTHENTICATE") {
@@ -419,13 +465,33 @@ export const PlayerArea: React.FC<{
     );
   }
 
-  if (mode === "READY") {
+  if (mode === "READY" && viewMode === null) {
+    return (
+      <WelcomeScreen
+        onChoose={(nextMode) => {
+          setHasJustChosen(true);
+          setViewMode(nextMode);
+        }}
+      />
+    );
+  }
+
+  if (mode === "READY" && viewMode !== null) {
     return (
       <AuthenticatedContent
+        // changer de mode repart d'une connexion neuve : le serveur ne doit
+        // pas garder un joueur parti ou un plateau éteint
+        key={viewMode}
         localFetch={localFetch}
         pcPassword={usedPassword}
-        isMapOnly={props.isMapOnly}
+        mode={viewMode}
+        askWho={
+          viewMode === "player" &&
+          (hasJustChosen || userSession.getUser() === null)
+        }
+        onLeave={props.isMapOnly ? null : () => setViewMode(null)}
         onLogout={() => {
+          setViewMode(null);
           setPcPassword("");
           setMode("AUTHENTICATE");
         }}

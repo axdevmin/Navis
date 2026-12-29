@@ -2,8 +2,9 @@ import * as React from "react";
 import styled from "@emotion/styled/macro";
 import type { StoreType } from "leva/dist/declarations/src/types";
 import { ds } from "./design-system";
+import { Range } from "./range";
 import * as Icon from "./feather-icons";
-import { controlBase, floatingSurface, Kbd } from "./ui";
+import { controlBase, Kbd } from "./ui";
 import { TokenImageControl } from "./leva-plugin/leva-plugin-token-image";
 import { LIGHT_SOURCES, getLightSource } from "./light-sources";
 import {
@@ -11,16 +12,13 @@ import {
   parseConditions,
   resolveConditions,
   serializeConditions,
+  TokenCondition,
 } from "./token-conditions";
 
 /**
- * Inspecteur de token.
- *
- * Remplace le panneau générique de `leva` par une interface maison : nom en
- * tête, taille en boutons, bascules lisibles. Les valeurs vivent toujours dans
- * le « store » de chaque token (créé dans map-view), ce composant ne fait que
- * les afficher et les modifier ; il n'affiche que les champs présents dans le
- * store, ce qui le rend utilisable aussi pour une sélection multiple.
+ * Réglages d'un token (ou de plusieurs). Les valeurs vivent dans le « store »
+ * de chaque token (créé dans map-view) ; seuls les champs présents dans le
+ * store s'affichent, ce qui sert aussi à la sélection multiple.
  */
 
 type AnyData = Record<string, any>;
@@ -61,9 +59,20 @@ const toHexColor = (color: string): string => {
 export const TokenInspector = (props: {
   store: StoreType;
   title: string;
-  /** Replié : seul l'en-tête (nom du token) reste affiché. */
-  isCollapsed: boolean;
-  onToggleCollapsed: () => void;
+  portrait?: React.ReactNode;
+  /** Sous le nom : « C'est son tour ». */
+  subtitle?: React.ReactNode;
+  /** À droite du nom : fermer le panneau. */
+  actions?: React.ReactNode;
+  /** Points de vie. */
+  children?: React.ReactNode;
+  /** Sous les états : leur durée. */
+  conditionTimers?: React.ReactNode;
+  speech?: React.ReactNode;
+  /** Ce qui ne vaut que pendant un combat ; absent hors combat. */
+  combat?: { summary: string; body: React.ReactNode } | null;
+  /** Dans les réglages, avec ce qu'on ne change pas à chaque partie. */
+  settings?: React.ReactNode;
 }): React.ReactElement => {
   const { store } = props;
   // leva modifie `data` sur place : on s'abonne à l'état entier, dont la
@@ -94,219 +103,163 @@ export const TokenInspector = (props: {
       ? rawPresets.opts
       : rawPresets ?? null;
 
+  const cells = (count: number) => `${count} case${count > 1 ? "s" : ""}`;
+  // plusieurs tokens choisis : peu de réglages, tous montrés
+  const isGroup = !has("lightType");
+  const visionRadius = Number(valueOf("visionRadius") ?? 0);
+  const lightSource = getLightSource(String(valueOf("lightType") ?? ""));
+
+  const isVisible = valueOf("isVisibleForPlayers") === true;
+  const aliveToggle = has("isAlive") ? (
+    <ToggleRow
+      label="Vivant"
+      checked={valueOf("isAlive") === true}
+      onChange={(checked) => set("isAlive", checked)}
+    />
+  ) : null;
+
   return (
-    <Panel>
-      <Header isCollapsed={props.isCollapsed}>
-        <CollapseButton
-          type="button"
-          onClick={props.onToggleCollapsed}
-          aria-expanded={!props.isCollapsed}
-          aria-label={
-            props.isCollapsed
-              ? "Déplier les propriétés du token"
-              : "Replier les propriétés du token"
-          }
-          title={props.isCollapsed ? "Déplier" : "Replier"}
-        >
-          {props.isCollapsed ? (
-            <Icon.ChevronRight boxSize="14px" />
+    <div>
+      <Header>
+        {props.portrait}
+        <HeaderText>
+          {has("text") ? (
+            <NameInput
+              value={valueOf("text") ?? ""}
+              placeholder="Nom du token"
+              aria-label="Nom du token"
+              onChange={(ev) => set("text", ev.target.value)}
+            />
           ) : (
-            <Icon.ChevronDown boxSize="14px" />
+            <HeaderTitle>{props.title}</HeaderTitle>
           )}
-        </CollapseButton>
-        {props.isCollapsed ? (
-          // replié : le nom sert de rappel, un clic rouvre le panneau
-          <CollapsedTitle type="button" onClick={props.onToggleCollapsed}>
-            {(has("text") && String(valueOf("text") ?? "").trim()) ||
-              props.title}
-          </CollapsedTitle>
-        ) : has("text") ? (
-          <NameInput
-            value={valueOf("text") ?? ""}
-            placeholder="Nom du token"
-            aria-label="Nom du token"
-            onChange={(ev) => set("text", ev.target.value)}
-          />
-        ) : (
-          <HeaderTitle>{props.title}</HeaderTitle>
-        )}
+          {props.subtitle ? <Subtitle>{props.subtitle}</Subtitle> : null}
+        </HeaderText>
+        {has("isVisibleForPlayers") ? (
+          <VisibilityButton
+            type="button"
+            role="switch"
+            aria-checked={isVisible}
+            aria-label="Visible par les joueurs"
+            title={
+              isVisible
+                ? "Visible par les joueurs. Cliquer pour masquer"
+                : "Masqué aux joueurs. Cliquer pour montrer"
+            }
+            onClick={() => set("isVisibleForPlayers", !isVisible)}
+          >
+            {isVisible ? (
+              <Icon.Eye boxSize="16px" />
+            ) : (
+              <>
+                <Icon.EyeOff boxSize="16px" />
+                Masqué
+              </>
+            )}
+          </VisibilityButton>
+        ) : null}
+        {props.actions}
       </Header>
 
-      {props.isCollapsed ? null : (
-        <>
-          {has("radius") ? (
-            <Section>
-              <Row>
-                <RowLabel>
-                  Taille
-                  <Kbd keys={["+"]} />
-                  <Kbd keys={["−"]} />
-                </RowLabel>
-                <NumberInput
-                  type="number"
-                  min={1}
-                  step={1}
-                  aria-label="Taille du token"
-                  value={Math.round(Number(valueOf("radius")) * 10) / 10}
-                  onChange={(ev) =>
-                    set("radius", Math.max(1, toNumber(ev.target.value, 1)))
-                  }
-                  {...editProps("radius")}
-                />
-              </Row>
-              {sizePresets ? (
-                <Segmented
-                  role="group"
-                  aria-label="Taille en cases de la grille"
-                >
-                  {Object.entries(sizePresets).map(([label, apply]) => (
-                    <SegmentButton
-                      key={label}
-                      onClick={apply}
-                      title={`${label.replace("×", "")} case(s) de la grille`}
-                    >
-                      {label}
-                    </SegmentButton>
-                  ))}
-                </Segmented>
-              ) : null}
-            </Section>
+      {props.children ? <Section>{props.children}</Section> : null}
+
+      {has("conditions") ? (
+        <Section>
+          <ConditionPicker
+            value={parseConditions(valueOf("conditions"))}
+            onChange={(ids) => set("conditions", serializeConditions(ids))}
+          />
+          {props.conditionTimers}
+        </Section>
+      ) : null}
+
+      {props.speech ? <Section>{props.speech}</Section> : null}
+
+      {props.combat ? (
+        <Details>
+          <DetailsSummary>
+            <Icon.ChevronRight boxSize="14px" />
+            Dans le combat
+            <small>{props.combat.summary}</small>
+          </DetailsSummary>
+          <DetailsBody>
+            {aliveToggle}
+            {props.combat.body}
+          </DetailsBody>
+        </Details>
+      ) : null}
+
+      <Details open={isGroup}>
+        <DetailsSummary>
+          <Icon.ChevronRight boxSize="14px" />
+          {isGroup ? "Réglages" : "Réglages du token"}
+          {isGroup ? null : <small>Taille, lumière, position</small>}
+        </DetailsSummary>
+        <DetailsBody>
+          {has("isMovableByPlayers") ? (
+            <ToggleRow
+              label="Déplaçable par les joueurs"
+              checked={valueOf("isMovableByPlayers") === true}
+              onChange={(checked) => set("isMovableByPlayers", checked)}
+            />
           ) : null}
-
-          <Section>
-            {has("isVisibleForPlayers") ? (
-              <ToggleRow
-                label="Visible par les joueurs"
-                checked={valueOf("isVisibleForPlayers") === true}
-                onChange={(checked) => set("isVisibleForPlayers", checked)}
-              />
-            ) : null}
-            {has("isMovableByPlayers") ? (
-              <ToggleRow
-                label="Déplaçable par les joueurs"
-                checked={valueOf("isMovableByPlayers") === true}
-                onChange={(checked) => set("isMovableByPlayers", checked)}
-              />
-            ) : null}
-            {has("isLocked") ? (
-              <ToggleRow
-                label="Position verrouillée"
-                checked={valueOf("isLocked") === true}
-                onChange={(checked) => set("isLocked", checked)}
-              />
-            ) : null}
-            {has("isAlive") ? (
-              <ToggleRow
-                label="Vivant"
-                checked={valueOf("isAlive") === true}
-                onChange={(checked) => set("isAlive", checked)}
-              />
-            ) : null}
-          </Section>
-
-          {has("lightType") ? (
-            <Section>
-              <Row>
-                <RowLabel>Lumière</RowLabel>
-                <Select
-                  aria-label="Lumière portée"
-                  value={String(valueOf("lightType") ?? "")}
-                  onChange={(ev) => {
-                    const source = getLightSource(ev.target.value);
-                    set("lightType", ev.target.value);
-                    // chaque type a sa portée habituelle
-                    if (source) set("lightRadius", source.defaultRadius);
-                  }}
-                >
-                  <option value="">Aucune</option>
-                  {LIGHT_SOURCES.map((source) => (
-                    <option key={source.id} value={source.id}>
-                      {source.label}
-                    </option>
-                  ))}
-                </Select>
-              </Row>
-              {valueOf("lightType") ? (
+          {props.combat ? null : aliveToggle}
+          {props.settings}
+        </DetailsBody>
+        <SubDetails open={isGroup}>
+          <DetailsSummary>
+            <Icon.ChevronRight boxSize="14px" />
+            Taille et apparence
+          </DetailsSummary>
+          <DetailsBody>
+            {has("radius") ? (
+              <>
                 <Row>
-                  <RowLabel>Portée</RowLabel>
-                  <RangeInput
-                    type="range"
-                    aria-label="Portée de la lumière"
+                  <RowLabel>
+                    Taille
+                    <Kbd keys={["+"]} />
+                    <Kbd keys={["−"]} />
+                  </RowLabel>
+                  <NumberInput
+                    type="number"
                     min={1}
-                    max={15}
-                    step={0.5}
-                    value={Number(valueOf("lightRadius") ?? 4)}
+                    step={1}
+                    aria-label="Taille du token"
+                    value={Math.round(Number(valueOf("radius")) * 10) / 10}
                     onChange={(ev) =>
-                      set("lightRadius", parseFloat(ev.target.value))
+                      set("radius", Math.max(1, toNumber(ev.target.value, 1)))
                     }
+                    {...editProps("radius")}
                   />
-                  <ValueHint>
-                    {Number(valueOf("lightRadius") ?? 4)} case
-                    {Number(valueOf("lightRadius") ?? 4) > 1 ? "s" : ""}
-                  </ValueHint>
                 </Row>
-              ) : null}
-            </Section>
-          ) : null}
-
-          {has("visionRadius") ? (
-            <Section>
-              <Row>
-                <RowLabel title="Le brouillard de guerre s'efface autour du token quand il avance, et reste révélé.">
-                  Vision
-                </RowLabel>
-                <RangeInput
-                  type="range"
-                  aria-label="Portée de vision"
-                  min={0}
-                  max={12}
-                  step={0.5}
-                  value={Number(valueOf("visionRadius") ?? 0)}
-                  onChange={(ev) =>
-                    set("visionRadius", parseFloat(ev.target.value))
-                  }
-                />
-                <ValueHint>
-                  {Number(valueOf("visionRadius") ?? 0) === 0
-                    ? "Aucune"
-                    : `${Number(valueOf("visionRadius"))} case${
-                        Number(valueOf("visionRadius")) > 1 ? "s" : ""
-                      }`}
-                </ValueHint>
-              </Row>
-              {has("visionMemory") &&
-              Number(valueOf("visionRadius") ?? 0) > 0 ? (
-                <ToggleRow
-                  label="Garder la zone révélée"
-                  checked={valueOf("visionMemory") !== false}
-                  onChange={(checked) => set("visionMemory", checked)}
-                />
-              ) : null}
-            </Section>
-          ) : null}
-
-          {has("conditions") ? (
-            <Section>
-              <ConditionPicker
-                value={parseConditions(valueOf("conditions"))}
-                onChange={(ids) => set("conditions", serializeConditions(ids))}
-              />
-            </Section>
-          ) : null}
-
-          <Section>
+                {sizePresets ? (
+                  <Segmented
+                    role="group"
+                    aria-label="Taille en cases de la grille"
+                  >
+                    {Object.entries(sizePresets).map(([label, apply]) => (
+                      <SegmentButton
+                        key={label}
+                        onClick={apply}
+                        title={`${label.replace("×", "")} case(s) de la grille`}
+                      >
+                        {label}
+                      </SegmentButton>
+                    ))}
+                  </Segmented>
+                ) : null}
+              </>
+            ) : null}
             {has("color") ? (
               <Row>
                 <RowLabel>Couleur</RowLabel>
-                <ColorField>
-                  <ColorSwatch
-                    type="color"
-                    aria-label="Couleur du token"
-                    value={toHexColor(String(valueOf("color") ?? "#ffffff"))}
-                    onChange={(ev) => set("color", ev.target.value)}
-                    {...editProps("color")}
-                  />
-                </ColorField>
+                <ColorSwatch
+                  type="color"
+                  aria-label="Couleur du token"
+                  value={toHexColor(String(valueOf("color") ?? "#ffffff"))}
+                  onChange={(ev) => set("color", ev.target.value)}
+                  {...editProps("color")}
+                />
               </Row>
             ) : null}
             {has("tokenType") ? (
@@ -334,83 +287,169 @@ export const TokenInspector = (props: {
                 />
               </Row>
             ) : null}
-          </Section>
+          </DetailsBody>
+        </SubDetails>
 
-          {has("rotation") || has("position") ? (
-            <Details>
-              <DetailsSummary>Position et rotation</DetailsSummary>
-              <Section>
-                {has("rotation") ? (
-                  <Row>
-                    <RowLabel>Rotation</RowLabel>
-                    <RangeInput
-                      type="range"
-                      min={0}
-                      max={360}
-                      step={1}
-                      aria-label="Rotation du token"
-                      value={Number(valueOf("rotation")) || 0}
-                      onChange={(ev) =>
-                        set("rotation", toNumber(ev.target.value, 0))
-                      }
-                      onPointerDown={() => store.emitOnEditStart("rotation")}
-                      onPointerUp={() => store.emitOnEditEnd("rotation")}
-                      onBlur={() => store.emitOnEditEnd("rotation")}
-                    />
-                    <ValueHint>
-                      {Math.round(Number(valueOf("rotation")))}°
-                    </ValueHint>
-                  </Row>
-                ) : null}
-                {has("position") ? (
-                  <Row>
-                    <RowLabel>Position</RowLabel>
-                    <PairInputs>
-                      <NumberInput
-                        type="number"
-                        step={1}
-                        aria-label="Position horizontale"
-                        value={Math.round(positionX)}
-                        onChange={(ev) =>
-                          set("position", [
-                            toNumber(ev.target.value, positionX),
-                            positionY,
-                          ])
-                        }
-                        {...editProps("position")}
-                      />
-                      <NumberInput
-                        type="number"
-                        step={1}
-                        aria-label="Position verticale"
-                        value={Math.round(positionY)}
-                        onChange={(ev) =>
-                          set("position", [
-                            positionX,
-                            toNumber(ev.target.value, positionY),
-                          ])
-                        }
-                        {...editProps("position")}
-                      />
-                    </PairInputs>
-                  </Row>
-                ) : null}
-              </Section>
-            </Details>
-          ) : null}
+        {has("lightType") ? (
+          <SubDetails>
+            <DetailsSummary>
+              <Icon.ChevronRight boxSize="14px" />
+              Lumière et vision
+              <small>
+                {[
+                  lightSource?.label,
+                  visionRadius > 0 ? `voit à ${cells(visionRadius)}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(", ") || "Aucune"}
+              </small>
+            </DetailsSummary>
+            <DetailsBody>
+              <Row>
+                <RowLabel>Lumière</RowLabel>
+                <Select
+                  aria-label="Lumière portée"
+                  value={String(valueOf("lightType") ?? "")}
+                  onChange={(ev) => {
+                    const source = getLightSource(ev.target.value);
+                    set("lightType", ev.target.value);
+                    // chaque type a sa portée habituelle
+                    if (source) set("lightRadius", source.defaultRadius);
+                  }}
+                >
+                  <option value="">Aucune</option>
+                  {LIGHT_SOURCES.map((source) => (
+                    <option key={source.id} value={source.id}>
+                      {source.label}
+                    </option>
+                  ))}
+                </Select>
+              </Row>
+              {valueOf("lightType") ? (
+                <Row>
+                  <RowLabel>Portée</RowLabel>
+                  <RangeInput
+                    aria-label="Portée de la lumière"
+                    min={1}
+                    max={15}
+                    step={0.5}
+                    value={Number(valueOf("lightRadius") ?? 4)}
+                    onChange={(ev) =>
+                      set("lightRadius", parseFloat(ev.target.value))
+                    }
+                  />
+                  <ValueHint>
+                    {cells(Number(valueOf("lightRadius") ?? 4))}
+                  </ValueHint>
+                </Row>
+              ) : null}
+              <Row>
+                <RowLabel title="Le brouillard de guerre s'efface autour du token quand il avance.">
+                  Vision
+                </RowLabel>
+                <RangeInput
+                  aria-label="Portée de vision"
+                  min={0}
+                  max={12}
+                  step={0.5}
+                  value={visionRadius}
+                  onChange={(ev) =>
+                    set("visionRadius", parseFloat(ev.target.value))
+                  }
+                />
+                <ValueHint>
+                  {visionRadius === 0 ? "Aucune" : cells(visionRadius)}
+                </ValueHint>
+              </Row>
+              {visionRadius > 0 ? (
+                <ToggleRow
+                  label="Garder la zone révélée"
+                  checked={valueOf("visionMemory") !== false}
+                  onChange={(checked) => set("visionMemory", checked)}
+                />
+              ) : null}
+            </DetailsBody>
+          </SubDetails>
+        ) : null}
 
-          {has(SAVE_AS_CHARACTER_KEY) ? (
-            <Footer>
-              <FooterButton
-                onClick={() => data[SAVE_AS_CHARACTER_KEY].onClick?.()}
-              >
-                Enregistrer dans la bibliothèque
-              </FooterButton>
-            </Footer>
-          ) : null}
-        </>
-      )}
-    </Panel>
+        {has("position") ? (
+          <SubDetails>
+            <DetailsSummary>
+              <Icon.ChevronRight boxSize="14px" />
+              Position et rotation
+              {valueOf("isLocked") === true ? <small>Verrouillée</small> : null}
+            </DetailsSummary>
+            <DetailsBody>
+              <ToggleRow
+                label="Position verrouillée"
+                checked={valueOf("isLocked") === true}
+                onChange={(checked) => set("isLocked", checked)}
+              />
+              <Row>
+                <RowLabel>Rotation</RowLabel>
+                <RangeInput
+                  min={0}
+                  max={360}
+                  step={1}
+                  aria-label="Rotation du token"
+                  value={Number(valueOf("rotation")) || 0}
+                  onChange={(ev) =>
+                    set("rotation", toNumber(ev.target.value, 0))
+                  }
+                  onPointerDown={() => store.emitOnEditStart("rotation")}
+                  onPointerUp={() => store.emitOnEditEnd("rotation")}
+                  onBlur={() => store.emitOnEditEnd("rotation")}
+                />
+                <ValueHint>
+                  {Math.round(Number(valueOf("rotation")))}°
+                </ValueHint>
+              </Row>
+              <Row>
+                <RowLabel>Position</RowLabel>
+                <PairInputs>
+                  <NumberInput
+                    type="number"
+                    step={1}
+                    aria-label="Position horizontale"
+                    value={Math.round(positionX)}
+                    onChange={(ev) =>
+                      set("position", [
+                        toNumber(ev.target.value, positionX),
+                        positionY,
+                      ])
+                    }
+                    {...editProps("position")}
+                  />
+                  <NumberInput
+                    type="number"
+                    step={1}
+                    aria-label="Position verticale"
+                    value={Math.round(positionY)}
+                    onChange={(ev) =>
+                      set("position", [
+                        positionX,
+                        toNumber(ev.target.value, positionY),
+                      ])
+                    }
+                    {...editProps("position")}
+                  />
+                </PairInputs>
+              </Row>
+            </DetailsBody>
+          </SubDetails>
+        ) : null}
+
+        {has(SAVE_AS_CHARACTER_KEY) ? (
+          <Footer>
+            <FooterButton
+              onClick={() => data[SAVE_AS_CHARACTER_KEY].onClick?.()}
+            >
+              Enregistrer dans la bibliothèque
+            </FooterButton>
+          </Footer>
+        ) : null}
+      </Details>
+    </div>
   );
 };
 
@@ -431,48 +470,44 @@ export const ToggleRow = (props: {
   </ToggleLabel>
 );
 
-const Panel = styled.div`
-  ${floatingSurface}
-  background: ${ds.colors.surface};
-  display: flex;
-  flex-direction: column;
-  font-size: 13px;
-`;
-
-const Header = styled.div<{ isCollapsed: boolean }>`
+const Header = styled.div`
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 8px;
-  border-bottom: ${(p) =>
-    p.isCollapsed ? "none" : `1px solid ${ds.colors.border}`};
+  gap: 8px;
+  padding: 16px 10px 14px 16px;
 `;
 
-const CollapseButton = styled.button`
+const HeaderText = styled.div`
+  flex: 1;
+  margin-left: 4px;
+  min-width: 0;
+`;
+
+/** Masqué, il le dit en toutes lettres : l'oublier gâche une surprise. */
+const VisibilityButton = styled.button`
   ${controlBase}
   flex-shrink: 0;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-`;
-
-const CollapsedTitle = styled.button`
-  ${controlBase}
-  flex: 1;
-  min-width: 0;
-  padding: 0 6px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  gap: 6px;
+  padding: 0 8px;
+  background: ${ds.colors.hover};
   color: ${ds.colors.textPrimary};
-  font-size: 14px;
-  font-weight: 600;
-  text-align: left;
+
+  &[aria-checked="false"] {
+    background: ${ds.colors.accentMuted};
+    color: ${ds.colors.accent};
+  }
 `;
 
 const HeaderTitle = styled.div`
-  padding: 4px 4px;
+  font-size: 16px;
   font-weight: 600;
+`;
+
+const Subtitle = styled.div`
+  padding-left: 2px;
+  font-size: 13px;
+  font-weight: 500;
+  color: ${ds.colors.accent};
 `;
 
 const fieldBase = `
@@ -500,26 +535,33 @@ const NameInput = styled.input`
   ${fieldBase}
   width: 100%;
   height: 32px;
+  margin-left: -8px;
   border-color: transparent;
   background: transparent;
-  font-size: 14px;
+  font-size: 17px;
   font-weight: 600;
 `;
 
 /**
  * États du token : une grille d'icônes à cocher. Un état actif prend sa
- * couleur ; les noms des états actifs sont rappelés au-dessus.
+ * couleur ; au-dessus, les noms des états actifs, ou celui que l'on vise.
  */
 const ConditionPicker = (props: {
   value: Array<string>;
   onChange: (ids: Array<string>) => void;
 }): React.ReactElement => {
   const activeConditions = resolveConditions(props.value);
+  const [pointed, setPointed] = React.useState<TokenCondition | null>(null);
   return (
     <>
       <Row>
         <RowLabel>États</RowLabel>
-        {activeConditions.length > 0 ? (
+        {pointed ? (
+          <ConditionSummary>
+            {props.value.includes(pointed.id) ? "Retirer" : "Mettre"} :{" "}
+            {pointed.label}
+          </ConditionSummary>
+        ) : activeConditions.length > 0 ? (
           <ConditionSummary>
             {activeConditions.map((c) => c.label).join(", ")}
           </ConditionSummary>
@@ -527,7 +569,12 @@ const ConditionPicker = (props: {
           <ConditionSummary muted>Aucun</ConditionSummary>
         )}
       </Row>
-      <ConditionToggleGrid value={props.value} onChange={props.onChange} />
+      <ConditionToggleGrid
+        columns={9}
+        onPoint={setPointed}
+        value={props.value}
+        onChange={props.onChange}
+      />
     </>
   );
 };
@@ -545,11 +592,9 @@ const Section = styled.div`
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 8px 12px;
-
-  & + & {
-    border-top: 1px solid ${ds.colors.border};
-  }
+  padding: 12px 16px;
+  border-top: 1px solid ${ds.colors.border};
+  font-size: 13px;
 `;
 
 const Row = styled.div`
@@ -652,11 +697,6 @@ const ToggleInput = styled.input`
   }
 `;
 
-const ColorField = styled.div`
-  display: flex;
-  align-items: center;
-`;
-
 const ColorSwatch = styled.input`
   width: 44px;
   height: 28px;
@@ -682,13 +722,15 @@ const Select = styled.select`
   cursor: pointer;
 `;
 
-const RangeInput = styled.input`
+const RangeInput = styled(Range)`
   flex: 1;
   min-width: 0;
 `;
 
 const ValueHint = styled.span`
-  width: 36px;
+  flex-shrink: 0;
+  min-width: 56px;
+  white-space: nowrap;
   text-align: right;
   color: ${ds.colors.textMuted};
   font-variant-numeric: tabular-nums;
@@ -696,32 +738,85 @@ const ValueHint = styled.span`
 
 const Details = styled.details`
   border-top: 1px solid ${ds.colors.border};
+  font-size: 13px;
 
-  > div {
-    padding-top: 0;
+  &[open] > summary > svg {
+    transform: rotate(90deg);
+  }
+
+  /* ouvert, on le voit déjà */
+  &[open] > summary > small {
+    display: none;
+  }
+
+  > summary ~ div {
+    padding-left: 38px;
+  }
+`;
+
+/** Une partie des réglages, repliée elle aussi. */
+const SubDetails = styled(Details)`
+  margin-left: 22px;
+
+  > summary {
+    padding-left: 0;
+    height: 40px;
+  }
+
+  > summary ~ div {
+    padding-left: 22px;
   }
 `;
 
 const DetailsSummary = styled.summary`
-  padding: 8px 12px;
-  color: ${ds.colors.textMuted};
-  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 16px;
+  color: ${ds.colors.textPrimary};
+  font-weight: 500;
   cursor: pointer;
   user-select: none;
+  list-style: none;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+
+  > svg {
+    color: ${ds.colors.textMuted};
+    transition: transform ${ds.transitions.fast};
+  }
+
+  > small {
+    margin-left: auto;
+    font-size: 12px;
+    font-weight: 400;
+    color: ${ds.colors.textMuted};
+  }
 
   &:hover {
-    color: ${ds.colors.textPrimary};
+    background: ${ds.colors.hover};
   }
 `;
 
+const DetailsBody = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 16px 14px;
+`;
+
 const Footer = styled.div`
-  padding: 8px;
+  padding: 16px;
   border-top: 1px solid ${ds.colors.border};
 `;
 
 const FooterButton = styled.button`
   ${controlBase}
   width: 100%;
+  height: 40px;
   justify-content: center;
   background: ${ds.colors.hover};
   color: ${ds.colors.textPrimary};

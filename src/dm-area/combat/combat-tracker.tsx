@@ -10,6 +10,12 @@ import { useFragment, useMutation } from "relay-hooks";
 import styled from "@emotion/styled/macro";
 import { ds } from "../../design-system";
 import * as Icon from "../../feather-icons";
+import { HitPointsEditor } from "./hit-points-editor";
+import { ConditionTimers } from "./condition-timers";
+import { InitiativeField } from "./initiative-field";
+import { Stepper } from "../../stepper";
+import { getTurnName, groupTurns, moveTurn } from "../../combat-groups";
+import { MAX_COPIES } from "../../../server/combat-turns";
 import { LIBRARY_DRAG_TYPE, TokenPreset } from "../token-library";
 import {
   LIBRARY_CHARACTER_DRAG_TYPE,
@@ -23,11 +29,8 @@ import {
   getFactionMeta,
 } from "./combat-faction";
 import { combatTracker_MapFragment$key } from "./__generated__/combatTracker_MapFragment.graphql";
-import { combatTracker_NextTurnMutation } from "./__generated__/combatTracker_NextTurnMutation.graphql";
-import { combatTracker_PreviousTurnMutation } from "./__generated__/combatTracker_PreviousTurnMutation.graphql";
 import { combatTracker_ReorderMutation } from "./__generated__/combatTracker_ReorderMutation.graphql";
 import { combatTracker_RemoveParticipantMutation } from "./__generated__/combatTracker_RemoveParticipantMutation.graphql";
-import { combatTracker_EndMutation } from "./__generated__/combatTracker_EndMutation.graphql";
 import { combatTracker_UpdateParticipantMutation } from "./__generated__/combatTracker_UpdateParticipantMutation.graphql";
 import { combatTracker_AddParticipantMutation } from "./__generated__/combatTracker_AddParticipantMutation.graphql";
 
@@ -51,64 +54,24 @@ const CombatTrackerMapFragment = graphql`
         isDown
         tokenId
         conditions
+        groupId
+        isInitiativePending
+        conditionTimers {
+          conditionId
+          remaining
+        }
+        hp
+        hpMax
+        showHpToPlayers
       }
     }
     tokens {
       id
       conditions
-    }
-  }
-`;
-
-const NextTurnMutation = graphql`
-  mutation combatTracker_NextTurnMutation($input: CombatNextTurnInput!) {
-    combatNextTurn(input: $input) {
-      updatedMap {
+      imageUrl
+      tokenImage {
         id
-        combat {
-          isActive
-          round
-          currentParticipantId
-          participants {
-            id
-            name
-            faction
-            initiative
-            color
-            imageUrl
-            isVisibleForPlayers
-            isDown
-            conditions
-          }
-        }
-      }
-    }
-  }
-`;
-
-const PreviousTurnMutation = graphql`
-  mutation combatTracker_PreviousTurnMutation(
-    $input: CombatPreviousTurnInput!
-  ) {
-    combatPreviousTurn(input: $input) {
-      updatedMap {
-        id
-        combat {
-          isActive
-          round
-          currentParticipantId
-          participants {
-            id
-            name
-            faction
-            initiative
-            color
-            imageUrl
-            isVisibleForPlayers
-            isDown
-            conditions
-          }
-        }
+        url
       }
     }
   }
@@ -121,22 +84,7 @@ const ReorderMutation = graphql`
     combatReorderParticipants(input: $input) {
       updatedMap {
         id
-        combat {
-          isActive
-          round
-          currentParticipantId
-          participants {
-            id
-            name
-            faction
-            initiative
-            color
-            imageUrl
-            isVisibleForPlayers
-            isDown
-            conditions
-          }
-        }
+        ...combatTracker_MapFragment
       }
     }
   }
@@ -149,48 +97,7 @@ const RemoveParticipantMutation = graphql`
     combatRemoveParticipant(input: $input) {
       updatedMap {
         id
-        combat {
-          isActive
-          round
-          currentParticipantId
-          participants {
-            id
-            name
-            faction
-            initiative
-            color
-            imageUrl
-            isVisibleForPlayers
-            isDown
-            conditions
-          }
-        }
-      }
-    }
-  }
-`;
-
-const EndMutation = graphql`
-  mutation combatTracker_EndMutation($input: CombatEndInput!) {
-    combatEnd(input: $input) {
-      updatedMap {
-        id
-        combat {
-          isActive
-          round
-          currentParticipantId
-          participants {
-            id
-            name
-            faction
-            initiative
-            color
-            imageUrl
-            isVisibleForPlayers
-            isDown
-            conditions
-          }
-        }
+        ...combatTracker_MapFragment
       }
     }
   }
@@ -203,22 +110,7 @@ const UpdateParticipantMutation = graphql`
     combatUpdateParticipant(input: $input) {
       updatedMap {
         id
-        combat {
-          isActive
-          round
-          currentParticipantId
-          participants {
-            id
-            name
-            faction
-            initiative
-            color
-            imageUrl
-            isVisibleForPlayers
-            isDown
-            conditions
-          }
-        }
+        ...combatTracker_MapFragment
       }
     }
   }
@@ -231,126 +123,31 @@ const AddParticipantMutation = graphql`
     combatAddParticipant(input: $input) {
       updatedMap {
         id
-        combat {
-          isActive
-          round
-          currentParticipantId
-          participants {
-            id
-            name
-            faction
-            initiative
-            color
-            imageUrl
-            isVisibleForPlayers
-            isDown
-            conditions
-          }
-        }
+        ...combatTracker_MapFragment
       }
     }
   }
 `;
 
-const Panel = styled.div<{ collapsed: boolean }>`
-  position: absolute;
-  top: 50%;
-  right: 16px;
-  transform: translateY(-50%);
-  z-index: ${ds.zIndex.aside};
-  pointer-events: all;
-  width: ${(p) => (p.collapsed ? "auto" : "260px")};
-  max-height: 70vh;
+const Panel = styled.div`
   display: flex;
   flex-direction: column;
-  background: ${ds.colors.glassDark};
-  backdrop-filter: ${ds.blur.md};
-  -webkit-backdrop-filter: ${ds.blur.md};
-  border: 1px solid ${ds.colors.borderStrong};
-  border-radius: ${ds.radii.lg};
-  box-shadow: ${ds.shadows.lg};
-  overflow: hidden;
+  height: 100%;
   font-family: ${ds.font.sans};
-`;
-
-const Header = styled.button`
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  flex-shrink: 0;
-  padding: 10px 12px;
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  color: ${ds.colors.textPrimary};
-  font-family: ${ds.font.sans};
-
-  svg {
-    stroke: ${ds.colors.textSecondary};
-  }
-`;
-
-const HeaderTitle = styled.span`
-  flex: 1;
-  text-align: left;
-  font-size: 13px;
-  font-weight: 600;
-`;
-
-const RoundBadge = styled.span`
-  font-size: 11px;
-  color: ${ds.colors.textMuted};
-  font-variant-numeric: tabular-nums;
-`;
-
-const EndButton = styled.button`
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: ${ds.radii.sm};
-  border: none;
-  background: transparent;
-  color: ${ds.colors.textMuted};
-  cursor: pointer;
-
-  &:hover {
-    background: ${ds.colors.dangerMuted};
-    color: ${ds.colors.danger};
-  }
-`;
-
-const AddButton = styled.button`
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: ${ds.radii.sm};
-  border: none;
-  background: transparent;
-  color: ${ds.colors.textMuted};
-  cursor: pointer;
-
-  &:hover {
-    background: ${ds.colors.accentMuted};
-    color: ${ds.colors.accent};
-  }
 `;
 
 const AddForm = styled.div`
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   padding: 8px;
   border-bottom: 1px solid ${ds.colors.border};
   flex-shrink: 0;
 `;
 
 const AddFormInput = styled.input`
-  flex: 1;
+  flex: 1 0 100%;
   min-width: 0;
   padding: 5px 8px;
   border-radius: ${ds.radii.sm};
@@ -373,8 +170,8 @@ const AddFormFactionButton = styled.button<{
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
   border-radius: ${ds.radii.sm};
   cursor: pointer;
@@ -391,8 +188,9 @@ const AddFormConfirmButton = styled.button`
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
   flex-shrink: 0;
   border-radius: ${ds.radii.sm};
   border: 1px solid ${ds.colors.accentBorder};
@@ -409,7 +207,7 @@ const List = styled.div`
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 6px;
+  padding: 4px 8px 8px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -425,9 +223,12 @@ const Row = styled.div<{ isCurrent: boolean; isDragOver: boolean }>`
   border-radius: ${ds.radii.md};
   background: ${(p) => (p.isCurrent ? ds.colors.accentMuted : "transparent")};
   border: 1px solid
-    ${(p) => (p.isCurrent ? ds.colors.accentBorder : "transparent")};
-  border-top: ${(p) =>
-    p.isDragOver ? `2px solid ${ds.colors.accent}` : undefined};
+    ${(p) =>
+      p.isDragOver
+        ? ds.colors.accent
+        : p.isCurrent
+        ? ds.colors.accentBorder
+        : "transparent"};
   transition: background ${ds.transitions.fast};
 
   &:hover {
@@ -495,11 +296,11 @@ const AvatarConditionBadges = (props: {
   );
   if (conditions.length === 0) return null;
   const size = 14;
-  const distance = 20;
+  // à cheval sur le bord, pour rester attachées au portrait
+  const distance = 14;
   return (
     <>
       {conditions.map((condition, index) => {
-        // même disposition que sur la carte
         const angle = (AVATAR_BADGE_ANGLES[index] / 180) * Math.PI;
         const x = 14 + Math.cos(angle) * distance - size / 2;
         const y = 14 - Math.sin(angle) * distance - size / 2;
@@ -533,15 +334,19 @@ const AvatarBadge = styled.span`
   pointer-events: none;
 `;
 
-const ConditionTray = styled.div`
-  padding: 4px 8px 8px;
-  margin-top: -2px;
+const Tray = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 8px 8px 14px;
 `;
 
 const Name = styled.span<{ isDown: boolean; isEditable: boolean }>`
   flex: 1;
   min-width: 0;
   font-size: 13px;
+  /* toute la hauteur de la ligne se clique */
+  line-height: 28px;
   color: ${ds.colors.textPrimary};
   opacity: ${(p) => (p.isDown ? 0.5 : 1)};
   text-decoration: ${(p) => (p.isDown ? "line-through" : "none")};
@@ -571,12 +376,23 @@ const NameInput = styled.input`
   }
 `;
 
-const InitiativeBadge = styled.span`
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
+const HitPointsText = styled.button`
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 4px;
+  border: none;
+  border-radius: ${ds.radii.sm};
+  background: transparent;
   color: ${ds.colors.textMuted};
-  min-width: 18px;
-  text-align: right;
+  font-family: ${ds.font.sans};
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+
+  &:hover {
+    background: ${ds.colors.surfaceActive};
+    color: ${ds.colors.textPrimary};
+  }
 `;
 
 const RowActionButton = styled.button`
@@ -619,63 +435,36 @@ const RowActions = styled.div`
   }
 `;
 
-const Footer = styled.div`
-  flex-shrink: 0;
-  padding: 8px;
-  border-top: 1px solid ${ds.colors.border};
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+/** Ceux qui jouent au même tour, réunis dans un même cadre. */
+const Group = styled.div<{ isCurrent: boolean }>`
+  border: 1px solid
+    ${(p) => (p.isCurrent ? ds.colors.accentBorder : ds.colors.border)};
+  border-radius: ${ds.radii.md};
+  background: ${(p) => (p.isCurrent ? ds.colors.accentMuted : "transparent")};
 `;
 
-const FooterButtons = styled.div`
-  display: flex;
-  gap: 6px;
-`;
-
-const PreviousTurnButton = styled.button`
+const GroupHeader = styled.div`
   display: flex;
   align-items: center;
-  justify-content: center;
-  padding: 8px 10px;
-  border-radius: ${ds.radii.md};
-  border: 1px solid ${ds.colors.border};
-  background: ${ds.colors.surfaceHover};
-  color: ${ds.colors.textSecondary};
-  cursor: pointer;
+  gap: 8px;
+  padding: 4px 8px 0 12px;
+  font-size: 13px;
+  color: ${ds.colors.textPrimary};
 
-  &:hover {
-    background: ${ds.colors.surfaceActive};
-    color: ${ds.colors.textPrimary};
+  > strong {
+    min-width: 0;
+    overflow: hidden;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-`;
 
-const NextTurnButton = styled.button`
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  flex: 1;
-  padding: 8px;
-  border-radius: ${ds.radii.md};
-  border: 1px solid ${ds.colors.accentBorder};
-  background: ${ds.colors.accentMuted};
-  color: ${ds.colors.accent};
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  font-family: ${ds.font.sans};
-
-  &:hover {
-    background: rgba(227, 181, 101, 0.2);
+  > span {
+    flex: 1;
+    color: ${ds.colors.textSecondary};
+    font-size: 12px;
+    white-space: nowrap;
   }
-`;
-
-const KeyHint = styled.div`
-  text-align: center;
-  font-size: 10px;
-  color: ${ds.colors.textMuted};
-  font-family: ${ds.font.sans};
 `;
 
 const EmptyState = styled.div`
@@ -687,35 +476,36 @@ const EmptyState = styled.div`
 
 export const CombatTracker = (props: {
   map: combatTracker_MapFragment$key;
-  isEditable: boolean;
+  /** Participant déplié : ses points de vie et ses états. */
+  expandedId: string | null;
+  setExpandedId: (participantId: string | null) => void;
+  /** Le formulaire d'ajout est ouvert. */
+  isAdding: boolean;
+  stopAdding: () => void;
 }): React.ReactElement | null => {
   const map = useFragment(CombatTrackerMapFragment, props.map);
-  const [collapsed, setCollapsed] = React.useState(false);
   const [dragOverId, setDragOverId] = React.useState<string | null>(null);
-  const [isAdding, setIsAdding] = React.useState(false);
   const [newName, setNewName] = React.useState("");
+  const [newCopies, setNewCopies] = React.useState(1);
   const [newFaction, setNewFaction] = React.useState<CombatFaction>("neutral");
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [editValue, setEditValue] = React.useState("");
-  // participant dont on règle les états (une rangée d'icônes sous sa ligne)
-  const [conditionsForId, setConditionsForId] = React.useState<string | null>(
-    null
-  );
   const updateToken = React.useContext(UpdateTokenContext);
   const conditionsByTokenId = new Map(
     map.tokens.map((token) => [token.id, token.conditions] as const)
   );
 
-  const [nextTurn] =
-    useMutation<combatTracker_NextTurnMutation>(NextTurnMutation);
-  const [previousTurn] =
-    useMutation<combatTracker_PreviousTurnMutation>(PreviousTurnMutation);
+  const imageByTokenId = new Map(
+    map.tokens.map(
+      (token) => [token.id, token.tokenImage?.url ?? token.imageUrl] as const
+    )
+  );
+
   const [reorder] = useMutation<combatTracker_ReorderMutation>(ReorderMutation);
   const [removeParticipant] =
     useMutation<combatTracker_RemoveParticipantMutation>(
       RemoveParticipantMutation
     );
-  const [endCombat] = useMutation<combatTracker_EndMutation>(EndMutation);
   const [updateParticipant] =
     useMutation<combatTracker_UpdateParticipantMutation>(
       UpdateParticipantMutation
@@ -725,16 +515,11 @@ export const CombatTracker = (props: {
   );
 
   const combat = map.combat;
-  const mapId = map.id;
 
-  // Automatically keep the active participant visible: with many participants
-  // the list scrolls down as the round advances and jumps back to the top on
-  // a new round. Useful on player screens projected on a table where nobody
-  // can scroll manually. The scroll offset is computed manually and the
-  // active row is centered in the list.
+  // garde le participant dont c'est le tour au milieu de la liste
   const listRef = React.useRef<HTMLDivElement | null>(null);
   React.useEffect(() => {
-    if (!combat.isActive || !combat.currentParticipantId || collapsed) return;
+    if (!combat.isActive || !combat.currentParticipantId) return;
     const frame = requestAnimationFrame(() => {
       const list = listRef.current;
       if (!list || list.scrollHeight <= list.clientHeight) return;
@@ -750,56 +535,16 @@ export const CombatTracker = (props: {
       });
     });
     return () => cancelAnimationFrame(frame);
-  }, [combat.isActive, combat.currentParticipantId, collapsed]);
-
-  React.useEffect(() => {
-    if (!props.isEditable || !combat.isActive) return;
-
-    const isTypingTarget = (target: EventTarget | null) => {
-      if (!(target instanceof HTMLElement)) return false;
-      return (
-        target.isContentEditable ||
-        target.tagName === "INPUT" ||
-        target.tagName === "TEXTAREA" ||
-        target.tagName === "SELECT"
-      );
-    };
-
-    const listener = (ev: KeyboardEvent) => {
-      if (isTypingTarget(ev.target)) return;
-      if (ev.key === "ArrowRight") {
-        ev.preventDefault();
-        nextTurn({ variables: { input: { mapId } } });
-      } else if (ev.key === "ArrowLeft") {
-        ev.preventDefault();
-        previousTurn({ variables: { input: { mapId } } });
-      }
-    };
-
-    window.addEventListener("keydown", listener);
-    return () => window.removeEventListener("keydown", listener);
-  }, [props.isEditable, combat.isActive, mapId, nextTurn, previousTurn]);
+  }, [combat.isActive, combat.currentParticipantId]);
 
   if (!combat.isActive) {
     return null;
   }
 
-  // Players must not see participants that are hidden by the DM.
-  const participants = props.isEditable
-    ? combat.participants
-    : combat.participants.filter(
-        (participant) => participant.isVisibleForPlayers
-      );
-
+  const { participants } = combat;
   const moveParticipant = (draggedId: string, targetId: string) => {
-    if (draggedId === targetId) return;
-    const ids = participants.map((p) => p.id);
-    const fromIndex = ids.indexOf(draggedId);
-    const toIndex = ids.indexOf(targetId);
-    if (fromIndex === -1 || toIndex === -1) return;
-    const reordered = ids.filter((id) => id !== draggedId);
-    const insertAt = reordered.indexOf(targetId);
-    reordered.splice(insertAt, 0, draggedId);
+    const reordered = moveTurn(participants, draggedId, targetId);
+    if (reordered === null) return;
     reorder({
       variables: { input: { mapId: map.id, participantIds: reordered } },
     });
@@ -833,391 +578,396 @@ export const CombatTracker = (props: {
             tokenId: null,
             isVisibleForPlayers: true,
           },
+          copies: newCopies,
         },
       },
     });
     setNewName("");
+    setNewCopies(1);
   };
 
   return (
-    <Panel collapsed={collapsed}>
-      <Header onClick={() => setCollapsed((v) => !v)}>
-        <Icon.Users boxSize="16px" />
-        <HeaderTitle>Combat</HeaderTitle>
-        <RoundBadge>Manche {combat.round}</RoundBadge>
-        {collapsed ? (
-          <Icon.ChevronLeft boxSize="16px" />
-        ) : (
-          <Icon.ChevronRight boxSize="16px" />
-        )}
-        {props.isEditable && !collapsed ? (
-          <AddButton
-            title="Ajouter un participant"
-            onClick={(ev) => {
-              ev.stopPropagation();
-              setIsAdding((v) => !v);
-            }}
-          >
-            <Icon.Plus boxSize="14px" />
-          </AddButton>
-        ) : null}
-        {props.isEditable && !collapsed ? (
-          <EndButton
-            title="Terminer le combat"
-            onClick={(ev) => {
-              ev.stopPropagation();
-              endCombat({ variables: { input: { mapId: map.id } } });
-            }}
-          >
-            <Icon.X boxSize="14px" />
-          </EndButton>
-        ) : null}
-      </Header>
-
-      {collapsed ? null : (
-        <>
-          {props.isEditable && isAdding ? (
-            <AddForm onClick={(ev) => ev.stopPropagation()}>
-              <AddFormInput
-                autoFocus
-                placeholder="Nom du participant…"
-                value={newName}
-                onChange={(ev) => setNewName(ev.target.value)}
-                onKeyDown={(ev) => {
-                  if (ev.key === "Enter") {
-                    ev.preventDefault();
-                    submitNewParticipant();
-                  } else if (ev.key === "Escape") {
-                    setIsAdding(false);
-                  }
-                }}
-              />
-              {FACTION_ORDER.map((faction) => (
-                <AddFormFactionButton
-                  key={faction}
-                  type="button"
-                  isActive={newFaction === faction}
-                  factionColor={FACTION_META[faction].color}
-                  title={FACTION_META[faction].label}
-                  onClick={() => setNewFaction(faction)}
-                >
-                  {FACTION_META[faction].emoji}
-                </AddFormFactionButton>
-              ))}
-              <AddFormConfirmButton
-                title="Ajouter"
-                onClick={submitNewParticipant}
-              >
-                <Icon.Check boxSize="14px" />
-              </AddFormConfirmButton>
-            </AddForm>
-          ) : null}
-          <List
-            ref={listRef}
-            onDragOver={(ev) => {
-              if (
-                props.isEditable &&
-                (ev.dataTransfer.types.includes(LIBRARY_DRAG_TYPE) ||
-                  ev.dataTransfer.types.includes(LIBRARY_CHARACTER_DRAG_TYPE))
-              ) {
+    <Panel>
+      {props.isAdding ? (
+        <AddForm onClick={(ev) => ev.stopPropagation()}>
+          <AddFormInput
+            autoFocus
+            placeholder="Nom du participant…"
+            value={newName}
+            onChange={(ev) => setNewName(ev.target.value)}
+            onKeyDown={(ev) => {
+              if (ev.key === "Enter") {
                 ev.preventDefault();
+                submitNewParticipant();
+              } else if (ev.key === "Escape") {
+                props.stopAdding();
               }
             }}
-            onDrop={(ev) => {
-              if (!props.isEditable) return;
+          />
+          {FACTION_ORDER.map((faction) => (
+            <AddFormFactionButton
+              key={faction}
+              type="button"
+              isActive={newFaction === faction}
+              factionColor={FACTION_META[faction].color}
+              title={FACTION_META[faction].label}
+              aria-label={FACTION_META[faction].label}
+              aria-pressed={newFaction === faction}
+              onClick={() => setNewFaction(faction)}
+            >
+              {FACTION_META[faction].emoji}
+            </AddFormFactionButton>
+          ))}
+          <Stepper
+            label="Exemplaires"
+            min={1}
+            max={MAX_COPIES}
+            value={newCopies}
+            onChange={setNewCopies}
+            format={(count) => `×${count}`}
+          />
+          <AddFormConfirmButton
+            type="button"
+            title="Ajouter"
+            onClick={submitNewParticipant}
+          >
+            <Icon.Check boxSize="14px" />
+          </AddFormConfirmButton>
+        </AddForm>
+      ) : null}
+      <List
+        ref={listRef}
+        onDragOver={(ev) => {
+          if (
+            ev.dataTransfer.types.includes(LIBRARY_DRAG_TYPE) ||
+            ev.dataTransfer.types.includes(LIBRARY_CHARACTER_DRAG_TYPE)
+          ) {
+            ev.preventDefault();
+          }
+        }}
+        onDrop={(ev) => {
+          const characterJson = ev.dataTransfer.getData(
+            LIBRARY_CHARACTER_DRAG_TYPE
+          );
+          if (characterJson) {
+            ev.preventDefault();
+            const character = JSON.parse(
+              characterJson
+            ) as LibraryCharacterDragPayload;
+            addParticipant({
+              variables: {
+                input: {
+                  mapId: map.id,
+                  participant: {
+                    name: character.label,
+                    faction: character.faction,
+                    color: character.color,
+                    imageUrl: character.imageUrl,
+                    tokenId: null,
+                    isVisibleForPlayers: true,
+                  },
+                  copies: character.copies ?? 1,
+                },
+              },
+            });
+            return;
+          }
 
-              const characterJson = ev.dataTransfer.getData(
-                LIBRARY_CHARACTER_DRAG_TYPE
-              );
-              if (characterJson) {
-                ev.preventDefault();
-                const character = JSON.parse(
-                  characterJson
-                ) as LibraryCharacterDragPayload;
-                addParticipant({
+          const presetJson = ev.dataTransfer.getData(LIBRARY_DRAG_TYPE);
+          if (!presetJson) return;
+          ev.preventDefault();
+          const preset = JSON.parse(presetJson) as TokenPreset;
+          addParticipant({
+            variables: {
+              input: {
+                mapId: map.id,
+                participant: {
+                  name: preset.label,
+                  faction: defaultFactionForTokenType(preset.tokenType),
+                  color: preset.color,
+                  imageUrl: preset.imageUrl,
+                  tokenId: null,
+                  isVisibleForPlayers: true,
+                },
+                copies: preset.copies ?? 1,
+              },
+            },
+          });
+        }}
+      >
+        {participants.length === 0 ? (
+          <EmptyState>Aucun participant</EmptyState>
+        ) : (
+          groupTurns(participants).map((members) => {
+            const rows = members.map((participant) => {
+              const isGrouped = members.length > 1;
+              const isCurrent =
+                !isGrouped && participant.id === combat.currentParticipantId;
+              const faction = getFactionMeta(participant.faction);
+              // un participant lié à un token partage les états du token ;
+              // sans token (ou si son token a été supprimé de la carte), il
+              // garde les siens dans le combat
+              const tokenId =
+                participant.tokenId &&
+                conditionsByTokenId.has(participant.tokenId)
+                  ? participant.tokenId
+                  : null;
+              const conditions =
+                (tokenId
+                  ? conditionsByTokenId.get(tokenId)
+                  : participant.conditions) ?? [];
+              const imageUrl =
+                (tokenId ? imageByTokenId.get(tokenId) : null) ??
+                participant.imageUrl;
+              const isExpanded = props.expandedId === participant.id;
+              const toggleExpanded = () =>
+                props.setExpandedId(isExpanded ? null : participant.id);
+              const update = (
+                patch: Omit<
+                  combatTracker_UpdateParticipantMutation["variables"]["input"],
+                  "mapId" | "participantId"
+                >
+              ) =>
+                updateParticipant({
                   variables: {
                     input: {
                       mapId: map.id,
-                      participant: {
-                        name: character.label,
-                        faction: character.faction,
-                        color: character.color,
-                        imageUrl: character.imageUrl,
-                        tokenId: null,
-                        isVisibleForPlayers: true,
-                      },
+                      participantId: participant.id,
+                      ...patch,
                     },
                   },
                 });
-                return;
-              }
-
-              const presetJson = ev.dataTransfer.getData(LIBRARY_DRAG_TYPE);
-              if (!presetJson) return;
-              ev.preventDefault();
-              const preset = JSON.parse(presetJson) as TokenPreset;
-              addParticipant({
-                variables: {
-                  input: {
-                    mapId: map.id,
-                    participant: {
-                      name: preset.label,
-                      faction: defaultFactionForTokenType(preset.tokenType),
-                      color: preset.color,
-                      imageUrl: preset.imageUrl,
-                      tokenId: null,
-                      isVisibleForPlayers: true,
-                    },
-                  },
-                },
-              });
-            }}
-          >
-            {participants.length === 0 ? (
-              <EmptyState>Aucun participant</EmptyState>
-            ) : (
-              participants.map((participant) => {
-                const isCurrent =
-                  participant.id === combat.currentParticipantId;
-                const faction = getFactionMeta(participant.faction);
-                // un participant lié à un token partage les états du token ;
-                // sans token (ou si son token a été supprimé de la carte), il
-                // garde les siens dans le combat
-                const tokenId =
-                  participant.tokenId &&
-                  conditionsByTokenId.has(participant.tokenId)
-                    ? participant.tokenId
-                    : null;
-                const conditions =
-                  (tokenId
-                    ? conditionsByTokenId.get(tokenId)
-                    : participant.conditions) ?? [];
-                const canEditConditions = props.isEditable;
-                const isConditionsOpen =
-                  canEditConditions && conditionsForId === participant.id;
-                return (
-                  <React.Fragment key={participant.id}>
-                    <Row
-                      data-participant-id={participant.id}
-                      isCurrent={isCurrent}
-                      isDragOver={dragOverId === participant.id}
-                      draggable={props.isEditable}
-                      onDragStart={(ev) => {
-                        ev.dataTransfer.setData(
-                          COMBAT_DRAG_TYPE,
-                          participant.id
-                        );
-                        ev.dataTransfer.effectAllowed = "move";
-                      }}
-                      onDragOver={(ev) => {
-                        if (ev.dataTransfer.types.includes(COMBAT_DRAG_TYPE)) {
-                          ev.preventDefault();
-                          setDragOverId(participant.id);
-                        }
-                      }}
-                      onDragLeave={() => {
-                        setDragOverId((current) =>
-                          current === participant.id ? null : current
-                        );
-                      }}
-                      onDrop={(ev) => {
-                        const draggedId =
-                          ev.dataTransfer.getData(COMBAT_DRAG_TYPE);
-                        setDragOverId(null);
-                        if (!draggedId) return;
+              return (
+                <React.Fragment key={participant.id}>
+                  <Row
+                    data-participant-id={participant.id}
+                    isCurrent={isCurrent}
+                    isDragOver={dragOverId === participant.id}
+                    draggable
+                    onDragStart={(ev) => {
+                      ev.dataTransfer.setData(COMBAT_DRAG_TYPE, participant.id);
+                      ev.dataTransfer.effectAllowed = "move";
+                    }}
+                    onDragOver={(ev) => {
+                      if (ev.dataTransfer.types.includes(COMBAT_DRAG_TYPE)) {
                         ev.preventDefault();
-                        ev.stopPropagation();
-                        moveParticipant(draggedId, participant.id);
-                      }}
+                        setDragOverId(participant.id);
+                      }
+                    }}
+                    onDragLeave={() => {
+                      setDragOverId((current) =>
+                        current === participant.id ? null : current
+                      );
+                    }}
+                    onDrop={(ev) => {
+                      const draggedId =
+                        ev.dataTransfer.getData(COMBAT_DRAG_TYPE);
+                      setDragOverId(null);
+                      if (!draggedId) return;
+                      ev.preventDefault();
+                      ev.stopPropagation();
+                      moveParticipant(draggedId, participant.id);
+                    }}
+                  >
+                    <AvatarWrap
+                      type="button"
+                      isClickable
+                      title="Points de vie et états"
+                      aria-label={`Points de vie et états de ${participant.name}`}
+                      aria-expanded={isExpanded}
+                      onClick={toggleExpanded}
                     >
-                      <AvatarWrap
-                        type="button"
-                        tabIndex={canEditConditions ? undefined : -1}
-                        isClickable={canEditConditions}
-                        title={canEditConditions ? "États" : undefined}
-                        aria-label={
-                          canEditConditions
-                            ? `États de ${participant.name}`
-                            : undefined
-                        }
-                        aria-expanded={
-                          canEditConditions ? isConditionsOpen : undefined
-                        }
+                      <Avatar
+                        color={participant.color}
+                        isDown={participant.isDown}
+                      >
+                        {imageUrl ? (
+                          <img src={imageUrl} alt="" />
+                        ) : (
+                          faction.emoji
+                        )}
+                      </Avatar>
+                      <AvatarConditionBadges conditions={conditions} />
+                    </AvatarWrap>
+                    {editingId === participant.id ? (
+                      <NameInput
+                        autoFocus
+                        value={editValue}
+                        onChange={(ev) => setEditValue(ev.target.value)}
+                        onClick={(ev) => ev.stopPropagation()}
+                        onBlur={() => commitRename(participant.id)}
+                        onKeyDown={(ev) => {
+                          if (ev.key === "Enter") {
+                            ev.preventDefault();
+                            commitRename(participant.id);
+                          } else if (ev.key === "Escape") {
+                            setEditingId(null);
+                          }
+                        }}
+                      />
+                    ) : (
+                      <Name
+                        isDown={participant.isDown}
+                        isEditable
+                        title="Cliquer pour renommer"
+                        role="button"
+                        tabIndex={0}
                         onClick={() => {
-                          if (!canEditConditions) return;
-                          setConditionsForId(
-                            isConditionsOpen ? null : participant.id
-                          );
+                          setEditingId(participant.id);
+                          setEditValue(participant.name);
+                        }}
+                        onKeyDown={(ev) => {
+                          if (ev.key !== "Enter") return;
+                          ev.preventDefault();
+                          setEditingId(participant.id);
+                          setEditValue(participant.name);
                         }}
                       >
-                        <Avatar
-                          color={participant.color}
-                          isDown={participant.isDown}
+                        {participant.name}
+                      </Name>
+                    )}
+                    {/* avant les PV : au survol seul le nom rétrécit, rien ne bouge sous la souris */}
+                    <RowActions data-row-actions>
+                      <RowActionButton
+                        title={participant.isDown ? "Relever" : "Mettre K.O."}
+                        onClick={() => update({ isDown: !participant.isDown })}
+                      >
+                        <Icon.Skull boxSize="14px" />
+                      </RowActionButton>
+                      <RowActionButton
+                        data-persistent={
+                          participant.isVisibleForPlayers ? undefined : true
+                        }
+                        title={
+                          participant.isVisibleForPlayers
+                            ? "Masquer aux joueurs"
+                            : "Montrer aux joueurs"
+                        }
+                        onClick={() =>
+                          update({
+                            isVisibleForPlayers:
+                              !participant.isVisibleForPlayers,
+                          })
+                        }
+                      >
+                        {participant.isVisibleForPlayers ? (
+                          <Icon.Eye boxSize="13px" />
+                        ) : (
+                          <Icon.EyeOff boxSize="13px" />
+                        )}
+                      </RowActionButton>
+                      {isGrouped ? (
+                        <RowActionButton
+                          title="Jouer séparément du groupe"
+                          onClick={() => update({ leaveGroup: true })}
                         >
-                          {participant.imageUrl ? (
-                            <img src={participant.imageUrl} alt="" />
-                          ) : (
-                            faction.emoji
-                          )}
-                        </Avatar>
-                        <AvatarConditionBadges conditions={conditions} />
-                      </AvatarWrap>
-                      {props.isEditable && editingId === participant.id ? (
-                        <NameInput
-                          autoFocus
-                          value={editValue}
-                          onChange={(ev) => setEditValue(ev.target.value)}
-                          onClick={(ev) => ev.stopPropagation()}
-                          onBlur={() => commitRename(participant.id)}
-                          onKeyDown={(ev) => {
-                            if (ev.key === "Enter") {
-                              ev.preventDefault();
-                              commitRename(participant.id);
-                            } else if (ev.key === "Escape") {
-                              setEditingId(null);
-                            }
-                          }}
-                        />
-                      ) : (
-                        <Name
-                          isDown={participant.isDown}
-                          isEditable={props.isEditable}
-                          title={
-                            props.isEditable
-                              ? "Cliquer pour renommer"
-                              : undefined
-                          }
-                          onClick={() => {
-                            if (!props.isEditable) return;
-                            setEditingId(participant.id);
-                            setEditValue(participant.name);
-                          }}
-                        >
-                          {participant.name}
-                        </Name>
-                      )}
-                      <InitiativeBadge>
-                        {participant.initiative}
-                      </InitiativeBadge>
-                      {props.isEditable ? (
-                        <RowActions data-row-actions>
-                          <RowActionButton
-                            title={
-                              participant.isDown ? "Relever" : "Mettre K.O."
-                            }
-                            onClick={() =>
-                              updateParticipant({
-                                variables: {
-                                  input: {
-                                    mapId: map.id,
-                                    participantId: participant.id,
-                                    isDown: !participant.isDown,
-                                  },
-                                },
-                              })
-                            }
-                          >
-                            <Icon.Skull boxSize="14px" />
-                          </RowActionButton>
-                          <RowActionButton
-                            data-persistent={
-                              participant.isVisibleForPlayers ? undefined : true
-                            }
-                            title={
-                              participant.isVisibleForPlayers
-                                ? "Masquer aux joueurs"
-                                : "Montrer aux joueurs"
-                            }
-                            onClick={() =>
-                              updateParticipant({
-                                variables: {
-                                  input: {
-                                    mapId: map.id,
-                                    participantId: participant.id,
-                                    isVisibleForPlayers:
-                                      !participant.isVisibleForPlayers,
-                                  },
-                                },
-                              })
-                            }
-                          >
-                            {participant.isVisibleForPlayers ? (
-                              <Icon.Eye boxSize="13px" />
-                            ) : (
-                              <Icon.EyeOff boxSize="13px" />
-                            )}
-                          </RowActionButton>
-                          <RowActionButton
-                            title="Retirer du combat"
-                            onClick={() =>
-                              removeParticipant({
-                                variables: {
-                                  input: {
-                                    mapId: map.id,
-                                    participantId: participant.id,
-                                  },
-                                },
-                              })
-                            }
-                          >
-                            <Icon.X boxSize="13px" />
-                          </RowActionButton>
-                        </RowActions>
+                          <Icon.ExternalLink boxSize="13px" />
+                        </RowActionButton>
                       ) : null}
-                    </Row>
-                    {isConditionsOpen ? (
-                      <ConditionTray>
-                        <ConditionToggleGrid
-                          columns={7}
-                          value={conditions}
-                          onChange={(next) => {
-                            if (tokenId) {
-                              updateToken(tokenId, { conditions: next });
-                              return;
-                            }
-                            updateParticipant({
-                              variables: {
-                                input: {
-                                  mapId: map.id,
-                                  participantId: participant.id,
-                                  conditions: [...next],
-                                },
+                      <RowActionButton
+                        title="Retirer du combat"
+                        onClick={() =>
+                          removeParticipant({
+                            variables: {
+                              input: {
+                                mapId: map.id,
+                                participantId: participant.id,
                               },
-                            });
-                          }}
-                        />
-                      </ConditionTray>
+                            },
+                          })
+                        }
+                      >
+                        <Icon.X boxSize="13px" />
+                      </RowActionButton>
+                    </RowActions>
+                    {participant.hp != null && participant.hpMax != null ? (
+                      <HitPointsText
+                        type="button"
+                        title="Dégâts et soins"
+                        onClick={toggleExpanded}
+                      >
+                        {participant.hp}/{participant.hpMax}
+                      </HitPointsText>
                     ) : null}
-                  </React.Fragment>
-                );
-              })
-            )}
-          </List>
-          {props.isEditable ? (
-            <Footer>
-              <FooterButtons>
-                <PreviousTurnButton
-                  title="Tour précédent (←)"
-                  onClick={() =>
-                    previousTurn({ variables: { input: { mapId: map.id } } })
-                  }
-                >
-                  <Icon.ChevronLeft boxSize="14px" />
-                </PreviousTurnButton>
-                <NextTurnButton
-                  onClick={() =>
-                    nextTurn({ variables: { input: { mapId: map.id } } })
-                  }
-                >
-                  <Icon.Play boxSize="14px" />
-                  Tour suivant
-                </NextTurnButton>
-              </FooterButtons>
-              <KeyHint>← → pour naviguer entre les tours</KeyHint>
-            </Footer>
-          ) : null}
-        </>
-      )}
+                    {isGrouped ? null : (
+                      <InitiativeField
+                        participant={participant}
+                        label={participant.name}
+                        onChange={(initiative) => update({ initiative })}
+                      />
+                    )}
+                  </Row>
+                  {isExpanded ? (
+                    <Tray>
+                      <HitPointsEditor
+                        hp={participant.hp ?? null}
+                        hpMax={participant.hpMax ?? null}
+                        isHero={participant.faction === "hero"}
+                        isShownToPlayers={participant.showHpToPlayers}
+                        onChange={update}
+                        onShowToPlayers={(showHpToPlayers) =>
+                          update({ showHpToPlayers })
+                        }
+                      />
+                      <ConditionToggleGrid
+                        columns={9}
+                        value={conditions}
+                        onChange={(next) => {
+                          if (tokenId) {
+                            updateToken(tokenId, { conditions: next });
+                            return;
+                          }
+                          update({ conditions: [...next] });
+                        }}
+                      />
+                      <ConditionTimers
+                        mapId={map.id}
+                        participantId={participant.id}
+                        conditions={conditions}
+                        timers={participant.conditionTimers}
+                      />
+                    </Tray>
+                  ) : null}
+                </React.Fragment>
+              );
+            });
+            if (members.length === 1) return rows;
+            const [first] = members;
+            const isCurrent = members.some(
+              ({ id }) => id === combat.currentParticipantId
+            );
+            return (
+              <Group
+                key={first.id}
+                role="group"
+                aria-label={getTurnName(members)}
+                isCurrent={isCurrent}
+              >
+                <GroupHeader>
+                  <strong>{getTurnName(members)}</strong>
+                  <span>jouent ensemble</span>
+                  <InitiativeField
+                    participant={first}
+                    label={getTurnName(members)}
+                    onChange={(initiative) =>
+                      updateParticipant({
+                        variables: {
+                          input: {
+                            mapId: map.id,
+                            participantId: first.id,
+                            initiative,
+                          },
+                        },
+                      })
+                    }
+                  />
+                </GroupHeader>
+                {rows}
+              </Group>
+            );
+          })
+        )}
+      </List>
     </Panel>
   );
 };

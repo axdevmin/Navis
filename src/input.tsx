@@ -18,6 +18,12 @@ const InputInner = styled.input`
     color: ${ds.colors.textMuted};
   }
 
+  /* la croix du navigateur est bleue */
+  &::-webkit-search-cancel-button {
+    filter: grayscale(1) brightness(1.8);
+    cursor: pointer;
+  }
+
   &:hover {
     border-color: rgba(255, 255, 255, 0.2);
   }

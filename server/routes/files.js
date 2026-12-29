@@ -129,12 +129,17 @@ module.exports = ({ roleMiddleware, fileStorage }) => {
     }
 
     fileStorage
-      .list(offset)
-      .then((list) => {
+      .list({
+        offset,
+        search: String(req.query.search ?? ""),
+        folder: req.query.folder ? String(req.query.folder) : null,
+      })
+      .then(({ list, folders }) => {
         res.json({
           error: null,
           data: {
             list,
+            folders,
           },
         });
       })

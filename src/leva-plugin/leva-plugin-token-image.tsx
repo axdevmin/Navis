@@ -77,7 +77,10 @@ export const TokenImageControl = (props: {
             closeOnBlur={node === null}
           >
             <PopoverTriggerLoose>
-              <ButtonLoose size="xs">
+              <ButtonLoose
+                size="xs"
+                aria-label={value ? "Changer l'image" : "Ajouter une image"}
+              >
                 {value ? "Changer" : "Ajouter"}
               </ButtonLoose>
             </PopoverTriggerLoose>

@@ -134,6 +134,11 @@ type Query {
   sharedText: SharedText
   users(first: Int, after: ID): ConnectedUserConnection!
   usersCount: Int!
+
+  """
+  Écrans qui affichent le plateau sans prendre part au jeu.
+  """
+  boardsCount: Int!
   me: User!
   notes(first: Int, after: String, filter: NotesFilter): NoteConnection!
   notesSearch(first: Int, after: String, query: String): NoteSearchConnection!
@@ -163,7 +168,22 @@ type Query {
     Needle for filtering the items.
     """
     titleNeedle: String
+
+    """
+    Seulement ce dossier ; vide : les cartes sans dossier.
+    """
+    folder: String
   ): MapsConnection!
+
+  """
+  Dossiers de cartes non vides (MJ seulement).
+  """
+  mapFolders: [String!]!
+
+  """
+  Maps prepared for the session, in order (DM only).
+  """
+  sessionScenes: [Map!]!
 
   """
   The active map that is shared with the players.
@@ -174,6 +194,27 @@ type Query {
   Get a map by id.
   """
   map(id: ID!): Map
+
+  """
+  The session being prepared or played (DM only).
+  """
+  currentSession: Session!
+
+  """
+  Closed sessions, most recent first (DM only).
+  """
+  pastSessions: [PastSession!]!
+
+  """
+  Les ambiances prêtes du MJ (MJ seulement).
+  """
+  soundMoods: [SoundMood!]!
+  soundState: SoundState!
+
+  """
+  Les sons du MJ, le dernier ajouté d'abord (MJ seulement).
+  """
+  soundLibrary: [SoundItem!]!
 
   """
   All reusable character presets in the library.
@@ -222,6 +263,12 @@ type ConnectedUserEdge {
 type User {
   id: ID!
   name: String!
+  isDungeonMaster: Boolean!
+
+  """
+  Personnage joué (son nom, commun à toutes les cartes).
+  """
+  characterName: String
 }
 
 type NoteConnection {
@@ -313,9 +360,29 @@ type Map {
   title: String!
 
   """
-  The description/notes of the map.
+  The description/notes of the map (empty for players).
   """
   description: String!
+
+  """
+  Dossier où le MJ l'a rangée. Vide pour un joueur : « La trahison » en dirait trop.
+  """
+  folder: String
+
+  """
+  Nombre de tokens, cachés compris. Zéro pour un joueur, qui y lirait une embuscade.
+  """
+  tokenCount: Int!
+
+  """
+  Le MJ a déjà dessiné un brouillard sur cette carte.
+  """
+  hasFog: Boolean!
+
+  """
+  Le brouillard enregistré n'est pas celui des joueurs. Toujours faux pour un joueur.
+  """
+  hasUnsentFog: Boolean!
 
   """
   The URL of the map image.
@@ -356,6 +423,16 @@ type Map {
   rooms: [MapRoom!]!
 
   """
+  Effets animés ; un joueur ne reçoit pas ceux cachés.
+  """
+  effects: [MapEffect!]!
+
+  """
+  Ce que disent les tokens visibles.
+  """
+  bubbles: [TokenBubble!]!
+
+  """
   Visions sans mémoire des tokens : le brouillard ne s'ouvre que dans ces cercles. Les joueurs reçoivent celles des tokens qu'ils voient.
   """
   visions: [MapVision!]!
@@ -364,6 +441,21 @@ type Map {
   Sources de lumière des tokens. Les joueurs reçoivent celles des tokens qu'ils voient et des tokens « lumière » (cheminée, feu…), invisibles mais dont la lueur se voit.
   """
   lights: [MapLight!]!
+
+  """
+  When the state to go back to was saved (DM only). Null: none.
+  """
+  preparedAt: Float
+
+  """
+  Les joueurs l'ont vue depuis sa dernière préparation.
+  """
+  hasBeenProjected: Boolean!
+
+  """
+  Changes when the map is put back to its preparation.
+  """
+  resetRevision: Int!
 
   """
   The combat tracker state of the map.
@@ -422,6 +514,17 @@ type MapToken {
   true : ce que voit le token reste révélé ; false : le brouillard se referme derrière lui.
   """
   visionMemory: Boolean!
+
+  """
+  Points de vie. Pour un joueur : ceux des héros, et ceux que le MJ montre.
+  """
+  hp: Int
+  hpMax: Int
+
+  """
+  Le MJ montre ces points de vie aux joueurs.
+  """
+  showHpToPlayers: Boolean!
   imageUrl: String
 }
 
@@ -508,6 +611,10 @@ A room (polygon) drawn by the DM: revealable in one click, optionally sheltered 
 """
 type MapRoom {
   id: ID!
+
+  """
+  Vide pour les joueurs : un nom de pièce peut tout révéler.
+  """
   name: String!
 
   """
@@ -525,6 +632,41 @@ type MapRoom {
   Porte fermée : la vision des tokens n'entre pas dans la pièce.
   """
   blocksVision: Boolean!
+}
+
+"""
+Effet animé posé par le MJ (feu, eau, sceau magique…).
+"""
+type MapEffect {
+  id: ID!
+  type: MapEffectType!
+  x: Float!
+  y: Float!
+
+  """
+  En pixels de l'image.
+  """
+  radius: Float!
+  intensity: Float!
+  color: String!
+  isVisibleForPlayers: Boolean!
+}
+
+enum MapEffectType {
+  fire
+  explosion
+  lightning
+  water
+  seal
+}
+
+"""
+Ce que dit un token, le temps que le MJ a choisi.
+"""
+type TokenBubble {
+  id: ID!
+  tokenId: ID!
+  text: String!
 }
 
 """
@@ -558,6 +700,12 @@ type CombatState {
   round: Int!
   currentParticipantId: ID
   participants: [CombatParticipant!]!
+
+  """
+  Des joueurs doivent encore donner leur initiative.
+  """
+  isWaitingInitiative: Boolean!
+  expirations: [CombatExpiration!]!
 }
 
 """
@@ -578,6 +726,24 @@ type CombatParticipant {
   Conditions of a participant without a token (a linked token keeps its own).
   """
   conditions: [String!]!
+
+  """
+  Points de vie. Pour un joueur : ceux des héros, et ceux que le MJ montre.
+  """
+  hp: Int
+  hpMax: Int
+  showHpToPlayers: Boolean!
+
+  """
+  Ceux du même groupe jouent au même tour.
+  """
+  groupId: ID
+  isInitiativePending: Boolean!
+
+  """
+  États à durée limitée (pour le MJ).
+  """
+  conditionTimers: [ConditionTimer!]!
 }
 
 """
@@ -587,6 +753,237 @@ enum CombatFaction {
   hero
   enemy
   neutral
+}
+
+type ConditionTimer {
+  conditionId: String!
+  remaining: Int!
+}
+
+"""
+Un état arrivé à terme au dernier changement de tour.
+"""
+type CombatExpiration {
+  participantId: ID!
+  name: String!
+  conditionId: String!
+}
+
+"""
+La séance que le MJ prépare ou joue.
+"""
+type Session {
+  id: ID!
+  title: String!
+  notes: String!
+  playedMapIds: [ID!]!
+}
+
+type PastSession {
+  id: ID!
+  title: String!
+  notes: String!
+  endedAt: Float!
+  scenes: [PastScene!]!
+
+  """
+  Ceux qui existent encore.
+  """
+  recordings: [PastRecording!]!
+}
+
+type PastScene {
+  mapId: ID!
+  title: String!
+  isPlayed: Boolean!
+
+  """
+  La carte telle qu'elle est aujourd'hui, si elle existe.
+  """
+  map: Map
+}
+
+type PastRecording {
+  id: ID!
+  date: String!
+  durationSeconds: Float!
+  isPublished: Boolean!
+}
+
+"""
+Une ambiance prête : plusieurs sons lancés d'un clic.
+"""
+type SoundMood {
+  id: ID!
+  name: String!
+
+  """
+  Null : la musique en cours continue.
+  """
+  musicId: ID
+  ambiences: [String!]!
+}
+
+"""
+Ce qui se joue à la table.
+"""
+type SoundState {
+  music: PlayingMusic
+  musicRevision: Int!
+  names: [SoundName!]!
+  isTitleShown: Boolean!
+  ambiences: [String!]!
+
+  """
+  Celui de chaque ambiance en cours, de 0 à 1.
+  """
+  ambienceVolumes: [SoundVolume!]!
+  effects: [PlayedEffect!]!
+
+  """
+  Celles de la carte projetée, même arrêtées (vide pour les joueurs).
+  """
+  mapAmbiences: [String!]!
+  isWeatherOn: Boolean!
+  isDucking: Boolean!
+  output: SoundOutput!
+  mixer: [MixerChannelState!]!
+}
+
+type PlayingMusic {
+  itemId: ID!
+  kind: SoundKind!
+
+  """
+  Vidéo YouTube dont le serveur diffuse la piste audio.
+  """
+  videoId: String
+
+  """
+  Null si le MJ cache les titres aux joueurs.
+  """
+  title: String
+
+  """
+  Le titre en cours, quand la musique est une playlist.
+  """
+  trackTitle: String
+
+  """
+  Secondes ; 0 quand elle est inconnue.
+  """
+  duration: Float!
+
+  """
+  Seule, la musique tourne en boucle ; sinon, on enchaîne.
+  """
+  isLooping: Boolean!
+  status: PlayingMusicStatus!
+
+  """
+  De 0 à 1, pendant que le serveur récupère la piste.
+  """
+  progress: Float!
+
+  """
+  Pour le MJ seulement.
+  """
+  error: String
+  isPlaying: Boolean!
+
+  """
+  Secondes jouées au moment de la réponse.
+  """
+  position: Float!
+}
+
+enum SoundKind {
+  video
+  playlist
+  file
+}
+
+enum PlayingMusicStatus {
+  loading
+  ready
+  error
+}
+
+"""
+Le nom d'une ambiance ou d'un effet ajouté par le MJ.
+"""
+type SoundName {
+  sound: String!
+  title: String!
+}
+
+type SoundVolume {
+  sound: String!
+  volume: Float!
+}
+
+type PlayedEffect {
+  number: Int!
+  sound: String!
+
+  """
+  Coupé par le MJ avant sa fin.
+  """
+  isStopped: Boolean!
+}
+
+enum SoundOutput {
+  dm
+  board
+  players
+}
+
+type MixerChannelState {
+  name: MixerChannel!
+  volume: Float!
+  isMuted: Boolean!
+}
+
+enum MixerChannel {
+  master
+  music
+  weather
+  ambience
+  effects
+}
+
+"""
+Un son que le MJ a ajouté : YouTube ou fichier.
+"""
+type SoundItem {
+  id: ID!
+  kind: SoundKind!
+  usage: SoundUsage!
+  title: String!
+  source: String!
+  isFavorite: Boolean!
+  isCombat: Boolean!
+  mapIds: [ID!]!
+  tracks: [SoundTrack!]!
+}
+
+enum SoundUsage {
+  music
+  ambience
+  effect
+}
+
+"""
+Un titre d'une playlist YouTube.
+"""
+type SoundTrack {
+  videoId: String!
+  title: String!
+
+  """
+  Secondes ; 0 si YouTube ne l'a pas dit.
+  """
+  duration: Float!
 }
 
 """
@@ -602,6 +999,16 @@ type LibraryCharacter {
 
 type Mutation {
   logIn(input: LogInInput): LogInResult!
+
+  """
+  Signaler au MJ que cet écran affiche le plateau.
+  """
+  boardConnect: Boolean!
+
+  """
+  Choisir le personnage que l'on joue (null : aucun).
+  """
+  changeCharacter(characterName: String): ChangeNameResult!
   changeName(input: ChangeNameInput!): ChangeNameResult!
   chatMessageCreate(input: ChatMessageCreateInput!): ChatMessageCreateResult!
   shareResource(input: ShareResourceInput!): Boolean
@@ -658,6 +1065,11 @@ type Mutation {
   mapUpdateTitle(input: MapUpdateTitleInput!): MapUpdateTitleResult!
 
   """
+  Ranger une carte dans un dossier ; vide : l'en sortir.
+  """
+  mapUpdateFolder(input: MapUpdateFolderInput!): MapUpdateTitleResult!
+
+  """
   Update the description of a map.
   """
   mapUpdateDescription(
@@ -678,6 +1090,16 @@ type Mutation {
   Replace the rooms (polygons) drawn on a map.
   """
   mapUpdateRooms(input: MapUpdateRoomsInput!): MapUpdateRoomsResult!
+
+  """
+  Remplacer les effets posés sur une carte.
+  """
+  mapUpdateEffects(input: MapUpdateEffectsInput!): MapUpdateRoomsResult!
+
+  """
+  Faire parler un token ; un texte vide le fait taire.
+  """
+  tokenSay(input: TokenSayInput!): Boolean!
 
   """
   Ping a point on the map.
@@ -712,6 +1134,21 @@ type Mutation {
   combatNextTurn(input: CombatNextTurnInput!): CombatResult!
 
   """
+  Passer la main quand c'est le tour du personnage que l'on joue.
+  """
+  combatEndMyTurn(input: CombatEndMyTurnInput!): CombatResult!
+
+  """
+  Show a map to the players with its saved fog.
+  """
+  mapLaunch(input: MapLaunchInput!): Boolean!
+
+  """
+  Set the ordered list of maps prepared for the session.
+  """
+  sessionScenesUpdate(input: SessionScenesUpdateInput!): Boolean!
+
+  """
   Go back to the previous participant's turn.
   """
   combatPreviousTurn(input: CombatPreviousTurnInput!): CombatResult!
@@ -727,9 +1164,65 @@ type Mutation {
   combatEnd(input: CombatEndInput!): CombatResult!
 
   """
+  Roll for the heroes who did not answer and start the first turn.
+  """
+  combatFinishInitiative(input: CombatFinishInitiativeInput!): CombatResult!
+
+  """
+  Donner l'initiative du personnage que l'on joue.
+  """
+  combatSetMyInitiative(input: CombatSetMyInitiativeInput!): CombatResult!
+
+  """
+  Limit how long a condition lasts, in turns of its bearer.
+  """
+  combatSetConditionTimer(input: CombatSetConditionTimerInput!): CombatResult!
+
+  """
+  Every hero of the map recovers, on all maps.
+  """
+  heroesRest(input: HeroesRestInput!): CombatResult!
+
+  """
+  Make the current state of the map its starting point.
+  """
+  mapSavePreparation(input: MapSavePreparationInput!): CombatResult!
+
+  """
+  Put a played map back to its preparation.
+  """
+  mapResetToPreparation(input: MapResetToPreparationInput!): CombatResult!
+
+  """
   Roll a die and broadcast the result to all map viewers.
   """
   rollDice(input: RollDiceInput!): Boolean
+  sessionUpdate(input: SessionUpdateInput!): Session!
+
+  """
+  Archive the session and open a new, empty one.
+  """
+  sessionClose(input: SessionCloseInput!): PastSession!
+  pastSessionDelete(input: PastSessionDeleteInput!): Boolean!
+
+  """
+  Agir sur ce qui se joue : seuls les champs donnés changent.
+  """
+  soundChange(input: SoundChangeInput!): Boolean!
+  soundAddYouTube(input: SoundAddYouTubeInput!): SoundItem!
+
+  """
+  Redemander à YouTube les titres d'une playlist.
+  """
+  soundRefreshTracks(input: SoundRefreshTracksInput!): SoundItem!
+  soundUpdate(input: SoundUpdateInput!): SoundItem!
+  soundDelete(input: SoundDeleteInput!): Boolean!
+
+  """
+  Sans id, garde ce qui joue ; avec, renomme ou remplace par ce qui joue.
+  """
+  soundMoodSave(input: SoundMoodSaveInput!): SoundMood!
+  soundMoodDelete(input: SoundMoodDeleteInput!): Boolean!
 
   """
   Add a new character preset to the library.
@@ -749,6 +1242,7 @@ type LogInResult {
 input LogInInput {
   id: String!
   name: String!
+  characterName: String
 }
 
 type ChangeNameResult {
@@ -989,6 +1483,13 @@ input MapTokenAddManyTokenInput {
   imageUrl: String
   lightType: String
   lightRadius: Float
+  hp: Int
+  hpMax: Int
+
+  """
+  Numbered copies, laid side by side.
+  """
+  copies: Int
 }
 
 type MapImageRequestUploadResult {
@@ -1039,11 +1540,13 @@ input MapCreateInput {
   """
   mapImageUploadId: ID!
   title: String!
+  folder: String
 }
 
 input MapCreateFromUrlInput {
   title: String!
   videoUrl: String!
+  folder: String
 }
 
 input MapDeleteInput {
@@ -1060,6 +1563,11 @@ type MapUpdateTitleResult {
 input MapUpdateTitleInput {
   mapId: ID!
   newTitle: String!
+}
+
+input MapUpdateFolderInput {
+  mapId: ID!
+  folder: String
 }
 
 type MapUpdateDescriptionResult {
@@ -1128,6 +1636,33 @@ input MapRoomInput {
   blocksVision: Boolean
 }
 
+input MapUpdateEffectsInput {
+  mapId: ID!
+  effects: [MapEffectInput!]!
+}
+
+input MapEffectInput {
+  id: ID!
+  type: MapEffectType!
+  x: Float!
+  y: Float!
+  radius: Float!
+  intensity: Float!
+  color: String!
+  isVisibleForPlayers: Boolean!
+}
+
+input TokenSayInput {
+  mapId: ID!
+  tokenId: ID!
+  text: String!
+
+  """
+  0 : jusqu'à ce que le MJ l'efface.
+  """
+  seconds: Float!
+}
+
 input MapPingInput {
   mapId: ID!
   x: Float!
@@ -1141,6 +1676,11 @@ type CombatResult {
 input CombatStartInput {
   mapId: ID!
   participants: [CombatParticipantInput!]!
+
+  """
+  Let the players roll the initiative of their heroes.
+  """
+  waitForHeroes: Boolean
 }
 
 input CombatParticipantInput {
@@ -1150,11 +1690,19 @@ input CombatParticipantInput {
   imageUrl: String
   tokenId: ID
   isVisibleForPlayers: Boolean!
+  hp: Int
+  hpMax: Int
+
+  """
+  Same name, same turn. Only read when a combat starts.
+  """
+  group: String
 }
 
 input CombatAddParticipantInput {
   mapId: ID!
   participant: CombatParticipantInput!
+  copies: Int
 }
 
 input CombatRemoveParticipantInput {
@@ -1171,6 +1719,18 @@ input CombatNextTurnInput {
   mapId: ID!
 }
 
+input CombatEndMyTurnInput {
+  mapId: ID!
+}
+
+input MapLaunchInput {
+  mapId: ID!
+}
+
+input SessionScenesUpdateInput {
+  mapIds: [ID!]!
+}
+
 input CombatPreviousTurnInput {
   mapId: ID!
 }
@@ -1183,15 +1743,144 @@ input CombatUpdateParticipantInput {
   isVisibleForPlayers: Boolean
   isDown: Boolean
   conditions: [String!]
+  initiative: Int
+  hp: Int
+
+  """
+  Maximum ; 0 pour ne plus suivre les points de vie.
+  """
+  hpMax: Int
+  showHpToPlayers: Boolean
+  leaveGroup: Boolean
 }
 
 input CombatEndInput {
   mapId: ID!
 }
 
+input CombatFinishInitiativeInput {
+  mapId: ID!
+}
+
+input CombatSetMyInitiativeInput {
+  mapId: ID!
+  initiative: Int!
+}
+
+input CombatSetConditionTimerInput {
+  mapId: ID!
+  participantId: ID!
+  conditionId: String!
+  turns: Int
+}
+
+input HeroesRestInput {
+  mapId: ID!
+}
+
+input MapSavePreparationInput {
+  mapId: ID!
+}
+
+input MapResetToPreparationInput {
+  mapId: ID!
+}
+
 input RollDiceInput {
   mapId: ID!
   diceType: String!
+}
+
+input SessionUpdateInput {
+  title: String
+  notes: String
+}
+
+input SessionCloseInput {
+  title: String!
+}
+
+input PastSessionDeleteInput {
+  id: ID!
+}
+
+input SoundChangeInput {
+  play: ID
+  track: ID
+  seek: Float
+  isTitleShown: Boolean
+  isPlaying: Boolean
+  stop: Boolean
+  skip: Int
+  ambience: SoundAmbienceInput
+  ambienceVolume: SoundVolumeInput
+  mood: SoundMoodInput
+  effect: String
+  stopEffect: String
+  silence: Boolean
+  resumeMap: Boolean
+  isWeatherOn: Boolean
+  isDucking: Boolean
+  output: SoundOutput
+  channel: SoundChannelInput
+}
+
+input SoundAmbienceInput {
+  sound: String!
+  isOn: Boolean!
+}
+
+input SoundVolumeInput {
+  sound: String!
+  volume: Float!
+}
+
+input SoundMoodInput {
+  id: ID!
+  isOn: Boolean!
+}
+
+input SoundChannelInput {
+  name: MixerChannel!
+  volume: Float
+  isMuted: Boolean
+}
+
+input SoundAddYouTubeInput {
+  link: String!
+  isVideoOnly: Boolean
+}
+
+input SoundRefreshTracksInput {
+  id: ID!
+}
+
+input SoundUpdateInput {
+  id: ID!
+  title: String
+  usage: SoundUsage
+  isFavorite: Boolean
+  isCombat: Boolean
+  map: SoundMapInput
+}
+
+input SoundMapInput {
+  id: ID!
+  isLinked: Boolean!
+}
+
+input SoundDeleteInput {
+  id: ID!
+}
+
+input SoundMoodSaveInput {
+  id: ID
+  name: String
+  isReplaced: Boolean
+}
+
+input SoundMoodDeleteInput {
+  id: ID!
 }
 
 input LibraryCharacterCreateInput {

@@ -12,11 +12,16 @@ import type {
   WeatherSettings,
   MapRoom,
 } from "./maps";
-import { normalizeWeatherSettings } from "./maps";
+import { isPlayedBy, normalizeWeatherSettings } from "./maps";
+import type { UserRecord } from "./user";
+import { MapEffect, prepareEffects } from "./map-effects";
+import { listMapFolders, selectMaps, toMapFolder } from "./map-folders";
 import * as auth from "./auth";
 import type { Settings } from "./settings";
+import { onMapProjected } from "./sessions";
+import type { Sounds } from "./sounds";
 import { invalidateResourcesRT } from "./live-query-store";
-import { assignInitiative } from "./combat-lib";
+import { assignInitiative, rollForCombat, rollInitiative } from "./combat-lib";
 import {
   MediaType,
   validateMediaTypeExtension,
@@ -30,6 +35,14 @@ type MapsDependency = {
 
 type SettingsDependency = {
   settings: Settings;
+};
+
+type SoundsDependency = {
+  sounds: Sounds;
+};
+
+type UserDependency = auth.SessionDependency & {
+  user: { get: (id: string) => UserRecord | null };
 };
 
 export const updateManyMapToken = (params: {
@@ -96,6 +109,9 @@ export const addManyMapToken = (params: {
     tokenImageId?: null | string;
     lightType?: string | null;
     lightRadius?: number | null;
+    hp?: number | null;
+    hpMax?: number | null;
+    copies?: number | null;
   }>;
 }) =>
   pipe(
@@ -123,18 +139,14 @@ export const getPaginatedMaps = (params: {
    * TODO: should this be part of the cursor?
    * */
   titleNeedle: string | null;
+  /** null : toutes les cartes ; vide : celles sans dossier. */
+  folder: string | null;
 }) =>
   pipe(
     auth.requireAdmin(),
     RT.chainW(() => RT.ask<MapsDependency>()),
     RT.chainW((deps) => () => async () => {
-      let allMaps = deps.maps.getAll();
-      if (params.titleNeedle) {
-        const titleNeedle = params.titleNeedle.toLowerCase();
-        allMaps = allMaps.filter((map) =>
-          map.title.toLowerCase().includes(titleNeedle)
-        );
-      }
+      const allMaps = selectMaps(deps.maps.getAll(), params);
       let index = -1;
 
       if (params.cursor) {
@@ -147,6 +159,13 @@ export const getPaginatedMaps = (params: {
       const batch = allMaps.slice(index, index + params.first);
       return batch;
     })
+  );
+
+export const getMapFolders = () =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.asks((deps: MapsDependency) => deps.maps.getAll())),
+    RT.map(listMapFolders)
   );
 
 type MapImageUploadRegisterRecord = {
@@ -236,6 +255,7 @@ const buildMapImagePath = (fileStoragePath: string) =>
 export const mapCreate = (params: {
   mapImageUploadId: string;
   title: string;
+  folder?: string | null;
 }) =>
   pipe(
     auth.requireAdmin(),
@@ -267,6 +287,7 @@ export const mapCreate = (params: {
 
       const createdMap = await deps.maps.createMap({
         title: params.title,
+        folder: toMapFolder(params.folder, listMapFolders(deps.maps.getAll())),
         fileExtension: record.fileExtension,
         filePath: filePath,
         mediaType: record.mediaType,
@@ -276,10 +297,20 @@ export const mapCreate = (params: {
         type: "success",
         createdMap,
       };
-    })
+    }),
+    RT.chainW((result) =>
+      pipe(
+        invalidateResourcesRT(["Query.mapFolders"]),
+        RT.map(() => result)
+      )
+    )
   );
 
-export const mapCreateFromUrl = (params: { title: string; videoUrl: string }) =>
+export const mapCreateFromUrl = (params: {
+  title: string;
+  videoUrl: string;
+  folder?: string | null;
+}) =>
   pipe(
     auth.requireAdmin(),
     RT.chainW(() => RT.ask<MapsDependency>()),
@@ -293,16 +324,24 @@ export const mapCreateFromUrl = (params: { title: string; videoUrl: string }) =>
       const createdMap = await deps.maps.createMapFromUrl({
         title: params.title,
         videoUrl: params.videoUrl,
+        folder: toMapFolder(params.folder, listMapFolders(deps.maps.getAll())),
       });
       return { type: "success", createdMap };
-    })
+    }),
+    RT.chainW((result) =>
+      pipe(
+        invalidateResourcesRT(["Query.mapFolders"]),
+        RT.map(() => result)
+      )
+    )
   );
 
 export const mapDelete = (params: { mapId: string }) =>
   pipe(
     auth.requireAdmin(),
     RT.chainW(() => RT.ask<MapsDependency>()),
-    RT.chain((deps) => () => () => deps.maps.deleteMap(params.mapId))
+    RT.chain((deps) => () => () => deps.maps.deleteMap(params.mapId)),
+    RT.chainW(() => invalidateResourcesRT(["Query.mapFolders"]))
   );
 
 export type MapUpdateTitleResult = {
@@ -320,6 +359,35 @@ export const mapUpdateTitle = (params: { mapId: string; newTitle: string }) =>
     RT.chainW((map) =>
       pipe(
         invalidateResourcesRT([`Map:${map.id}`]),
+        RT.map(() => map)
+      )
+    ),
+    RT.map((updatedMap): MapUpdateTitleResult => ({ updatedMap }))
+  );
+
+/** Range la carte dans un dossier ; un nom vide l'en sort. */
+export const mapUpdateFolder = (params: {
+  mapId: string;
+  folder: string | null;
+}) =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.ask<MapsDependency>()),
+    RT.chain(
+      (deps) => () => () =>
+        deps.maps.updateMapSettings(params.mapId, {
+          folder: toMapFolder(
+            params.folder,
+            listMapFolders(
+              // seule dans son dossier, elle peut en corriger la casse
+              deps.maps.getAll().filter((map) => map.id !== params.mapId)
+            )
+          ),
+        })
+    ),
+    RT.chainW((map) =>
+      pipe(
+        invalidateResourcesRT([`Map:${map.id}`, "Query.mapFolders"]),
         RT.map(() => map)
       )
     ),
@@ -440,6 +508,48 @@ export const mapUpdateRooms = (params: {
     RT.map((updatedMap): MapUpdateRoomsResult => ({ updatedMap }))
   );
 
+/** Remplace les effets posés sur une carte. */
+export const mapUpdateEffects = (params: {
+  mapId: string;
+  effects: Array<MapEffect>;
+}) =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.ask<MapsDependency>()),
+    RT.chain(
+      (deps) => () => () =>
+        deps.maps.updateMapSettings(params.mapId, {
+          effects: prepareEffects(params.effects),
+        })
+    ),
+    RT.chainW((map) =>
+      pipe(
+        invalidateResourcesRT([`Map:${map.id}`]),
+        RT.map(() => map)
+      )
+    ),
+    RT.map((updatedMap): MapUpdateRoomsResult => ({ updatedMap }))
+  );
+
+/** Fait parler un token ; un texte vide le fait taire. */
+export const tokenSay = (params: {
+  mapId: string;
+  tokenId: string;
+  text: string;
+  seconds: number;
+}) =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.asks((deps: MapsDependency) => deps.maps)),
+    RT.map((maps) => {
+      const tokens = maps.get(params.mapId)?.tokens ?? [];
+      if (!tokens.some(({ id }) => id === params.tokenId)) return false;
+      // les écrans sont prévenus par `bubbles.onChange`
+      maps.bubbles.say(params);
+      return true;
+    })
+  );
+
 export type MapUpdateWeatherResult = {
   updatedMap: MapEntity;
 };
@@ -485,17 +595,26 @@ type CombatParticipantInput = {
   imageUrl: string | null;
   tokenId: string | null;
   isVisibleForPlayers: boolean;
+  hp?: number | null;
+  hpMax?: number | null;
+  /** Ceux du même groupe jouent au même tour. */
+  group?: string | null;
 };
 
 export const combatStart = (params: {
   mapId: string;
   participants: Array<CombatParticipantInput>;
+  /** Les joueurs lancent leur initiative depuis leur écran. */
+  waitForHeroes: boolean;
 }) =>
   pipe(
     auth.requireAdmin(),
     RT.chainW(() => RT.ask<MapsDependency>()),
     RT.chain((deps) => () => () => {
-      const withInitiative = assignInitiative(params.participants);
+      const withInitiative = rollForCombat(params.participants, {
+        waitForHeroes: params.waitForHeroes,
+        createId: randomUUID,
+      });
       return deps.maps.combatStart(params.mapId, withInitiative);
     }),
     RT.chainW((map) =>
@@ -510,13 +629,18 @@ export const combatStart = (params: {
 export const combatAddParticipant = (params: {
   mapId: string;
   participant: CombatParticipantInput;
+  copies?: number;
 }) =>
   pipe(
     auth.requireAdmin(),
     RT.chainW(() => RT.ask<MapsDependency>()),
     RT.chain((deps) => () => () => {
       const [withInitiative] = assignInitiative([params.participant]);
-      return deps.maps.combatAddParticipant(params.mapId, withInitiative);
+      return deps.maps.combatAddParticipant(
+        params.mapId,
+        withInitiative,
+        params.copies
+      );
     }),
     RT.chainW((map) =>
       pipe(
@@ -584,6 +708,200 @@ export const combatNextTurn = (params: { mapId: string }) =>
     RT.map((updatedMap): CombatResult => ({ updatedMap }))
   );
 
+const thenUpdateMap = RT.chainW((map: MapEntity) =>
+  pipe(
+    invalidateResourcesRT([`Map:${map.id}`]),
+    RT.map((): CombatResult => ({ updatedMap: map }))
+  )
+);
+
+/** Lance les dés pour les héros qui n'ont pas répondu, et commence. */
+export const combatFinishInitiative = (params: { mapId: string }) =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.ask<MapsDependency>()),
+    RT.chain(
+      (deps) => () => () =>
+        deps.maps.combatFinishInitiative(params.mapId, () => rollInitiative())
+    ),
+    thenUpdateMap
+  );
+
+/** L'initiative d'un joueur, pour son propre personnage. */
+export const combatSetMyInitiative = (params: {
+  mapId: string;
+  initiative: number;
+}) =>
+  pipe(
+    auth.requireAuth(),
+    RT.chainW(() => RT.ask<MapsDependency & UserDependency>()),
+    RT.chain((deps) => () => async () => {
+      const map = deps.maps.get(params.mapId);
+      const characterName =
+        deps.user.get(deps.session.id)?.characterName ?? null;
+      const mine =
+        characterName === null
+          ? undefined
+          : map?.combat.participants.find(
+              (participant) =>
+                participant.isInitiativePending &&
+                isPlayedBy(map, participant, characterName)
+            );
+      if (!map || !mine) {
+        throw new Error("Votre initiative n'est pas attendue.");
+      }
+      return deps.maps.combatSetInitiative(
+        map.id,
+        mine.id,
+        Math.min(99, Math.max(-20, params.initiative))
+      );
+    }),
+    thenUpdateMap
+  );
+
+export const combatSetConditionTimer = (params: {
+  mapId: string;
+  participantId: string;
+  conditionId: string;
+  turns: number | null;
+}) =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.ask<MapsDependency>()),
+    RT.chain(
+      (deps) => () => () =>
+        deps.maps.combatSetConditionTimer(
+          params.mapId,
+          params.participantId,
+          params.conditionId,
+          params.turns
+        )
+    ),
+    thenUpdateMap
+  );
+
+/** Tous les héros de la carte retrouvent leurs points de vie. */
+export const restHeroes = (params: { mapId: string }) =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.ask<MapsDependency>()),
+    RT.chain((deps) => () => () => deps.maps.restHeroes(params.mapId)),
+    thenUpdateMap
+  );
+
+export const mapSavePreparation = (params: { mapId: string }) =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.ask<MapsDependency>()),
+    RT.chain((deps) => () => () => deps.maps.savePreparation(params.mapId)),
+    thenUpdateMap
+  );
+
+export const mapResetToPreparation = (params: { mapId: string }) =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.ask<MapsDependency & SettingsDependency>()),
+    RT.chain(
+      (deps) => () => () =>
+        deps.maps.resetToPreparation(
+          params.mapId,
+          deps.settings.get("currentMapId") === params.mapId
+        )
+    ),
+    thenUpdateMap
+  );
+
+/** « J'ai fini » : un joueur passe la main, seulement si c'est son tour. */
+export const combatEndMyTurn = (params: { mapId: string }) =>
+  pipe(
+    auth.requireAuth(),
+    RT.chainW(() => RT.ask<MapsDependency & UserDependency>()),
+    RT.chain((deps) => () => async () => {
+      const map = deps.maps.get(params.mapId);
+      const characterName =
+        deps.user.get(deps.session.id)?.characterName ?? null;
+      const current = map?.combat.participants.find(
+        (participant) => participant.id === map.combat.currentParticipantId
+      );
+      if (
+        !map ||
+        !current ||
+        characterName === null ||
+        !isPlayedBy(map, current, characterName)
+      ) {
+        throw new Error("Ce n'est pas votre tour.");
+      }
+      return deps.maps.combatNextTurn(params.mapId, current.id);
+    }),
+    RT.chainW((map) =>
+      pipe(
+        invalidateResourcesRT([`Map:${map.id}`]),
+        RT.map(() => map)
+      )
+    ),
+    RT.map((updatedMap): CombatResult => ({ updatedMap }))
+  );
+
+/**
+ * Lance une carte sans attendre que l'écran du MJ l'ait dessinée : c'est le
+ * brouillard enregistré qui part, jamais une carte à découvert par erreur.
+ */
+export const launchMap = (params: { mapId: string }) =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() =>
+      RT.ask<MapsDependency & SettingsDependency & SoundsDependency>()
+    ),
+    RT.chainW((deps) => () => async () => {
+      const map = await deps.maps.publishSavedFog(params.mapId);
+      const previousMapId = deps.settings.get("currentMapId");
+      deps.settings.set("currentMapId", map.id);
+      await onMapProjected(deps, map.id, previousMapId);
+      return map;
+    }),
+    RT.chainW((map) =>
+      pipe(
+        invalidateResourcesRT([
+          `Map:${map.id}`,
+          "Query.activeMap",
+          "Query.currentSession",
+        ]),
+        RT.map(() => map)
+      )
+    )
+  );
+
+/** Cartes préparées pour la séance, dans l'ordre choisi par le MJ. */
+export const getSessionScenes = () =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.ask<MapsDependency & SettingsDependency>()),
+    RT.map((deps) =>
+      deps.settings
+        .get("sessionSceneIds")
+        .map((id) => deps.maps.get(id))
+        .filter((map): map is MapEntity => map !== null)
+    )
+  );
+
+export const updateSessionScenes = (params: {
+  mapIds: ReadonlyArray<string>;
+}) =>
+  pipe(
+    auth.requireAdmin(),
+    RT.chainW(() => RT.ask<MapsDependency & SettingsDependency>()),
+    RT.chainW((deps) => () => async () => {
+      deps.settings.set(
+        "sessionSceneIds",
+        Array.from(new Set(params.mapIds)).filter(
+          (id) => deps.maps.get(id) !== null
+        )
+      );
+    }),
+    RT.chainW(() => invalidateResourcesRT(["Query.sessionScenes"])),
+    RT.chainW(() => getSessionScenes())
+  );
+
 export const combatPreviousTurn = (params: { mapId: string }) =>
   pipe(
     auth.requireAdmin(),
@@ -607,6 +925,11 @@ export const combatUpdateParticipant = (params: {
     isVisibleForPlayers?: boolean;
     isDown?: boolean;
     conditions?: ReadonlyArray<string>;
+    initiative?: number;
+    hp?: number;
+    hpMax?: number | null;
+    showHpToPlayers?: boolean;
+    leaveGroup?: boolean;
   };
 }) =>
   pipe(

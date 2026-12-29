@@ -289,6 +289,8 @@ export const ConditionToggleGrid = (props: {
   value: ReadonlyArray<string>;
   onChange: (ids: Array<string>) => void;
   columns?: number;
+  /** L'état survolé ou au clavier ; `null` quand on en sort. */
+  onPoint?: (condition: TokenCondition | null) => void;
 }): React.ReactElement => {
   const active = new Set(props.value);
   return (
@@ -296,6 +298,8 @@ export const ConditionToggleGrid = (props: {
       role="group"
       aria-label="États du token"
       columns={props.columns ?? 8}
+      onMouseLeave={() => props.onPoint?.(null)}
+      onBlur={() => props.onPoint?.(null)}
     >
       {TOKEN_CONDITIONS.map((condition) => {
         const isOn = active.has(condition.id);
@@ -308,6 +312,8 @@ export const ConditionToggleGrid = (props: {
             aria-pressed={isOn}
             tint={condition.color}
             isOn={isOn}
+            onMouseEnter={() => props.onPoint?.(condition)}
+            onFocus={() => props.onPoint?.(condition)}
             onClick={(ev) => {
               ev.stopPropagation();
               props.onChange(

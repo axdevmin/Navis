@@ -1,4 +1,7 @@
 import * as React from "react";
+import { createPortal } from "react-dom";
+import styled from "@emotion/styled/macro";
+import { ds } from "../design-system";
 import { useRelayEnvironment } from "relay-hooks";
 import { commitMutation } from "relay-runtime";
 import graphql from "babel-plugin-relay/macro";
@@ -213,18 +216,57 @@ export const useTokenImageUpload = () => {
   };
 
   return [
-    cropTokenImageState === null ? null : (
-      <React.Suspense fallback={null}>
-        <TokenImageCropper
-          key={cropTokenImageState.imageUrl}
-          imageUrl={cropTokenImageState.imageUrl}
-          initialImageTitle={cropTokenImageState.fileName}
-          sourceImageHash={cropTokenImageState.sourceImageHash}
-          onConfirm={cropTokenImageState.onConfirm}
-          onClose={cropTokenImageState.onClose}
-        />
-      </React.Suspense>
-    ),
+    cropTokenImageState === null
+      ? null
+      : createPortal(
+          <CropperDialog close={cropTokenImageState.onClose}>
+            <React.Suspense fallback={null}>
+              <TokenImageCropper
+                key={cropTokenImageState.imageUrl}
+                imageUrl={cropTokenImageState.imageUrl}
+                initialImageTitle={cropTokenImageState.fileName}
+                sourceImageHash={cropTokenImageState.sourceImageHash}
+                onConfirm={cropTokenImageState.onConfirm}
+                onClose={cropTokenImageState.onClose}
+              />
+            </React.Suspense>
+          </CropperDialog>,
+          document.getElementById("modal")!
+        ),
     showCropper,
   ] as const;
 };
+
+const CropperDialog: React.FC<{ close: () => void }> = (props) => {
+  const ref = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => ref.current?.focus(), []);
+  return (
+    <CropperLayer
+      ref={ref}
+      tabIndex={-1}
+      role="dialog"
+      aria-label="Cadrer le portrait"
+      // la fenêtre qui l'a ouvert reste ouverte derrière
+      onMouseDown={(ev) => ev.stopPropagation()}
+      onClick={(ev) => ev.stopPropagation()}
+      onKeyDown={(ev) => {
+        ev.stopPropagation();
+        if (ev.key === "Escape") props.close();
+      }}
+    >
+      {props.children}
+    </CropperLayer>
+  );
+};
+
+/**
+ * Tout l'écran : dans une petite fenêtre, les réglages couvriraient l'image.
+ */
+const CropperLayer = styled.div`
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  outline: none;
+  background: ${ds.colors.bg};
+  font-family: ${ds.font.sans};
+`;

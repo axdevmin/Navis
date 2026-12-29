@@ -16,8 +16,28 @@ import { Variables } from "react-relay";
 /** Les réponses GraphQL sont du JSON pur : une copie JSON suffit. */
 const clonePayload = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
+/**
+ * Après une coupure, le client GraphQL relance ses requêtes en cours dès
+ * « connect ». Or le serveur les ignore tant que la nouvelle connexion n'est
+ * pas authentifiée : on lui fait donc attendre « authenticated ».
+ */
+const resumeOnceAuthenticated = (socket: IOSocket): IOSocket => {
+  const rename = (event: string) =>
+    event === "connect" ? "authenticated" : event;
+  const facade = {
+    on: (event: string, listener: (...args: any[]) => void) =>
+      socket.on(rename(event), listener),
+    off: (event: string, listener: (...args: any[]) => void) =>
+      socket.off(rename(event), listener),
+    emit: (event: string, ...args: any[]) => socket.emit(event, ...args),
+  };
+  return facade as unknown as IOSocket;
+};
+
 export const createEnvironment = (socket: IOSocket) => {
-  const networkInterface = createSocketIOGraphQLClient<GraphQLResponse>(socket);
+  const networkInterface = createSocketIOGraphQLClient<GraphQLResponse>(
+    resumeOnceAuthenticated(socket)
+  );
 
   const executeOperation = (
     request: RequestParameters,

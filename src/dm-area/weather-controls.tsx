@@ -8,7 +8,9 @@ import { weatherControls_MapFragment$key } from "./__generated__/weatherControls
 import { weatherControls_mapUpdateWeatherMutation } from "./__generated__/weatherControls_mapUpdateWeatherMutation.graphql";
 import { ds } from "../design-system";
 import * as Icon from "../feather-icons";
+import { Range } from "../range";
 import { ToggleRow } from "../token-inspector";
+import { WeatherSoundToggle } from "./sound/weather-sound-toggle";
 
 const WeatherControlsMapFragment = graphql`
   fragment weatherControls_MapFragment on Map {
@@ -120,7 +122,7 @@ export const getWeatherPatchForType = (
 const Container = styled.div`
   padding: 12px;
   width: 340px;
-  max-width: calc(100vw - 24px);
+  max-width: calc(100vw - var(--rail-width, 0px) - 26px);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -228,10 +230,6 @@ const ToggleWrap = styled.div`
   font-family: ${ds.font.sans};
 `;
 
-const SliderInput = styled.input`
-  width: 100%;
-`;
-
 const Slider = (props: {
   label: string;
   value: number;
@@ -246,8 +244,7 @@ const Slider = (props: {
       <span>{props.label}</span>
       <span className="value">{props.format(props.value)}</span>
     </SliderLabel>
-    <SliderInput
-      type="range"
+    <Range
       aria-label={props.label}
       min={props.min}
       max={props.max}
@@ -427,6 +424,7 @@ export const WeatherControls = (props: {
         <Divider />
 
         <ToggleWrap>
+          <WeatherSoundToggle mapId={map.id} />
           <ToggleRow
             label="Tokens au-dessus de la météo"
             checked={weather.tokensAboveWeather}

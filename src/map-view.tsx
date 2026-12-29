@@ -67,6 +67,7 @@ import {
   useHiddenLabels,
 } from "./shared-token-state";
 import { useResetState } from "./hooks/use-reset-state";
+import { isSameTurn } from "../server/combat-turns";
 import { mapView_MapFragment$key } from "./__generated__/mapView_MapFragment.graphql";
 import { mapView_TokenRendererMapTokenFragment$key } from "./__generated__/mapView_TokenRendererMapTokenFragment.graphql";
 import { mapView_TokenListRendererFragment$key } from "./__generated__/mapView_TokenListRendererFragment.graphql";
@@ -93,6 +94,8 @@ import {
 } from "./light-sources";
 import { RenderDemand, RenderScheduler } from "./render-scheduler";
 import { tokenSnapshots } from "./undo-history";
+import { tokenStores } from "./shared-token-state";
+import { PlayerPreviewContext } from "./player-preview-context";
 import {
   WeatherShelter,
   createPolygonMaskTexture,
@@ -100,6 +103,9 @@ import {
   roomVertices,
 } from "./map-rooms";
 import type { WeatherSettings } from "./weather-types";
+import { MapEffectMesh, getEffectLight, useShownEffects } from "./map-effects";
+import { TokenBubble } from "./token-bubble";
+import type { MapEffect } from "../server/map-effects";
 import { DiceRollRenderer } from "./dice-roll-renderer";
 
 type Vector2D = [number, number];
@@ -119,6 +125,7 @@ const TOKEN_OUTLINE_WIDTH = 0.12;
 enum LayerRenderOrder {
   map = 0,
   mapGrid = 1,
+  effect = 1.5,
   token = 2,
   tokenTextBackground = 3,
   tokenText = 4,
@@ -127,6 +134,7 @@ enum LayerRenderOrder {
   outline = 7,
   weather = 8,
   fog = 9,
+  bubble = 10,
 }
 
 // convert image relative to three.js
@@ -232,12 +240,18 @@ const TokenListRendererFragment = graphql`
     grid {
       columnWidth
     }
+    bubbles {
+      id
+      tokenId
+      text
+    }
     combat {
       isActive
       currentParticipantId
       participants {
         id
         tokenId
+        groupId
       }
     }
   }
@@ -247,23 +261,34 @@ const TokenListRenderer = (props: {
   map: mapView_TokenListRendererFragment$key;
 }) => {
   const map = useFragment(TokenListRendererFragment, props.map);
-  // Token dont c'est le tour dans le combat en cours (s'il est sur la carte).
-  const activeTurnTokenId = map.combat.isActive
-    ? map.combat.participants.find(
-        (participant) => participant.id === map.combat.currentParticipantId
-      )?.tokenId ?? null
-    : null;
+  // Tokens dont c'est le tour dans le combat en cours : un, ou tout un groupe.
+  const { participants, currentParticipantId, isActive } = map.combat;
+  const current = isActive
+    ? participants.find(({ id }) => id === currentParticipantId)
+    : undefined;
+  const activeTurnTokenIds = new Set(
+    participants
+      .filter((participant) => current && isSameTurn(participant, current))
+      .map((participant) => participant.tokenId)
+  );
+  const preview = React.useContext(PlayerPreviewContext);
   return (
     <group renderOrder={LayerRenderOrder.token}>
-      {map.tokens.map((token) => (
-        <TokenRenderer
-          id={token.id}
-          key={token.id}
-          token={token}
-          columnWidth={map.grid?.columnWidth ?? null}
-          isActiveTurn={token.id === activeTurnTokenId}
-        />
-      ))}
+      {map.tokens
+        .filter((token) => !preview?.hiddenTokenIds.has(token.id))
+        .map((token) => (
+          <TokenRenderer
+            id={token.id}
+            key={token.id}
+            token={token}
+            columnWidth={map.grid?.columnWidth ?? null}
+            isActiveTurn={activeTurnTokenIds.has(token.id)}
+            spoken={
+              (map.bubbles ?? []).find(({ tokenId }) => tokenId === token.id)
+                ?.text ?? null
+            }
+          />
+        ))}
     </group>
   );
 };
@@ -288,6 +313,9 @@ const TokenRendererMapTokenFragment = graphql`
     lightRadius
     visionRadius
     visionMemory
+    hp
+    hpMax
+    showHpToPlayers
     tokenImage {
       id
       title
@@ -312,6 +340,8 @@ const TokenRenderer = (props: {
   columnWidth: number | null;
   /** C'est le tour de ce token dans le combat en cours. */
   isActiveTurn: boolean;
+  /** Ce que dit le token en ce moment. */
+  spoken: string | null;
 }) => {
   const token = useFragment(TokenRendererMapTokenFragment, props.token);
   const sharedMapState = React.useContext(SharedMapState);
@@ -321,7 +351,10 @@ const TokenRenderer = (props: {
       SaveAsLibraryCharacterMutation
     );
   // Valeurs courantes du token, lues par l'historique annuler / rétablir.
+  const isDungeonMaster = React.useContext(IsDungeonMasterContext);
   React.useEffect(() => {
+    // l'aperçu de l'écran des joueurs affiche les mêmes tokens que le MJ
+    if (!isDungeonMaster) return;
     tokenSnapshots.set(props.id, {
       x: token.x,
       y: token.y,
@@ -339,14 +372,11 @@ const TokenRenderer = (props: {
       lightRadius: token.lightRadius,
       visionRadius: token.visionRadius,
       visionMemory: token.visionMemory,
+      hp: token.hp ?? null,
+      hpMax: token.hpMax ?? null,
+      showHpToPlayers: token.showHpToPlayers,
     });
   });
-  React.useEffect(
-    () => () => {
-      tokenSnapshots.delete(props.id);
-    },
-    [props.id]
-  );
 
   const pendingChangesRef = React.useRef<TokenPartialChanges>({});
   const enqueueSave = useStaticRef(() =>
@@ -372,6 +402,14 @@ const TokenRenderer = (props: {
   const columnWidth = props.columnWidth ?? 150;
 
   const store = useCreateStore();
+  React.useEffect(() => {
+    if (!isDungeonMaster) return;
+    tokenStores.set(props.id, store);
+    return () => {
+      tokenStores.delete(props.id);
+      tokenSnapshots.delete(props.id);
+    };
+  }, [isDungeonMaster, props.id, store]);
   const updateRadiusRef = React.useRef<null | ((radius: number) => void)>(null);
   const [values, setValues] = useControls(
     () => ({
@@ -754,7 +792,6 @@ const TokenRenderer = (props: {
     sharedMapState.helper.size.fromImageToThree(Math.max(1, token.radius))
   );
 
-  const isDungeonMaster = React.useContext(IsDungeonMasterContext);
   const isMovable =
     (isDungeonMaster === true || values.isMovableByPlayers === true) &&
     values.isLocked === false;
@@ -999,6 +1036,9 @@ const TokenRenderer = (props: {
     isHover && isMovable ? lighten(0.1, values.color) : values.color;
   const [hiddenLabelTokenIds] = useHiddenLabels();
   const textLabel = hiddenLabelTokenIds.has(props.id) ? null : values.text;
+  // près du bord haut, la bulle sortirait de la carte ou passerait sous le
+  // bandeau de combat : elle se met sous le token
+  const isBubbleBelow = token.y - token.radius < columnWidth * 3.5;
   const isAlive = values.isAlive ?? true;
   const tokenType = (values.tokenType as TokenType) ?? "marker";
   const typeRingColor = TOKEN_TYPE_COLORS[tokenType] ?? "#aa44ff";
@@ -1082,185 +1122,211 @@ const TokenRenderer = (props: {
   if (isUnderFog) return null;
 
   return (
-    <group ref={layerRef}>
-      <animated.group
-        position={animatedProps.position}
-        scale={animatedProps.circleScale}
-        renderOrder={LayerRenderOrder.token}
-      >
-        {values.tokenImageId && token.tokenImage ? null : (
-          <>
-            <mesh>
+    <>
+      <group ref={layerRef}>
+        <animated.group
+          position={animatedProps.position}
+          scale={animatedProps.circleScale}
+          renderOrder={LayerRenderOrder.token}
+        >
+          {values.tokenImageId && token.tokenImage ? null : (
+            <>
+              <mesh>
+                <circleBufferGeometry
+                  attach="geometry"
+                  args={[initialRadius, 128]}
+                />
+                <meshStandardMaterial
+                  attach="material"
+                  color={isAlive ? color : "#888888"}
+                  transparent={true}
+                  opacity={deadOpacity}
+                />
+              </mesh>
+              {/* Inner border — darkened fill color */}
+              <mesh>
+                <ringBufferGeometry
+                  attach="geometry"
+                  args={[initialRadius * (1 - 0.05), initialRadius, 128]}
+                />
+                <meshStandardMaterial
+                  attach="material"
+                  color={darken(0.1, color)}
+                  opacity={deadOpacity}
+                  transparent={true}
+                />
+              </mesh>
+            </>
+          )}
+          {/* Contour coloré selon le type */}
+          <mesh renderOrder={LayerRenderOrder.token}>
+            <ringBufferGeometry
+              attach="geometry"
+              args={[
+                initialRadius,
+                initialRadius * (1 + TOKEN_OUTLINE_WIDTH),
+                128,
+              ]}
+            />
+            <meshStandardMaterial
+              attach="material"
+              color={typeRingColor}
+              opacity={deadOpacity}
+              transparent={true}
+            />
+          </mesh>
+          {/* Selection highlight */}
+          {props.isActiveTurn ? (
+            // halo du tour en cours : un anneau laiton net, doublé d'une lueur
+            <>
+              <mesh renderOrder={LayerRenderOrder.outline}>
+                <ringBufferGeometry
+                  attach="geometry"
+                  args={[initialRadius * 1.3, initialRadius * 1.44, 128]}
+                />
+                <meshBasicMaterial attach="material" color="#e3b565" />
+              </mesh>
+              <mesh renderOrder={LayerRenderOrder.outline}>
+                <ringBufferGeometry
+                  attach="geometry"
+                  args={[initialRadius * 1.44, initialRadius * 1.8, 128]}
+                />
+                <meshBasicMaterial
+                  attach="material"
+                  color="#e3b565"
+                  transparent
+                  opacity={0.28}
+                />
+              </mesh>
+            </>
+          ) : null}
+          {tokenSelection.isSelected ? (
+            <mesh renderOrder={LayerRenderOrder.outline}>
+              <ringBufferGeometry
+                attach="geometry"
+                args={[
+                  initialRadius * (1 + TOKEN_OUTLINE_WIDTH),
+                  initialRadius * (1.1 + TOKEN_OUTLINE_WIDTH),
+                  128,
+                ]}
+              />
+              <meshStandardMaterial
+                attach="material"
+                color="yellow"
+                transparent={true}
+              />
+            </mesh>
+          ) : null}
+          {resolvedImageUrl ? (
+            <TokenAttachment
+              url={resolvedImageUrl}
+              initialRadius={initialRadius}
+              dragProps={dragProps}
+              isHover={isHover}
+              opacity={deadOpacity}
+              rotation={animatedProps.rotation}
+            />
+          ) : null}
+          {/* Dead state — red X cross */}
+          {!isAlive ? (
+            <>
+              <mesh renderOrder={LayerRenderOrder.outline}>
+                <planeBufferGeometry
+                  attach="geometry"
+                  args={[initialRadius * 1.6, initialRadius * 0.12, 1]}
+                />
+                <meshStandardMaterial
+                  attach="material"
+                  color="#cc0000"
+                  transparent={true}
+                  opacity={deadOpacity + 0.3}
+                />
+              </mesh>
+              <mesh
+                rotation={[0, 0, Math.PI / 2]}
+                renderOrder={LayerRenderOrder.outline}
+              >
+                <planeBufferGeometry
+                  attach="geometry"
+                  args={[initialRadius * 1.6, initialRadius * 0.12, 1]}
+                />
+                <meshStandardMaterial
+                  attach="material"
+                  color="#cc0000"
+                  transparent={true}
+                  opacity={deadOpacity + 0.3}
+                />
+              </mesh>
+            </>
+          ) : null}
+          {resolvedImageUrl ? null : (
+            <mesh {...dragProps()} renderOrder={LayerRenderOrder.tokenGesture}>
+              {/* Invisible hit-detection mesh */}
               <circleBufferGeometry
                 attach="geometry"
                 args={[initialRadius, 128]}
               />
               <meshStandardMaterial
                 attach="material"
-                color={isAlive ? color : "#888888"}
-                transparent={true}
-                opacity={deadOpacity}
-              />
-            </mesh>
-            {/* Inner border — darkened fill color */}
-            <mesh>
-              <ringBufferGeometry
-                attach="geometry"
-                args={[initialRadius * (1 - 0.05), initialRadius, 128]}
-              />
-              <meshStandardMaterial
-                attach="material"
-                color={darken(0.1, color)}
-                opacity={deadOpacity}
+                color={color}
+                opacity={0}
                 transparent={true}
               />
             </mesh>
-          </>
-        )}
-        {/* Contour coloré selon le type */}
-        <mesh renderOrder={LayerRenderOrder.token}>
-          <ringBufferGeometry
-            attach="geometry"
-            args={[
-              initialRadius,
-              initialRadius * (1 + TOKEN_OUTLINE_WIDTH),
-              128,
-            ]}
-          />
-          <meshStandardMaterial
-            attach="material"
-            color={typeRingColor}
-            opacity={deadOpacity}
-            transparent={true}
-          />
-        </mesh>
-        {/* Selection highlight */}
-        {props.isActiveTurn ? (
-          // halo du tour en cours : un anneau laiton net, doublé d'une lueur
-          <>
-            <mesh renderOrder={LayerRenderOrder.outline}>
-              <ringBufferGeometry
-                attach="geometry"
-                args={[initialRadius * 1.3, initialRadius * 1.44, 128]}
-              />
-              <meshBasicMaterial attach="material" color="#e3b565" />
-            </mesh>
-            <mesh renderOrder={LayerRenderOrder.outline}>
-              <ringBufferGeometry
-                attach="geometry"
-                args={[initialRadius * 1.44, initialRadius * 1.8, 128]}
-              />
-              <meshBasicMaterial
-                attach="material"
-                color="#e3b565"
-                transparent
-                opacity={0.28}
-              />
-            </mesh>
-          </>
-        ) : null}
-        {tokenSelection.isSelected ? (
-          <mesh renderOrder={LayerRenderOrder.outline}>
-            <ringBufferGeometry
-              attach="geometry"
-              args={[
-                initialRadius * (1 + TOKEN_OUTLINE_WIDTH),
-                initialRadius * (1.1 + TOKEN_OUTLINE_WIDTH),
-                128,
-              ]}
-            />
-            <meshStandardMaterial
-              attach="material"
-              color="yellow"
-              transparent={true}
-            />
-          </mesh>
-        ) : null}
-        {resolvedImageUrl ? (
-          <TokenAttachment
-            url={resolvedImageUrl}
+          )}
+          {/* Eye-off indicator — shown to DM when token is hidden from players */}
+          {isDungeonMaster && !values.isVisibleForPlayers ? (
+            <HiddenFromPlayersIndicator initialRadius={initialRadius} />
+          ) : null}
+          <TokenConditionBadges
+            conditions={token.conditions}
+            // un token « Lumière » est lui-même la lumière : pas de pastille
+            carriesLight={carriesLight && token.tokenType !== "light"}
             initialRadius={initialRadius}
-            dragProps={dragProps}
-            isHover={isHover}
-            opacity={deadOpacity}
-            rotation={animatedProps.rotation}
           />
-        ) : null}
-        {/* Dead state — red X cross */}
-        {!isAlive ? (
-          <>
-            <mesh renderOrder={LayerRenderOrder.outline}>
-              <planeBufferGeometry
-                attach="geometry"
-                args={[initialRadius * 1.6, initialRadius * 0.12, 1]}
-              />
-              <meshStandardMaterial
-                attach="material"
-                color="#cc0000"
-                transparent={true}
-                opacity={deadOpacity + 0.3}
-              />
-            </mesh>
-            <mesh
-              rotation={[0, 0, Math.PI / 2]}
-              renderOrder={LayerRenderOrder.outline}
-            >
-              <planeBufferGeometry
-                attach="geometry"
-                args={[initialRadius * 1.6, initialRadius * 0.12, 1]}
-              />
-              <meshStandardMaterial
-                attach="material"
-                color="#cc0000"
-                transparent={true}
-                opacity={deadOpacity + 0.3}
-              />
-            </mesh>
-          </>
-        ) : null}
-        {resolvedImageUrl ? null : (
-          <mesh {...dragProps()} renderOrder={LayerRenderOrder.tokenGesture}>
-            {/* Invisible hit-detection mesh */}
-            <circleBufferGeometry
-              attach="geometry"
-              args={[initialRadius, 128]}
+        </animated.group>
+        {/* Text label — outside scaled group so scale doesn't affect font size */}
+        {textLabel ? (
+          <animated.group
+            position={to(
+              [animatedProps.circleScale, animatedProps.position],
+              ([scale], [x, y, z]) => [x, y - 0.06 - initialRadius * scale, z]
+            )}
+            renderOrder={LayerRenderOrder.token}
+          >
+            <TokenLabel
+              text={textLabel}
+              position={undefined}
+              fontSize={(columnWidth * sharedMapState.ratio) / 1500}
             />
-            <meshStandardMaterial
-              attach="material"
-              color={color}
-              opacity={0}
-              transparent={true}
-            />
-          </mesh>
-        )}
-        {/* Eye-off indicator — shown to DM when token is hidden from players */}
-        {isDungeonMaster && !values.isVisibleForPlayers ? (
-          <HiddenFromPlayersIndicator initialRadius={initialRadius} />
+          </animated.group>
         ) : null}
-        <TokenConditionBadges
-          conditions={token.conditions}
-          // un token « Lumière » est lui-même la lumière : pas de pastille
-          carriesLight={carriesLight && token.tokenType !== "light"}
-          initialRadius={initialRadius}
-        />
-      </animated.group>
-      {/* Text label — outside scaled group so scale doesn't affect font size */}
-      {textLabel ? (
+      </group>
+      {props.spoken !== null ? (
         <animated.group
           position={to(
             [animatedProps.circleScale, animatedProps.position],
-            ([scale], [x, y, z]) => [x, y - 0.06 - initialRadius * scale, z]
+            ([scale], [x, y, z]) => [
+              x,
+              // au-delà du nom quand la bulle passe dessous
+              y +
+                (isBubbleBelow ? -0.16 : 0.03) +
+                (isBubbleBelow ? -1 : 1) * initialRadius * 1.2 * scale,
+              z,
+            ]
           )}
-          renderOrder={LayerRenderOrder.token}
+          // three trie d'abord par groupe : la bulle se lit par-dessus tout
+          renderOrder={LayerRenderOrder.bubble}
         >
-          <TokenLabel
-            text={textLabel}
-            position={undefined}
-            fontSize={(columnWidth * sharedMapState.ratio) / 1500}
+          <TokenBubble
+            text={props.spoken}
+            fontSize={(columnWidth * sharedMapState.ratio) / 1200}
+            isBelow={isBubbleBelow}
+            renderOrder={LayerRenderOrder.bubble}
           />
         </animated.group>
       ) : null}
-    </group>
+    </>
   );
 };
 
@@ -2211,9 +2277,23 @@ export type MapControlInterface = {
     center: () => void;
     zoomIn: () => void;
     zoomOut: () => void;
+    /** Amène un point (coordonnées image) là où rien ne le couvre. */
+    reveal: (point: Vector2D, covered?: MapInsets) => void;
   };
   getContext: () => SharedMapToolState;
 };
+
+/** Pixels couverts par l'interface, le long de chaque bord de la carte. */
+export type MapInsets = {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+};
+
+const NO_INSETS: MapInsets = { top: 0, right: 0, bottom: 0, left: 0 };
+/** Un point révélé garde cette distance avec ce qui couvre la carte. */
+const REVEAL_MARGIN = 48;
 
 const MapViewRendererFragment = graphql`
   fragment mapView_MapViewRendererFragment on Map {
@@ -2243,6 +2323,16 @@ const MapViewRendererFragment = graphql`
     grid {
       columnWidth
     }
+    effects {
+      id
+      type
+      x
+      y
+      radius
+      intensity
+      color
+      isVisibleForPlayers
+    }
     ...mapView_MapRendererFragment
   }
 `;
@@ -2258,15 +2348,28 @@ const MapViewRenderer = (props: {
   controlRef?: React.MutableRefObject<MapControlInterface | null>;
   activeTool: MapTool | null;
   fogOpacity: number;
+  insets: MapInsets;
 }): React.ReactElement => {
   const map = useFragment(MapViewRendererFragment, props.map);
   const three = useThree();
   const viewport = three.viewport;
+  const { insets } = props;
+  /** Pixels par unité de la scène. */
+  const pixelsPerUnit = three.size.width / viewport.width || 1;
+  // au repos, la carte est au centre de ce que l'interface laisse libre
+  const home = React.useMemo(
+    (): [number, number, number] => [
+      (insets.left - insets.right) / 2 / pixelsPerUnit,
+      (insets.bottom - insets.top) / 2 / pixelsPerUnit,
+      0,
+    ],
+    [insets, pixelsPerUnit]
+  );
   const maximumTextureSize = three.gl.capabilities.maxTextureSize;
 
   const [spring, set] = useSpring(() => ({
     scale: [1, 1, 1] as [number, number, number],
-    position: [0, 0, 0] as [number, number, number],
+    position: home,
   }));
 
   // maximumSideLength * maximumSideLength = MAXIMUM_TEXTURE_SIZE * 1024
@@ -2370,12 +2473,20 @@ const MapViewRenderer = (props: {
   const activeMapTexture: THREE.Texture =
     videoTexture ?? gifTexture ?? mapTexture;
 
+  const homeRef = React.useRef(home);
   React.useEffect(() => {
-    set({
-      scale: [1, 1, 1],
-      position: [0, 0, 0],
-    });
+    set({ scale: [1, 1, 1], position: homeRef.current });
   }, [mapTexture, set]);
+  // la fenêtre change de taille : une carte qu'on n'a pas bougée reste centrée
+  React.useEffect(() => {
+    const previous = homeRef.current;
+    if (previous === home) return;
+    homeRef.current = home;
+    const [x, y] = spring.position.goal as [number, number, number];
+    if (x === previous[0] && y === previous[1]) {
+      set({ position: home, immediate: true });
+    }
+  }, [home, set, spring]);
 
   React.useEffect(() => {
     if (props.fogImage) {
@@ -2426,10 +2537,10 @@ const MapViewRenderer = (props: {
     return getOptimalDimensions(
       mediaNaturalWidth,
       mediaNaturalHeight,
-      viewport.width * 0.95,
-      viewport.height * 0.95
+      (viewport.width - (insets.left + insets.right) / pixelsPerUnit) * 0.95,
+      (viewport.height - (insets.top + insets.bottom) / pixelsPerUnit) * 0.95
     );
-  }, [mediaNaturalWidth, mediaNaturalHeight, viewport]);
+  }, [mediaNaturalWidth, mediaNaturalHeight, viewport, insets, pixelsPerUnit]);
 
   const isDragAllowed = React.useRef(true);
 
@@ -2474,9 +2585,11 @@ const MapViewRenderer = (props: {
         if (!planeRef.current) {
           return [0, 0] as Vector2D;
         }
+        // la carte n'occupe pas forcément toute la fenêtre
+        const bounds = three.gl.domElement.getBoundingClientRect();
         const vector = new THREE.Vector2(
-          (x / size.width) * 2 - 1,
-          -(y / size.height) * 2 + 1
+          ((x - bounds.left) / size.width) * 2 - 1,
+          -((y - bounds.top) / size.height) * 2 + 1
         );
         raycaster.setFromCamera(vector, camera);
         const [intersection] = raycaster.intersectObject(planeRef.current);
@@ -2547,6 +2660,8 @@ const MapViewRenderer = (props: {
     isAltPressed,
     raycaster,
     scene,
+    size.width,
+    size.height,
   ]);
 
   React.useEffect(() => {
@@ -2556,7 +2671,7 @@ const MapViewRenderer = (props: {
           center: () =>
             set({
               scale: [1, 1, 1] as [number, number, number],
-              position: [0, 0, 0] as [number, number, number],
+              position: homeRef.current,
             }),
           zoomIn: () => {
             const scale = spring.scale.get();
@@ -2568,6 +2683,28 @@ const MapViewRenderer = (props: {
             const scale = spring.scale.get();
             set({
               scale: [scale[0] / 1.1, scale[1] / 1.1, 1],
+            });
+          },
+          reveal: (point, covered = insets) => {
+            const [scale] = spring.scale.get();
+            const [offsetX, offsetY] = spring.position.get();
+            const [x, y] =
+              toolContext.helper.imageCoordinatesToThreePoint(point);
+            const left = size.width / 2 + (x * scale + offsetX) * pixelsPerUnit;
+            const top = size.height / 2 - (y * scale + offsetY) * pixelsPerUnit;
+            const isShown =
+              left > covered.left + REVEAL_MARGIN &&
+              left < size.width - covered.right - REVEAL_MARGIN &&
+              top > covered.top + REVEAL_MARGIN &&
+              top < size.height - covered.bottom - REVEAL_MARGIN;
+            if (isShown) return;
+            // au milieu de la zone libre
+            set({
+              position: [
+                (covered.left - covered.right) / 2 / pixelsPerUnit - x * scale,
+                (covered.bottom - covered.top) / 2 / pixelsPerUnit - y * scale,
+                0,
+              ],
             });
           },
         },
@@ -2626,6 +2763,11 @@ const MapViewRenderer = (props: {
     },
   });
 
+  const preview = React.useContext(PlayerPreviewContext);
+  const effects = useShownEffects(
+    map.effects as ReadonlyArray<MapEffect> | undefined
+  );
+  const isDungeonMaster = React.useContext(IsDungeonMasterContext);
   // Lumières dans le repère de la scène (portée : cases de la grille).
   const cellSize = map.grid?.columnWidth ?? 50;
   const lightsSignature = map.lights
@@ -2639,6 +2781,7 @@ const MapViewRenderer = (props: {
     const helper = toolContext.helper;
     const lights: Array<SceneLight> = [];
     for (const light of map.lights) {
+      if (preview?.hiddenLightIds.has(light.tokenId)) continue;
       const source = getLightSource(light.lightType);
       if (!source) continue;
       const [x, y] = helper.imageCoordinatesToThreePoint([light.x, light.y]);
@@ -2651,6 +2794,21 @@ const MapViewRenderer = (props: {
         source,
       });
     }
+    for (const effect of effects) {
+      const source = getEffectLight(effect);
+      if (!source) continue;
+      const [x, y] = helper.imageCoordinatesToThreePoint([effect.x, effect.y]);
+      lights.push({
+        id: effect.id,
+        x,
+        y,
+        radius: helper.size.fromImageToThree(
+          effect.radius * (1.2 + effect.intensity)
+        ),
+        source,
+        hasRangeRing: false,
+      });
+    }
     const litRooms = map.rooms
       .filter((room) => room.hasLight)
       .map((room) =>
@@ -2660,7 +2818,14 @@ const MapViewRenderer = (props: {
       );
     return { lights, litRooms };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [toolContext, lightsSignature, litRoomsSignature, cellSize]);
+  }, [
+    toolContext,
+    lightsSignature,
+    litRoomsSignature,
+    cellSize,
+    preview,
+    effects,
+  ]);
 
   // Visions sans mémoire et pièces fermées, pour le brouillard.
   const visionsSignature = map.visions
@@ -2675,8 +2840,11 @@ const MapViewRenderer = (props: {
     const closedRoomsImage = map.rooms
       .filter((room) => room.blocksVision)
       .map((room) => room.points);
+    const visions = map.visions.filter(
+      (vision) => !preview?.hiddenTokenIds.has(vision.tokenId)
+    );
     return {
-      visions: map.visions.map((v) => {
+      visions: visions.map((v) => {
         const [x, y] = helper.imageCoordinatesToThreePoint([v.x, v.y]);
         return {
           id: v.tokenId,
@@ -2685,7 +2853,7 @@ const MapViewRenderer = (props: {
           radius: helper.size.fromImageToThree(v.radius * cellSize),
         };
       }),
-      imageVisions: map.visions.map((v) => ({
+      imageVisions: visions.map((v) => ({
         x: v.x,
         y: v.y,
         radius: v.radius * cellSize,
@@ -2698,7 +2866,7 @@ const MapViewRenderer = (props: {
       closedRoomsImage,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [toolContext, visionsSignature, closedRoomsSignature, cellSize]);
+  }, [toolContext, visionsSignature, closedRoomsSignature, cellSize, preview]);
 
   return (
     <SharedMapState.Provider value={toolContext}>
@@ -2729,6 +2897,23 @@ const MapViewRenderer = (props: {
               fogOpacity={props.fogOpacity}
               hideMapMesh={map.mediaType === "video_url"}
             />
+            {effects.map((effect) => (
+              <MapEffectMesh
+                key={effect.id}
+                effect={effect}
+                position={toolContext.helper.imageCoordinatesToThreePoint([
+                  effect.x,
+                  effect.y,
+                ])}
+                radius={toolContext.helper.size.fromImageToThree(effect.radius)}
+                mapSize={dimensions}
+                renderOrder={LayerRenderOrder.effect}
+                // caché aux joueurs : le MJ le voit en transparence
+                opacity={
+                  isDungeonMaster && !effect.isVisibleForPlayers ? 0.45 : 1
+                }
+              />
+            ))}
             {props.activeTool ? (
               <MapToolRenderer
                 key={props.activeTool.id}
@@ -2814,8 +2999,10 @@ const toYouTubeEmbedUrl = (url: string): string | null => {
 const AnimationToggleButton = styled.button`
   ${floatingSurface}
   position: absolute;
-  bottom: 12px;
-  right: 12px;
+  /* chez le MJ, le coin du bas appartient à l'écran des joueurs */
+  inset: var(--animation-toggle-inset, auto 12px 12px auto);
+  /* masqué dans les aperçus, où rien ne se clique */
+  visibility: var(--animation-toggle-visibility, visible);
   z-index: 10;
   display: flex;
   align-items: center;
@@ -2838,6 +3025,7 @@ const MapFragment = graphql`
     mapImageUrl
     fogProgressImageUrl
     fogLiveImageUrl
+    resetRevision
     mediaType
     weatherSettings {
       type
@@ -2850,6 +3038,9 @@ const MapFragment = graphql`
       fireflies
     }
     lights {
+      id
+    }
+    effects {
       id
     }
     ...mapView_MapViewRendererFragment
@@ -2867,6 +3058,8 @@ export const MapView = (props: {
   preserveDrawingBuffer?: boolean;
   /** Carte et brouillard sont chargés : ce qui s'affiche est complet. */
   onReady?: () => void;
+  /** Ce que l'interface couvre : la carte se cadre dans le reste. */
+  insets?: MapInsets;
 }): React.ReactElement | null => {
   const ContextBridge = useContextBridge(...props.sharedContexts);
 
@@ -2882,10 +3075,8 @@ export const MapView = (props: {
     map.id,
   ]);
 
-  const cleanupMapImage = React.useRef<() => void>(() => {});
-  const cleanupFogImage = React.useRef<() => void>(() => {});
-
   const [isAnimating, setIsAnimating] = React.useState(true);
+  const isPreview = React.useContext(PlayerPreviewContext) !== null;
 
   const isDungeonMaster = React.useContext(IsDungeonMasterContext);
 
@@ -2917,21 +3108,32 @@ export const MapView = (props: {
       return; // YouTube URL maps need no media loading
     }
 
-    const mapImageTask = loadImage(map.mapImageUrl);
+    let isDisposed = false;
+    let retryTimer: number | null = null;
+    let task: ReturnType<typeof loadImage> | null = null;
 
-    cleanupMapImage.current = () => {
-      mapImageTask.cancel();
+    const load = () => {
+      task = loadImage(map.mapImageUrl);
+      task.promise.then(
+        (image) => {
+          if (!isDisposed) setMapImage(image);
+        },
+        (err) => {
+          if (isDisposed) return;
+          console.error(err);
+          // une coupure passagère : sans nouvel essai, le plateau attendrait
+          // cette carte jusqu'à ce qu'on recharge la page
+          retryTimer = window.setTimeout(load, 3000);
+        }
+      );
     };
+    load();
 
-    mapImageTask.promise
-      .then((mapImage) => {
-        setMapImage(mapImage);
-      })
-      .catch((err) => {
-        console.error(err);
-      });
-
-    return () => cleanupMapImage.current();
+    return () => {
+      isDisposed = true;
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      task?.cancel();
+    };
   }, [map.mapImageUrl, map.mediaType]);
 
   // Attach GIF img to the DOM so the browser animates it; detach on cleanup or pause.
@@ -2958,47 +3160,69 @@ export const MapView = (props: {
     }
   }, [isAnimating, mapVideo]);
 
-  const initialFog = React.useRef<boolean>(false);
+  // Le MJ dessine lui-même le brouillard : seul celui de l'ouverture compte.
+  // Les joueurs, eux, suivent chaque envoi.
+  const latestFogUrl = isDungeonMaster
+    ? map.fogProgressImageUrl ?? map.fogLiveImageUrl
+    : isPreview
+    ? // le brouillard qui partira chez les joueurs quand on projettera
+      map.fogProgressImageUrl
+    : map.fogLiveImageUrl;
+  const [initialFogUrl] = useResetState(latestFogUrl, [
+    map.id,
+    // remise à zéro : le brouillard du serveur remplace celui du MJ
+    map.resetRevision,
+  ]);
+  const fogUrl = isDungeonMaster ? initialFogUrl : latestFogUrl;
+  const [isFogMissing, setIsFogMissing] = useResetState(false, [map.id]);
 
   React.useEffect(() => {
-    let fogImageTask: ReturnType<typeof loadImage> | null = null;
-    if (isDungeonMaster) {
-      if (initialFog.current === true) {
-        return;
-      }
-      const url = map.fogProgressImageUrl ?? map.fogLiveImageUrl;
-      if (url) {
-        fogImageTask = loadImage(url);
-      }
-      initialFog.current = true;
-    } else if (map.fogLiveImageUrl) {
-      fogImageTask = loadImage(map.fogLiveImageUrl);
-    }
-
-    if (fogImageTask === null) {
+    if (!fogUrl) {
+      setFogImage(null);
       return;
     }
+    let isDisposed = false;
+    let retryTimer: number | null = null;
+    let task: ReturnType<typeof loadImage> | null = null;
 
-    cleanupFogImage.current = () => {
-      fogImageTask?.cancel();
+    const load = () => {
+      task = loadImage(fogUrl);
+      task.promise.then(
+        (image) => {
+          if (!isDisposed) setFogImage(image);
+        },
+        async () => {
+          if (isDisposed) return;
+          // Un brouillard introuvable n'a rien à cacher ; tout autre échec est
+          // passager, et afficher la carte sans lui la dévoilerait.
+          const response = await fetch(fogUrl).catch(() => null);
+          if (isDisposed) return;
+          if (response?.status === 404) {
+            setIsFogMissing(true);
+            setFogImage(null);
+          } else retryTimer = window.setTimeout(load, 2000);
+        }
+      );
     };
+    load();
 
-    fogImageTask.promise
-      .then((fogImage) => {
-        setFogImage(fogImage ?? null);
-      })
-      .catch((err) => {
-        console.error(err);
-      });
+    return () => {
+      isDisposed = true;
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      task?.cancel();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [fogUrl]);
 
-    return () => cleanupFogImage.current();
-  }, [map.fogLiveImageUrl, map.fogProgressImageUrl, isDungeonMaster]);
-
-  // Sans brouillard chargé la carte s'affiche entièrement révélée : elle n'est
-  // « prête » que lorsque celui qui doit la couvrir est arrivé.
-  const isReady =
-    (mapImage !== null || mapVideo !== null) &&
-    (!map.fogLiveImageUrl || fogImage !== null);
+  // Sans son brouillard la carte serait entièrement révélée, et « Envoyer »
+  // enverrait ce vide aux joueurs : rien ne s'affiche avant son arrivée.
+  const isFogReady = !fogUrl || fogImage !== null || isFogMissing;
+  const isReady = (mapImage !== null || mapVideo !== null) && isFogReady;
+  // une fois affichée, la carte reste en place quand un nouveau brouillard arrive
+  const [hasBeenShown, setHasBeenShown] = useResetState(false, [map.id]);
+  React.useEffect(() => {
+    if (isReady) setHasBeenShown(true);
+  }, [isReady, setHasBeenShown]);
   const onReadyRef = React.useRef(props.onReady);
   React.useEffect(() => {
     onReadyRef.current = props.onReady;
@@ -3026,6 +3250,9 @@ export const MapView = (props: {
   const renderDemand: RenderDemand =
     isWeatherAnimated || (isAnimatedMedia && isAnimating)
       ? "continuous"
+      : (map.effects?.length ?? 0) > 0
+      ? // flammes et sceaux sont fluides à 30 images/s
+        "slow"
       : isDungeonMaster
       ? // le brouillard du MJ est statique : rien à redessiner au repos
         "idle"
@@ -3097,6 +3324,7 @@ export const MapView = (props: {
           isAnimating={isAnimating}
           fogImage={fogImage}
           controlRef={props.controlRef}
+          insets={props.insets ?? NO_INSETS}
           fogOpacity={props.fogOpacity}
         />
       </ContextBridge>
@@ -3133,7 +3361,7 @@ export const MapView = (props: {
     );
   }
 
-  return mapImage || mapVideo ? (
+  return isReady || hasBeenShown ? (
     <MapCanvasContainer>
       {canvasContent}
       {isAnimatedMedia && (

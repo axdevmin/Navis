@@ -20,10 +20,17 @@
         android:orientation="vertical"
         android:padding="48dp">
 
+        <ImageView
+            android:layout_width="112dp"
+            android:layout_height="112dp"
+            android:importantForAccessibility="no"
+            android:src="@drawable/navis_emblem" />
+
         <TextView
             android:id="@+id/status_title"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_marginTop="28dp"
             android:textColor="@color/navis_text_primary"
             android:textSize="28sp"
             android:textStyle="bold" />

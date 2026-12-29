@@ -80,10 +80,18 @@ export const SessionRecorderControls = (): React.ReactElement => {
     }
   };
 
-  const handlersRef = React.useRef({ open, capture });
+  const handlersRef = React.useRef({ open, close, capture });
   React.useEffect(() => {
-    handlersRef.current = { open, capture };
+    handlersRef.current = { open, close, capture };
   });
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const listener = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") handlersRef.current.close();
+    };
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, [isOpen]);
   React.useEffect(() => {
     const onOpen = () => handlersRef.current.open();
     const onCapture = () => handlersRef.current.capture();
@@ -124,15 +132,17 @@ export const SessionRecorderControls = (): React.ReactElement => {
         aria-expanded={isOpen}
         aria-label="Enregistrement de la séance"
         title="Enregistrement de la séance"
+        data-idle={isActive ? undefined : ""}
+        data-alert={alert ? "" : undefined}
       >
         {recorder.phase === "idle" || recorder.phase === "starting" ? (
-          <>
-            <Icon.Mic boxSize="16px" />
-            <BarLabel>Enregistrer</BarLabel>
-          </>
+          <Icon.Mic boxSize="16px" />
         ) : (
           <>
             <RecordDot isPaused={recorder.phase !== "recording"} />
+            <AlertIcon>
+              <Icon.MicOff boxSize="16px" />
+            </AlertIcon>
             <Time>{formatDuration(recorder.elapsedSeconds)}</Time>
             {recorder.phase === "paused" ? <BarLabel>En pause</BarLabel> : null}
           </>
@@ -144,6 +154,7 @@ export const SessionRecorderControls = (): React.ReactElement => {
           disabled={captureOffset !== null}
           title="Capturer ce que voient les joueurs, pour le résumé de séance"
           aria-label="Capturer la vue des joueurs"
+          data-capture
         >
           <Icon.Camera boxSize="16px" />
           <BarLabel>
@@ -174,7 +185,12 @@ export const SessionRecorderControls = (): React.ReactElement => {
         />
       ) : null}
       {isOpen ? (
-        <Panel onKeyDown={(ev) => ev.stopPropagation()}>
+        <Panel
+          onKeyDown={(ev) => {
+            // les raccourcis de la carte ne valent pas ici, sauf Échap
+            if (ev.key !== "Escape") ev.stopPropagation();
+          }}
+        >
           <RecorderSection
             run={run}
             onCapture={capture}
@@ -540,14 +556,38 @@ const Container = styled.div`
   align-items: center;
   flex-shrink: 0;
   gap: 2px;
+
+  /* sur téléphone, le panneau s'aligne sur la barre entière */
+  @media (max-width: 480px) {
+    position: static;
+  }
 `;
 
 const BarButton = styled.button`
   ${controlBase}
+  min-width: 32px;
+  justify-content: center;
+  padding: 0 8px;
+
+  /* sur téléphone : on le lance par le menu « … », et son panneau capture */
+  @media (max-width: 480px) {
+    padding: 0;
+
+    &[data-idle],
+    &[data-capture] {
+      display: none;
+    }
+
+    /* pas la place d'une alerte en toutes lettres : le bouton la porte */
+    &[data-alert] {
+      background: ${ds.colors.danger};
+      color: #fff;
+    }
+  }
 `;
 
 const BarLabel = styled.span`
-  @media (max-width: 1100px) {
+  @media (max-width: 1240px) {
     display: none;
   }
 `;
@@ -555,6 +595,10 @@ const BarLabel = styled.span`
 const Time = styled.span`
   color: ${ds.colors.textPrimary};
   font-variant-numeric: tabular-nums;
+
+  @media (max-width: 480px) {
+    display: none;
+  }
 `;
 
 const RecordDot = styled.span<{ isPaused: boolean }>`
@@ -564,6 +608,22 @@ const RecordDot = styled.span<{ isPaused: boolean }>`
   background: ${(p) => (p.isPaused ? "transparent" : ds.colors.danger)};
   box-shadow: inset 0 0 0 2px
     ${(p) => (p.isPaused ? ds.colors.textMuted : ds.colors.danger)};
+
+  @media (max-width: 480px) {
+    [data-alert] > & {
+      display: none;
+    }
+  }
+`;
+
+const AlertIcon = styled.span`
+  display: none;
+
+  @media (max-width: 480px) {
+    [data-alert] > & {
+      display: inline-flex;
+    }
+  }
 `;
 
 const MuteAlert = styled.div`
@@ -578,6 +638,16 @@ const MuteAlert = styled.div`
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
+
+  /* encore lue à voix haute, sans prendre de place */
+  @media (max-width: 480px) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 `;
 
 const Panel = styled.div`
@@ -590,6 +660,11 @@ const Panel = styled.div`
   max-height: calc(100vh - 160px);
   overflow-y: auto;
   z-index: 100;
+
+  @media (max-width: 480px) {
+    left: 12px;
+    right: auto;
+  }
 `;
 
 const Section = styled.div`

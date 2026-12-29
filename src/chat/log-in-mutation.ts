@@ -11,6 +11,7 @@ const LogInMutationDocument = graphql`
       user {
         id
         name
+        characterName
       }
     }
   }
@@ -27,7 +28,10 @@ export const useLogInMutation = (): [boolean, () => Promise<void>] => {
   const getIsMounted = useGetIsMounted();
 
   const logIn = React.useCallback(() => {
-    const input = userSession.getUser();
+    const input = userSession.getUser() ?? {
+      id: userSession.createUserId(),
+      name: "MJ",
+    };
 
     return new Promise<void>((resolve, reject) => {
       mutation({

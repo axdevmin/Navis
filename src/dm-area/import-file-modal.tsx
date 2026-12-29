@@ -7,9 +7,10 @@ import * as Button from "../button";
 import { Modal } from "../modal";
 import { useAsyncTask } from "../hooks/use-async-task";
 import { sendRequest, ISendRequestTask } from "../http-request";
+import { LIBRARY_IMAGES_CHANGED_EVENT } from "./library/image-shelf";
 import { buildApiUrl } from "../public-url";
 import { useAccessToken } from "../hooks/use-access-token";
-import { LoadingSpinner } from "../loading-spinner";
+import { Emblem } from "../brand/emblem";
 import { AnimatedDotDotDot } from "../animated-dot-dot-dot";
 import { generateSHA256FileHash } from "../crypto";
 import { importFileModal_MapImageRequestUploadMutation } from "./__generated__/importFileModal_MapImageRequestUploadMutation.graphql";
@@ -279,9 +280,10 @@ const ImageImportModal: React.FC<{
         setUploadState(null);
         if (result.type === "abort") return;
         if (result.type !== "success") {
-          setErrorMessage("L'import dans la médiathèque a échoué.");
+          setErrorMessage("L'image n'a pas pu être importée.");
           return;
         }
+        window.dispatchEvent(new Event(LIBRARY_IMAGES_CHANGED_EVENT));
         close();
       }, [file, close, accessToken])
     );
@@ -300,8 +302,8 @@ const ImageImportModal: React.FC<{
         <Modal.Body>
           {areButtonsDisabled ? (
             <div style={{ padding: "8px 0" }}>
-              <div style={{ textAlign: "center" }}>
-                <LoadingSpinner state="inProgress" />
+              <div style={{ display: "flex", justifyContent: "center" }}>
+                <Emblem size={120} needle="search" />
               </div>
               <div style={{ marginTop: 16 }}>
                 <ProgressBar
@@ -354,7 +356,7 @@ const ImageImportModal: React.FC<{
               <Modal.ActionGroup>
                 <div>
                   <Button.Primary onClick={onClickImportMediaLibraryItem}>
-                    Importer dans la médiathèque
+                    Ajouter aux images
                   </Button.Primary>
                 </div>
                 <OrSeperator>ou</OrSeperator>

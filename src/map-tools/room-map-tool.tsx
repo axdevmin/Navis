@@ -1,8 +1,11 @@
 import * as React from "react";
 import type { MapTool } from "./map-tool";
 import { usePinchWheelZoom } from "./drag-pan-zoom-map-tool";
+import { PointerDrag, usePointerDrag } from "./use-pointer-drag";
+import { Rectangle } from "./area-select-map-tool";
 import { ThreeLine } from "../three-line";
 import { isPointInRoom, MapRoom, roomVertices } from "../map-rooms";
+import { getRectangleCorners } from "./room-rectangle";
 
 type Point = [number, number];
 
@@ -23,13 +26,53 @@ export const RoomToolContext = React.createContext<RoomToolContextValue>(
 
 const ROOM_COLOR = "#e3b565";
 const SHELTERED_COLOR = "#5ac8fa";
+/** En dessous, en pixels d'écran, la main a tremblé pendant un clic. */
+const MIN_SIDE = 8;
+
+const isTooSmall = ({ clientFrom, clientTo }: PointerDrag) =>
+  Math.abs(clientTo[0] - clientFrom[0]) < MIN_SIDE ||
+  Math.abs(clientTo[1] - clientFrom[1]) < MIN_SIDE;
+
+const DraftRectangle = (props: {
+  corners: Array<[number, number, number]>;
+}): React.ReactElement => {
+  const [topLeft, , bottomRight] = props.corners;
+  return (
+    <>
+      <mesh
+        renderOrder={100}
+        position={[
+          (topLeft[0] + bottomRight[0]) / 2,
+          (topLeft[1] + bottomRight[1]) / 2,
+          0,
+        ]}
+        scale={[
+          Math.abs(bottomRight[0] - topLeft[0]),
+          Math.abs(bottomRight[1] - topLeft[1]),
+          1,
+        ]}
+      >
+        <planeBufferGeometry attach="geometry" args={[1, 1]} />
+        <meshBasicMaterial
+          attach="material"
+          color={ROOM_COLOR}
+          transparent
+          opacity={0.25}
+          depthTest={false}
+        />
+      </mesh>
+      <Rectangle p1={topLeft} p2={bottomRight} borderColor="#ffffff" />
+    </>
+  );
+};
 
 /**
  * Outil « Pièces ».
- *  - Clic hors de toute pièce : pose un sommet. Recliquer sur le premier
- *    sommet (ou Entrée) ferme le tracé et crée la pièce.
+ *  - Glisser d'un coin à l'autre : crée une pièce rectangulaire.
+ *  - Clic hors de toute pièce : pose un sommet, pour les autres formes.
+ *    Recliquer sur le premier sommet (ou Entrée) ferme le tracé.
  *  - Clic dans une pièce : la révèle, ou la remasque si elle l'est déjà.
- *  - Glisser : déplace la carte.
+ *  - Alt + glisser, ou glisser pendant un tracé par sommets : déplace la carte.
  */
 export const RoomMapTool: MapTool = {
   id: "room-map-tool",
@@ -48,7 +91,27 @@ export const RoomMapTool: MapTool = {
       props.mapContext.helper.vector.canvasToImage([14, 0])[0]
     );
 
+    const imageSize = props.mapContext.helper.vector.canvasToImage([
+      props.mapContext.mapCanvas.width,
+      props.mapContext.mapCanvas.height,
+    ]);
+
+    const { drag, dragRef, start } = usePointerDrag(
+      props.mapContext,
+      (finished) => {
+        if (isTooSmall(finished)) return;
+        context.onCreateRoom(
+          getRectangleCorners(finished.from, finished.to, imageSize)
+        );
+      }
+    );
+
+    const isPanning = props.mapContext.isAltPressed || context.draft.length > 0;
+
     props.useMapGesture({
+      onPointerDown: ({ event }) => {
+        if (!isPanning) start(event);
+      },
       onDrag: ({ movement, memo, event, tap }) => {
         event.stopPropagation();
         if (tap === true) {
@@ -89,6 +152,8 @@ export const RoomMapTool: MapTool = {
           return;
         }
 
+        // commencé comme un déplacement, le geste le reste jusqu'au bout
+        if (dragRef.current || (!isPanning && memo === undefined)) return;
         memo = memo ?? props.mapContext.mapState.position.get();
         props.mapContext.setMapState({
           position: [
@@ -121,6 +186,13 @@ export const RoomMapTool: MapTool = {
             />
           );
         })}
+        {drag && !isTooSmall(drag) ? (
+          <DraftRectangle
+            corners={getRectangleCorners(drag.from, drag.to, imageSize).map(
+              toScene
+            )}
+          />
+        ) : null}
         {context.draft.length >= 2 ? (
           <ThreeLine
             key={context.draft.length}

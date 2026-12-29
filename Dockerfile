@@ -1,4 +1,6 @@
-FROM node:20-bullseye as dependency-builder
+# Debian 12 partout : les paquets de Debian 11 (bullseye), en fin de vie,
+# disparaissent peu à peu de ses serveurs, ffmpeg et le compilateur compris.
+FROM node:20-bookworm as dependency-builder
 
 WORKDIR /usr/src/build
 
@@ -23,7 +25,7 @@ FROM dependency-builder as production-dependency-builder
 RUN npm prune --production
 
 
-FROM node:20-bullseye as final
+FROM node:20-bookworm as final
 
 # Create app directory
 WORKDIR /usr/src/app
@@ -34,6 +36,24 @@ COPY --from=application-builder /usr/src/build/server-build /usr/src/app/server-
 COPY --from=production-dependency-builder /usr/src/build/node_modules /usr/src/app/node_modules
 COPY --from=production-dependency-builder  /usr/src/build/package.json /usr/src/app/package.json
 COPY --from=production-dependency-builder  /usr/src/build/package-lock.json /usr/src/app/package-lock.json
+
+# yt-dlp récupère la piste audio des musiques YouTube ; ffmpeg répare leur
+# durée, que Safari lit double sinon. YouTube change souvent : la dernière
+# version est reprise à chaque construction, après vérification de sa somme.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ffmpeg \
+  && rm -rf /var/lib/apt/lists/* \
+  && case "$(dpkg --print-architecture)" in \
+       arm64) file=yt-dlp_linux_aarch64 ;; \
+       *) file=yt-dlp_linux ;; \
+     esac \
+  && cd /tmp \
+  && url=https://github.com/yt-dlp/yt-dlp/releases/latest/download \
+  && curl -fsSLO "$url/$file" \
+  && curl -fsSLO "$url/SHA2-256SUMS" \
+  && grep " $file\$" SHA2-256SUMS | sha256sum -c - \
+  && install -m 755 "$file" /usr/local/bin/yt-dlp \
+  && rm "$file" SHA2-256SUMS
 
 ARG NODE_ENV="production"
 ENV NODE_ENV="production"

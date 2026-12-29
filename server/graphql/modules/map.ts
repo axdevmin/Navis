@@ -1,3 +1,6 @@
+import { MapEffect, MAP_EFFECT_TYPES } from "../../map-effects";
+import type { TokenBubble } from "../../token-bubbles";
+import type { ConditionTimer, Expiration } from "../../combat-turns";
 import * as RT from "fp-ts/lib/ReaderTask";
 import { sequenceT } from "fp-ts/lib/Apply";
 import { pipe } from "fp-ts/lib/function";
@@ -18,6 +21,11 @@ import {
   TimeOfDay,
   MapRoom,
   WeatherType,
+  getCombatWithHitPoints,
+  getPlayerCombat,
+  isWaitingInitiative,
+  hasBeenProjected,
+  getPlayerTokens,
 } from "../../maps";
 import { IntegerFromString } from "../../io-types/integer-from-string";
 import { applyDecoder } from "../../apply-decoder";
@@ -169,7 +177,13 @@ const GraphQLMapRoomType = t.objectType<MapRoom>({
     "A room (polygon) drawn by the DM: revealable in one click, optionally sheltered from the weather.",
   fields: () => [
     t.field({ name: "id", type: t.NonNull(t.ID) }),
-    t.field({ name: "name", type: t.NonNull(t.String) }),
+    t.field({
+      name: "name",
+      description: "Vide pour les joueurs : un nom de pièce peut tout révéler.",
+      type: t.NonNull(t.String),
+      resolve: (source, _, context) =>
+        context.session.role === "admin" ? source.name : "",
+    }),
     t.field({
       name: "points",
       description: "Flat list of polygon vertices [x1, y1, x2, y2, ...].",
@@ -189,6 +203,54 @@ const GraphQLMapRoomType = t.objectType<MapRoom>({
       type: t.NonNull(t.Boolean),
       resolve: (source) => source.blocksVision === true,
     }),
+  ],
+});
+
+const GraphQLMapEffectTypeEnum = t.enumType<MapEffect["type"]>({
+  name: "MapEffectType",
+  values: MAP_EFFECT_TYPES.map((value) => ({ name: value, value })),
+});
+
+const GraphQLMapEffectType = t.objectType<MapEffect>({
+  name: "MapEffect",
+  description: "Effet animé posé par le MJ (feu, eau, sceau magique…).",
+  fields: () => [
+    t.field({ name: "id", type: t.NonNull(t.ID) }),
+    t.field({ name: "type", type: t.NonNull(GraphQLMapEffectTypeEnum) }),
+    t.field({ name: "x", type: t.NonNull(t.Float) }),
+    t.field({ name: "y", type: t.NonNull(t.Float) }),
+    t.field({
+      name: "radius",
+      description: "En pixels de l'image.",
+      type: t.NonNull(t.Float),
+    }),
+    t.field({ name: "intensity", type: t.NonNull(t.Float) }),
+    t.field({ name: "color", type: t.NonNull(t.String) }),
+    t.field({ name: "isVisibleForPlayers", type: t.NonNull(t.Boolean) }),
+  ],
+});
+
+const GraphQLMapEffectInputType = t.inputObjectType({
+  name: "MapEffectInput",
+  fields: () => ({
+    id: { type: t.NonNullInput(t.ID) },
+    type: { type: t.NonNullInput(GraphQLMapEffectTypeEnum) },
+    x: { type: t.NonNullInput(t.Float) },
+    y: { type: t.NonNullInput(t.Float) },
+    radius: { type: t.NonNullInput(t.Float) },
+    intensity: { type: t.NonNullInput(t.Float) },
+    color: { type: t.NonNullInput(t.String) },
+    isVisibleForPlayers: { type: t.NonNullInput(t.Boolean) },
+  }),
+});
+
+const GraphQLTokenBubbleType = t.objectType<TokenBubble>({
+  name: "TokenBubble",
+  description: "Ce que dit un token, le temps que le MJ a choisi.",
+  fields: () => [
+    t.field({ name: "id", type: t.NonNull(t.ID) }),
+    t.field({ name: "tokenId", type: t.NonNull(t.ID) }),
+    t.field({ name: "text", type: t.NonNull(t.String) }),
   ],
 });
 
@@ -275,6 +337,24 @@ const GraphQLCombatFactionEnum = t.enumType<CombatFaction>({
   ],
 });
 
+const GraphQLConditionTimerType = t.objectType<ConditionTimer>({
+  name: "ConditionTimer",
+  fields: () => [
+    t.field({ name: "conditionId", type: t.NonNull(t.String) }),
+    t.field({ name: "remaining", type: t.NonNull(t.Int) }),
+  ],
+});
+
+const GraphQLCombatExpirationType = t.objectType<Expiration>({
+  name: "CombatExpiration",
+  description: "Un état arrivé à terme au dernier changement de tour.",
+  fields: () => [
+    t.field({ name: "participantId", type: t.NonNull(t.ID) }),
+    t.field({ name: "name", type: t.NonNull(t.String) }),
+    t.field({ name: "conditionId", type: t.NonNull(t.String) }),
+  ],
+});
+
 const GraphQLCombatParticipantType = t.objectType<CombatParticipantEntity>({
   name: "CombatParticipant",
   description: "A participant taking part in the current combat.",
@@ -295,10 +375,37 @@ const GraphQLCombatParticipantType = t.objectType<CombatParticipantEntity>({
       type: t.NonNull(t.List(t.NonNull(t.String))),
       resolve: (participant) => participant.conditions ?? [],
     }),
+    t.field({
+      name: "hp",
+      description:
+        "Points de vie. Pour un joueur : ceux des héros, et ceux que le MJ montre.",
+      type: t.Int,
+    }),
+    t.field({
+      name: "hpMax",
+      type: t.Int,
+    }),
+    t.field({
+      name: "showHpToPlayers",
+      type: t.NonNull(t.Boolean),
+    }),
+    t.field({
+      name: "groupId",
+      description: "Ceux du même groupe jouent au même tour.",
+      type: t.ID,
+    }),
+    t.field({ name: "isInitiativePending", type: t.NonNull(t.Boolean) }),
+    t.field({
+      name: "conditionTimers",
+      description: "États à durée limitée (pour le MJ).",
+      type: t.NonNull(t.List(t.NonNull(GraphQLConditionTimerType))),
+    }),
   ],
 });
 
-const GraphQLCombatStateType = t.objectType<CombatState>({
+const GraphQLCombatStateType = t.objectType<
+  CombatState & { isWaitingInitiative?: boolean }
+>({
   name: "CombatState",
   description: "The combat tracker state of a map.",
   fields: () => [
@@ -308,6 +415,17 @@ const GraphQLCombatStateType = t.objectType<CombatState>({
     t.field({
       name: "participants",
       type: t.NonNull(t.List(t.NonNull(GraphQLCombatParticipantType))),
+    }),
+    t.field({
+      name: "isWaitingInitiative",
+      description: "Des joueurs doivent encore donner leur initiative.",
+      type: t.NonNull(t.Boolean),
+      resolve: (combat) =>
+        combat.isWaitingInitiative ?? isWaitingInitiative(combat),
+    }),
+    t.field({
+      name: "expirations",
+      type: t.NonNull(t.List(t.NonNull(GraphQLCombatExpirationType))),
     }),
   ],
 });
@@ -321,6 +439,12 @@ const GraphQLCombatParticipantInputType = t.inputObjectType({
     imageUrl: { type: t.String },
     tokenId: { type: t.ID },
     isVisibleForPlayers: { type: t.NonNullInput(t.Boolean) },
+    hp: { type: t.Int },
+    hpMax: { type: t.Int },
+    group: {
+      type: t.String,
+      description: "Same name, same turn. Only read when a combat starts.",
+    },
   }),
 });
 
@@ -340,6 +464,10 @@ const GraphQLCombatStartInputType = t.inputObjectType({
         t.ListInput(t.NonNullInput(GraphQLCombatParticipantInputType))
       ),
     },
+    waitForHeroes: {
+      type: t.Boolean,
+      description: "Let the players roll the initiative of their heroes.",
+    },
   }),
 });
 
@@ -348,6 +476,7 @@ const GraphQLCombatAddParticipantInputType = t.inputObjectType({
   fields: () => ({
     mapId: { type: t.NonNullInput(t.ID) },
     participant: { type: t.NonNullInput(GraphQLCombatParticipantInputType) },
+    copies: { type: t.Int },
   }),
 });
 
@@ -393,6 +522,35 @@ const GraphQLCombatUpdateParticipantInputType = t.inputObjectType({
     isVisibleForPlayers: { type: t.Boolean },
     isDown: { type: t.Boolean },
     conditions: { type: t.ListInput(t.NonNullInput(t.String)) },
+    initiative: { type: t.Int },
+    hp: { type: t.Int },
+    hpMax: {
+      type: t.Int,
+      description: "Maximum ; 0 pour ne plus suivre les points de vie.",
+    },
+    showHpToPlayers: { type: t.Boolean },
+    leaveGroup: { type: t.Boolean },
+  }),
+});
+
+const GraphQLCombatEndMyTurnInputType = t.inputObjectType({
+  name: "CombatEndMyTurnInput",
+  fields: () => ({
+    mapId: { type: t.NonNullInput(t.ID) },
+  }),
+});
+
+const GraphQLMapLaunchInputType = t.inputObjectType({
+  name: "MapLaunchInput",
+  fields: () => ({
+    mapId: { type: t.NonNullInput(t.ID) },
+  }),
+});
+
+const GraphQLSessionScenesUpdateInputType = t.inputObjectType({
+  name: "SessionScenesUpdateInput",
+  fields: () => ({
+    mapIds: { type: t.NonNullInput(t.ListInput(t.NonNullInput(t.ID))) },
   }),
 });
 
@@ -499,6 +657,9 @@ const GraphQLMapTokenAddManyTokenInput = t.inputObjectType({
     imageUrl: t.arg(t.String),
     lightType: t.arg(t.String),
     lightRadius: t.arg(t.Float),
+    hp: t.arg(t.Int),
+    hpMax: t.arg(t.Int),
+    copies: t.arg(t.Int, "Numbered copies, laid side by side."),
   }),
 });
 
@@ -522,6 +683,7 @@ const GraphQLMapCreateInput = t.inputObjectType({
       "The id of the map upload request received via 'Mutation.mapImageRequestUpload'."
     ),
     title: t.arg(t.NonNullInput(t.String)),
+    folder: t.arg(t.String),
   }),
 });
 
@@ -816,6 +978,7 @@ export const mutationFields = [
             fields: () => ({
               title: t.arg(t.NonNullInput(t.String)),
               videoUrl: t.arg(t.NonNullInput(t.String)),
+              folder: t.arg(t.String),
             }),
           })
         )
@@ -849,6 +1012,32 @@ export const mutationFields = [
     },
     resolve: (_, { input }, context) =>
       RT.run(lib.mapUpdateTitle(input), context),
+  }),
+  t.field({
+    name: "mapUpdateFolder",
+    description: "Ranger une carte dans un dossier ; vide : l'en sortir.",
+    type: t.NonNull(GraphQLMapUpdateTitleResultType),
+    args: {
+      input: t.arg(
+        t.NonNullInput(
+          t.inputObjectType({
+            name: "MapUpdateFolderInput",
+            fields: () => ({
+              mapId: t.arg(t.NonNullInput(t.ID)),
+              folder: t.arg(t.String),
+            }),
+          })
+        )
+      ),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(
+        lib.mapUpdateFolder({
+          mapId: input.mapId,
+          folder: input.folder ?? null,
+        }),
+        context
+      ),
   }),
   t.field({
     name: "mapUpdateDescription",
@@ -922,6 +1111,60 @@ export const mutationFields = [
       ),
   }),
   t.field({
+    name: "mapUpdateEffects",
+    description: "Remplacer les effets posés sur une carte.",
+    type: t.NonNull(GraphQLMapUpdateRoomsResultType),
+    args: {
+      input: t.arg(
+        t.NonNullInput(
+          t.inputObjectType({
+            name: "MapUpdateEffectsInput",
+            fields: () => ({
+              mapId: { type: t.NonNullInput(t.ID) },
+              effects: {
+                type: t.NonNullInput(
+                  t.ListInput(t.NonNullInput(GraphQLMapEffectInputType))
+                ),
+              },
+            }),
+          })
+        )
+      ),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(
+        lib.mapUpdateEffects({
+          mapId: input.mapId,
+          effects: input.effects as Array<MapEffect>,
+        }),
+        context
+      ),
+  }),
+  t.field({
+    name: "tokenSay",
+    description: "Faire parler un token ; un texte vide le fait taire.",
+    type: t.NonNull(t.Boolean),
+    args: {
+      input: t.arg(
+        t.NonNullInput(
+          t.inputObjectType({
+            name: "TokenSayInput",
+            fields: () => ({
+              mapId: { type: t.NonNullInput(t.ID) },
+              tokenId: { type: t.NonNullInput(t.ID) },
+              text: { type: t.NonNullInput(t.String) },
+              seconds: {
+                type: t.NonNullInput(t.Float),
+                description: "0 : jusqu'à ce que le MJ l'efface.",
+              },
+            }),
+          })
+        )
+      ),
+    },
+    resolve: (_, { input }, context) => RT.run(lib.tokenSay(input), context),
+  }),
+  t.field({
     name: "mapPing",
     description: "Ping a point on the map.",
     type: t.Boolean,
@@ -955,7 +1198,11 @@ export const mutationFields = [
             imageUrl: participant.imageUrl ?? null,
             tokenId: participant.tokenId ?? null,
             isVisibleForPlayers: participant.isVisibleForPlayers,
+            hp: participant.hp ?? null,
+            hpMax: participant.hpMax ?? null,
+            group: participant.group ?? null,
           })),
+          waitForHeroes: input.waitForHeroes ?? false,
         }),
         context
       ),
@@ -978,7 +1225,10 @@ export const mutationFields = [
             imageUrl: input.participant.imageUrl ?? null,
             tokenId: input.participant.tokenId ?? null,
             isVisibleForPlayers: input.participant.isVisibleForPlayers,
+            hp: input.participant.hp ?? null,
+            hpMax: input.participant.hpMax ?? null,
           },
+          copies: input.copies ?? 1,
         }),
         context
       ),
@@ -1026,6 +1276,39 @@ export const mutationFields = [
       RT.run(lib.combatNextTurn({ mapId: input.mapId }), context),
   }),
   t.field({
+    name: "combatEndMyTurn",
+    description:
+      "Passer la main quand c'est le tour du personnage que l'on joue.",
+    type: t.NonNull(GraphQLCombatResultType),
+    args: {
+      input: t.arg(t.NonNullInput(GraphQLCombatEndMyTurnInputType)),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(lib.combatEndMyTurn({ mapId: input.mapId }), context),
+  }),
+  t.field({
+    name: "mapLaunch",
+    description: "Show a map to the players with its saved fog.",
+    type: t.NonNull(t.Boolean),
+    args: {
+      input: t.arg(t.NonNullInput(GraphQLMapLaunchInputType)),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(lib.launchMap({ mapId: input.mapId }), context).then(() => true),
+  }),
+  t.field({
+    name: "sessionScenesUpdate",
+    description: "Set the ordered list of maps prepared for the session.",
+    type: t.NonNull(t.Boolean),
+    args: {
+      input: t.arg(t.NonNullInput(GraphQLSessionScenesUpdateInputType)),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(lib.updateSessionScenes({ mapIds: input.mapIds }), context).then(
+        () => true
+      ),
+  }),
+  t.field({
     name: "combatPreviousTurn",
     description: "Go back to the previous participant's turn.",
     type: t.NonNull(GraphQLCombatResultType),
@@ -1053,6 +1336,11 @@ export const mutationFields = [
             isVisibleForPlayers: input.isVisibleForPlayers ?? undefined,
             isDown: input.isDown ?? undefined,
             conditions: input.conditions ?? undefined,
+            initiative: input.initiative ?? undefined,
+            hp: input.hp ?? undefined,
+            hpMax: input.hpMax === 0 ? null : input.hpMax ?? undefined,
+            showHpToPlayers: input.showHpToPlayers ?? undefined,
+            leaveGroup: input.leaveGroup ?? undefined,
           },
         }),
         context
@@ -1067,6 +1355,128 @@ export const mutationFields = [
     },
     resolve: (_, { input }, context) =>
       RT.run(lib.combatEnd({ mapId: input.mapId }), context),
+  }),
+  t.field({
+    name: "combatFinishInitiative",
+    description:
+      "Roll for the heroes who did not answer and start the first turn.",
+    type: t.NonNull(GraphQLCombatResultType),
+    args: {
+      input: t.arg(
+        t.NonNullInput(
+          t.inputObjectType({
+            name: "CombatFinishInitiativeInput",
+            fields: () => ({
+              mapId: { type: t.NonNullInput(t.ID) },
+            }),
+          })
+        )
+      ),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(lib.combatFinishInitiative({ mapId: input.mapId }), context),
+  }),
+  t.field({
+    name: "combatSetMyInitiative",
+    description: "Donner l'initiative du personnage que l'on joue.",
+    type: t.NonNull(GraphQLCombatResultType),
+    args: {
+      input: t.arg(
+        t.NonNullInput(
+          t.inputObjectType({
+            name: "CombatSetMyInitiativeInput",
+            fields: () => ({
+              mapId: { type: t.NonNullInput(t.ID) },
+              initiative: { type: t.NonNullInput(t.Int) },
+            }),
+          })
+        )
+      ),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(lib.combatSetMyInitiative(input), context),
+  }),
+  t.field({
+    name: "combatSetConditionTimer",
+    description: "Limit how long a condition lasts, in turns of its bearer.",
+    type: t.NonNull(GraphQLCombatResultType),
+    args: {
+      input: t.arg(
+        t.NonNullInput(
+          t.inputObjectType({
+            name: "CombatSetConditionTimerInput",
+            fields: () => ({
+              mapId: { type: t.NonNullInput(t.ID) },
+              participantId: { type: t.NonNullInput(t.ID) },
+              conditionId: { type: t.NonNullInput(t.String) },
+              turns: { type: t.Int },
+            }),
+          })
+        )
+      ),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(
+        lib.combatSetConditionTimer({ ...input, turns: input.turns ?? null }),
+        context
+      ),
+  }),
+  t.field({
+    name: "heroesRest",
+    description: "Every hero of the map recovers, on all maps.",
+    type: t.NonNull(GraphQLCombatResultType),
+    args: {
+      input: t.arg(
+        t.NonNullInput(
+          t.inputObjectType({
+            name: "HeroesRestInput",
+            fields: () => ({
+              mapId: { type: t.NonNullInput(t.ID) },
+            }),
+          })
+        )
+      ),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(lib.restHeroes({ mapId: input.mapId }), context),
+  }),
+  t.field({
+    name: "mapSavePreparation",
+    description: "Make the current state of the map its starting point.",
+    type: t.NonNull(GraphQLCombatResultType),
+    args: {
+      input: t.arg(
+        t.NonNullInput(
+          t.inputObjectType({
+            name: "MapSavePreparationInput",
+            fields: () => ({
+              mapId: { type: t.NonNullInput(t.ID) },
+            }),
+          })
+        )
+      ),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(lib.mapSavePreparation({ mapId: input.mapId }), context),
+  }),
+  t.field({
+    name: "mapResetToPreparation",
+    description: "Put a played map back to its preparation.",
+    type: t.NonNull(GraphQLCombatResultType),
+    args: {
+      input: t.arg(
+        t.NonNullInput(
+          t.inputObjectType({
+            name: "MapResetToPreparationInput",
+            fields: () => ({
+              mapId: { type: t.NonNullInput(t.ID) },
+            }),
+          })
+        )
+      ),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(lib.mapResetToPreparation({ mapId: input.mapId }), context),
   }),
   t.field({
     name: "rollDice",
@@ -1231,6 +1641,24 @@ const GraphQLMapTokenType = t.objectType<MapTokenEntity>({
       resolve: (source) => source.visionMemory !== false,
     }),
     t.field({
+      name: "hp",
+      description:
+        "Points de vie. Pour un joueur : ceux des héros, et ceux que le MJ montre.",
+      type: t.Int,
+      resolve: (source) => source.hp ?? null,
+    }),
+    t.field({
+      name: "hpMax",
+      type: t.Int,
+      resolve: (source) => source.hpMax ?? null,
+    }),
+    t.field({
+      name: "showHpToPlayers",
+      description: "Le MJ montre ces points de vie aux joueurs.",
+      type: t.NonNull(t.Boolean),
+      resolve: (source) => source.showHpToPlayers === true,
+    }),
+    t.field({
       name: "imageUrl",
       type: t.String,
       resolve: (source) => source.imageUrl ?? null,
@@ -1238,7 +1666,7 @@ const GraphQLMapTokenType = t.objectType<MapTokenEntity>({
   ],
 });
 
-const GraphQLMapType = t.objectType<MapEntity>({
+export const GraphQLMapType = t.objectType<MapEntity>({
   name: "Map",
   description: "A map entity.",
   fields: () => [
@@ -1254,8 +1682,40 @@ const GraphQLMapType = t.objectType<MapEntity>({
     }),
     t.field({
       name: "description",
-      description: "The description/notes of the map.",
+      description: "The description/notes of the map (empty for players).",
       type: t.NonNull(t.String),
+      resolve: (source, _, context) =>
+        context.session.role === "admin" ? source.description ?? "" : "",
+    }),
+    t.field({
+      name: "folder",
+      description:
+        "Dossier où le MJ l'a rangée. Vide pour un joueur : « La trahison » en dirait trop.",
+      type: t.String,
+      resolve: (source, _, context) =>
+        context.session.role === "admin" ? source.folder : null,
+    }),
+    t.field({
+      name: "tokenCount",
+      description:
+        "Nombre de tokens, cachés compris. Zéro pour un joueur, qui y lirait une embuscade.",
+      type: t.NonNull(t.Int),
+      resolve: (source, _, context) =>
+        context.session.role === "admin" ? source.tokens.length : 0,
+    }),
+    t.field({
+      name: "hasFog",
+      description: "Le MJ a déjà dessiné un brouillard sur cette carte.",
+      type: t.NonNull(t.Boolean),
+      resolve: (source) => source.fogProgressPath != null,
+    }),
+    t.field({
+      name: "hasUnsentFog",
+      description:
+        "Le brouillard enregistré n'est pas celui des joueurs. Toujours faux pour un joueur.",
+      type: t.NonNull(t.Boolean),
+      resolve: (source, _, context) =>
+        context.session.role === "admin" && !source.isFogSent,
     }),
     t.field({
       name: "mapImageUrl",
@@ -1327,7 +1787,7 @@ const GraphQLMapType = t.objectType<MapEntity>({
       resolve: (source, _, context) =>
         context.session.role === "admin"
           ? source.tokens
-          : source.tokens.filter((token) => token.isVisibleForPlayers),
+          : getPlayerTokens(source),
     }),
     t.field({
       name: "mediaType",
@@ -1354,6 +1814,30 @@ const GraphQLMapType = t.objectType<MapEntity>({
                 room.hasLight === true ||
                 room.blocksVision === true
             ),
+    }),
+    t.field({
+      name: "effects",
+      description: "Effets animés ; un joueur ne reçoit pas ceux cachés.",
+      type: t.NonNull(t.List(t.NonNull(GraphQLMapEffectType))),
+      resolve: (source, _, context) =>
+        context.session.role === "admin"
+          ? source.effects
+          : source.effects.filter((effect) => effect.isVisibleForPlayers),
+    }),
+    t.field({
+      name: "bubbles",
+      description: "Ce que disent les tokens visibles.",
+      type: t.NonNull(t.List(t.NonNull(GraphQLTokenBubbleType))),
+      resolve: (source, _, context) =>
+        context.maps.bubbles
+          .list(source.id)
+          .filter(({ tokenId }) =>
+            source.tokens.some(
+              (token) =>
+                token.id === tokenId &&
+                (context.session.role === "admin" || token.isVisibleForPlayers)
+            )
+          ),
     }),
     t.field({
       name: "visions",
@@ -1400,18 +1884,33 @@ const GraphQLMapType = t.objectType<MapEntity>({
           })),
     }),
     t.field({
+      name: "preparedAt",
+      description:
+        "When the state to go back to was saved (DM only). Null: none.",
+      type: t.Float,
+      resolve: (source, _, context) =>
+        context.session.role === "admin" ? source.preparedAt : null,
+    }),
+    t.field({
+      name: "hasBeenProjected",
+      description: "Les joueurs l'ont vue depuis sa dernière préparation.",
+      type: t.NonNull(t.Boolean),
+      resolve: (source) => hasBeenProjected(source),
+    }),
+    t.field({
+      name: "resetRevision",
+      description: "Changes when the map is put back to its preparation.",
+      type: t.NonNull(t.Int),
+    }),
+    t.field({
       name: "combat",
       description: "The combat tracker state of the map.",
       type: t.NonNull(GraphQLCombatStateType),
-      resolve: (source, _, context) =>
-        context.session.role === "admin"
-          ? source.combat
-          : {
-              ...source.combat,
-              participants: source.combat.participants.filter(
-                (participant) => participant.isVisibleForPlayers
-              ),
-            },
+      resolve: (source, _, context) => {
+        return context.session.role === "admin"
+          ? getCombatWithHitPoints(source)
+          : getPlayerCombat(source);
+      },
     }),
   ],
 });
@@ -1510,6 +2009,7 @@ const resolvePaginatedMaps = ({
   first,
   cursor,
   titleNeedle,
+  folder,
 }: {
   first: number;
   cursor: null | {
@@ -1517,9 +2017,10 @@ const resolvePaginatedMaps = ({
     lastId: string;
   };
   titleNeedle: string | null;
+  folder: string | null;
 }) =>
   pipe(
-    lib.getPaginatedMaps({ first: first + 1, cursor, titleNeedle }),
+    lib.getPaginatedMaps({ first: first + 1, cursor, titleNeedle, folder }),
     RT.map((maps) =>
       Relay.buildConnectionObject<MapEntity>({
         listData: maps,
@@ -1538,6 +2039,10 @@ export const queryFields = [
       first: t.arg(t.Int, "The amount of items to fetch."),
       after: t.arg(t.String, "Cursor after which items should be fetched."),
       titleNeedle: t.arg(t.String, "Needle for filtering the items."),
+      folder: t.arg(
+        t.String,
+        "Seulement ce dossier ; vide : les cartes sans dossier."
+      ),
     },
     resolve: (_, args, context) =>
       RT.run(
@@ -1551,11 +2056,24 @@ export const queryFields = [
               first,
               cursor,
               titleNeedle: args.titleNeedle ?? null,
+              folder: args.folder ?? null,
             })
           )
         ),
         context
       ),
+  }),
+  t.field({
+    name: "mapFolders",
+    description: "Dossiers de cartes non vides (MJ seulement).",
+    type: t.NonNull(t.List(t.NonNull(t.String))),
+    resolve: (_, __, context) => RT.run(lib.getMapFolders(), context),
+  }),
+  t.field({
+    name: "sessionScenes",
+    description: "Maps prepared for the session, in order (DM only).",
+    type: t.NonNull(t.List(t.NonNull(GraphQLMapType))),
+    resolve: (_, __, context) => RT.run(lib.getSessionScenes(), context),
   }),
   t.field({
     name: "activeMap",

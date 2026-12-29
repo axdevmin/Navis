@@ -27,8 +27,8 @@ export const ds = {
     accentBorder: "rgba(227,181,101,0.38)",
 
     textPrimary: "#f2f2f2",
-    textSecondary: "#a0a0a5",
-    textMuted: "#6c6c72",
+    textSecondary: "#a9a9af",
+    textMuted: "#98989f",
     textAccent: "#e3b565",
     /** Texte posé sur un fond laiton : encre sombre pour le contraste. */
     onAccent: "#1b1405",
@@ -40,7 +40,7 @@ export const ds = {
     warning: "#f5a524",
 
     overlay: "rgba(0,0,0,0.55)",
-    glass: "rgba(20,20,22,0.92)",
+    glass: "rgba(20,20,22,0.86)",
     glassDark: "rgba(20,20,22,0.92)",
   },
 
@@ -64,8 +64,10 @@ export const ds = {
 
   blur: {
     sm: "blur(8px)",
-    md: "blur(20px) saturate(140%)",
+    md: "blur(20px) saturate(150%) brightness(0.7)",
     lg: "blur(28px) saturate(140%)",
+    /** Barres et panneaux collés aux bords. */
+    bar: "blur(18px) saturate(180%) brightness(0.6)",
   },
 
   transitions: {
@@ -76,7 +78,6 @@ export const ds = {
 
   font: {
     sans: "'Inter Variable', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif",
-    brand: "folkard, palitino, serif",
   },
 
   zIndex: {

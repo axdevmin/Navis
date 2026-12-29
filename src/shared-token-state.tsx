@@ -15,6 +15,12 @@ export type SharedTokenStateStore = {
   toggleLabelVisibility: (tokenId: string) => void;
 };
 
+/**
+ * Réglages des tokens affichés chez le MJ, pour pouvoir en sélectionner un
+ * depuis l'ordre du tour.
+ */
+export const tokenStores = new Map<string, LevaStoreType>();
+
 const createStore = () =>
   create<SharedTokenStateStore>((set, get) => ({
     selectedItems: new Map(),
@@ -59,8 +65,9 @@ const createStore = () =>
     },
   }));
 
-export const SharedTokenStateStoreContext =
-  React.createContext<ReturnType<typeof createStore> | null>(null);
+export const SharedTokenStateStoreContext = React.createContext<ReturnType<
+  typeof createStore
+> | null>(null);
 
 type ArrayOrOne<T> = T | Array<T>;
 
@@ -141,6 +148,22 @@ const selectedItemsSelector = (store: SharedTokenStateStore) =>
   [store.selectedItems, store.clearSelectedItems] as const;
 export const useSelectedItems = () =>
   useSharedTokenStateStoreStrict()(selectedItemsSelector, shallow);
+
+const selectTokenSelector = (store: SharedTokenStateStore) =>
+  store.setSelectedItem;
+/** Sélectionne un token de la carte ; `false` s'il n'y est pas. */
+export const useSelectToken = () => {
+  const setSelectedItem = useSharedTokenStateStoreStrict()(selectTokenSelector);
+  return React.useCallback(
+    (tokenId: string): boolean => {
+      const store = tokenStores.get(tokenId);
+      if (!store) return false;
+      setSelectedItem(tokenId, store);
+      return true;
+    },
+    [setSelectedItem]
+  );
+};
 
 const noopToggle = () => undefined;
 const emptySet = new Set<string>();

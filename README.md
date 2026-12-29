@@ -21,20 +21,20 @@ Navis est un **fork** de [dungeon-revealer](https://github.com/dungeon-revealer/
 
 ### 🆕 Spécifiques à Navis
 
-| Fonctionnalité | Description |
-|---|---|
-| **Brouillard de guerre animé** | Shader GLSL personnalisé avec FBM + *domain warping* pour un effet organique et dynamique |
-| **Système météo** | Pluie, tempête, neige, soleil — intensité et angle du vent réglables, synchronisés en direct via **GraphQL live queries** |
-| **Maps YouTube** | URL YouTube comme fond de carte (lecture en boucle, sans son, sans contrôles) |
-| **Maps animées** | GIF, MP4, WebM, OGG — détection automatique du type de média |
-| **UI transparente (glassmorphism)** | *Backdrop-filter* blur unifié sur toutes les barres d'outils |
-| **Toolbar joueur rétractable** | Pliage/dépliage, drag & drop |
-| **Enregistrement de séance** | Le MJ enregistre la table avec son micro USB (pause, alerte « Micro coupé »), capture la vue des joueurs, puis publie dans Nextcloud pour transcription et résumés |
-| **Sauvegardes** | Menu ⋯ du MJ : sauvegarder, télécharger, importer et restaurer cartes, notes, personnages et images (sans l'audio des séances) |
-| **Wiki Outline** | Le MJ cherche dans le wiki et projette aux joueurs une section ou un paragraphe, pose sur la carte les personnages du wiki ; espace « Navis » dans Outline, copie lisible et automatique des données ; images du wiki dans la recherche, à projeter ; liens directs vers Outline pour le MJ et les joueurs |
-| **Interface en français** | Traduction complète de l'interface |
-| **Sécurité renforcée** | Express, Socket.io, Vite 8, Node 20 LTS — dépendances durcies |
-| **CI/CD** | Build & déploiement automatique via GitHub Actions + Docker Hub + VPS |
+| Fonctionnalité                      | Description                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Brouillard de guerre animé**      | Shader GLSL personnalisé avec FBM + _domain warping_ pour un effet organique et dynamique                                                                                                                                                                                                                                                                                                          |
+| **Système météo**                   | Pluie, tempête, neige, soleil — intensité et angle du vent réglables, synchronisés en direct via **GraphQL live queries**                                                                                                                                                                                                                                                                          |
+| **Maps YouTube**                    | URL YouTube comme fond de carte (lecture en boucle, sans son, sans contrôles)                                                                                                                                                                                                                                                                                                                      |
+| **Maps animées**                    | GIF, MP4, WebM, OGG — détection automatique du type de média                                                                                                                                                                                                                                                                                                                                       |
+| **UI transparente (glassmorphism)** | _Backdrop-filter_ blur unifié sur toutes les barres d'outils                                                                                                                                                                                                                                                                                                                                       |
+| **Toolbar joueur rétractable**      | Pliage/dépliage, drag & drop                                                                                                                                                                                                                                                                                                                                                                       |
+| **Enregistrement de séance**        | Le MJ enregistre la table avec son micro USB (pause, alerte « Micro coupé »), capture la vue des joueurs, puis publie dans Nextcloud pour transcription et résumés                                                                                                                                                                                                                                 |
+| **Sauvegardes**                     | Menu ⋯ du MJ : sauvegarder, télécharger, importer et restaurer cartes, notes, personnages et images (sans l'audio des séances)                                                                                                                                                                                                                                                                     |
+| **Wiki Outline**                    | Le MJ cherche dans le wiki et projette aux joueurs une section ou un paragraphe, pose sur la carte les personnages du wiki ; espace « Navis » dans Outline, copie lisible et automatique des données ; images du wiki dans la recherche, à projeter ; liens directs vers Outline pour le MJ et les joueurs ; sans carte diffusée, les joueurs revoient les illustrations des récits passés |
+| **Interface en français**           | Traduction complète de l'interface                                                                                                                                                                                                                                                                                                                                                                 |
+| **Sécurité renforcée**              | Express, Socket.io, Vite 8, Node 20 LTS — dépendances durcies                                                                                                                                                                                                                                                                                                                                      |
+| **CI/CD**                           | Build & déploiement automatique via GitHub Actions + Docker Hub + VPS                                                                                                                                                                                                                                                                                                                              |
 
 ### 🧩 De base (dungeon-revealer)
 
@@ -49,11 +49,11 @@ Navis est un **fork** de [dungeon-revealer](https://github.com/dungeon-revealer/
 
 ### 📋 Roadmap
 
-| Priorité | Fonctionnalités |
-|---|---|
-| Haute | Effets de zone (feu, explosion, foudre, eau), sceaux magiques, zones météo exclues, éclairage dynamique, portes & murs, Docker Compose |
-| Moyenne | Tokens enrichis (portrait, classe, barre de vie), état mort, bulles de dialogue, ping amélioré |
-| Basse | Sons d'ambiance, indicateurs sonores |
+| Ordre | Chantier                                                                      |
+| ----- | ----------------------------------------------------------------------------- |
+| 1     | Résumé de la dernière séance, à lancer au début d'une partie                  |
+| 2     | Plusieurs tables de jeu : chaque MJ avec la sienne, sans effet sur les autres |
+| 3     | Son : derniers essais à la vraie table                                        |
 
 Détails complets : [`FEATURES.md`](FEATURES.md)
 
@@ -61,20 +61,20 @@ Détails complets : [`FEATURES.md`](FEATURES.md)
 
 ## 🛠 Stack technique
 
-| Couche | Technologie |
-|---|---|
-| **Runtime** | Node.js 20 |
-| **Backend** | Express.js + Socket.io |
-| **API** | GraphQL (v15, gqtx, `@n1ru4l/socket-io-graphql-server`) |
+| Couche           | Technologie                                                        |
+| ---------------- | ------------------------------------------------------------------ |
+| **Runtime**      | Node.js 20                                                         |
+| **Backend**      | Express.js + Socket.io                                             |
+| **API**          | GraphQL (v15, gqtx, `@n1ru4l/socket-io-graphql-server`)            |
 | **Live queries** | `@n1ru4l/graphql-live-query`, `@n1ru4l/in-memory-live-query-store` |
-| **Frontend** | React 17 + Relay 10 |
-| **Build** | Vite 8 |
-| **UI** | Chakra UI v1 + Emotion |
-| **3D** | Three.js 0.126 + react-three-fiber v5 |
-| **BDD** | SQLite3 v6 |
-| **Templating** | LiquidJS (macros de dés) |
-| **Audio** | Howler.js |
-| **Docker** | Multi-stage (Node 20-bullseye) |
+| **Frontend**     | React 17 + Relay 10                                                |
+| **Build**        | Vite 8                                                             |
+| **UI**           | Chakra UI v1 + Emotion                                             |
+| **3D**           | Three.js 0.126 + react-three-fiber v5                              |
+| **BDD**          | SQLite3 v6                                                         |
+| **Templating**   | LiquidJS (macros de dés)                                           |
+| **Audio**        | Howler.js                                                          |
+| **Docker**       | Multi-stage (Node 20-bookworm)                                     |
 
 ---
 
@@ -99,6 +99,7 @@ npm run start:frontend:dev
 ```
 
 Puis :
+
 - Joueurs : `http://localhost:4000`
 - MJ : `http://localhost:4000/mj`
 
@@ -117,21 +118,22 @@ Serveur sur `http://0.0.0.0:3000`.
 
 Variables d'environnement :
 
-| Variable | Défaut | Description |
-|---|---|---|
-| `PORT` | `3000` | Port d'écoute |
-| `HOST` | `0.0.0.0` | Adresse de bind |
-| `DM_PASSWORD` | — | Mot de passe interface MJ (désactivé si vide) |
-| `PC_PASSWORD` | — | Mot de passe interface joueurs (désactivé si vide) |
-| `PUBLIC_URL` | `""` | URL de base pour reverse proxy |
-| `DATA_DIRECTORY` | *défaut OS* | Chemin des données persistantes (maps, DB, tokens) |
-| `NEXTCLOUD_URL` | — | Adresse du Nextcloud où publier les séances enregistrées |
-| `NEXTCLOUD_UTILISATEUR` | — | Utilisateur Nextcloud |
-| `NEXTCLOUD_MOT_DE_PASSE` | — | Mot de passe d'application Nextcloud (publication désactivée si vide) |
-| `OUTLINE_URL` | — | Adresse du wiki Outline où le MJ fait ses recherches |
-| `OUTLINE_CLE_API` | — | Clé d'API Outline (recherche désactivée si vide) ; portée `read /api/documents.search_titles` pour chercher, `read write` pour créer l'espace « Navis » |
-| `OUTLINE_MIROIR` | — | `oui` : crée et tient à jour seul l'espace « Navis » d'Outline (à réserver au vrai serveur) |
-| `SAUVEGARDE_AUTO` | — | `oui` : sauvegarde chaque nuit, les dix dernières gardées, copiées dans Nextcloud s'il est configuré |
+| Variable                 | Défaut      | Description                                                                                                                                                            |
+| ------------------------ | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`                   | `3000`      | Port d'écoute                                                                                                                                                          |
+| `HOST`                   | `0.0.0.0`   | Adresse de bind                                                                                                                                                        |
+| `DM_PASSWORD`            | —           | Mot de passe interface MJ (désactivé si vide)                                                                                                                          |
+| `PC_PASSWORD`            | —           | Mot de passe interface joueurs (désactivé si vide)                                                                                                                     |
+| `PUBLIC_URL`             | `""`        | URL de base pour reverse proxy                                                                                                                                         |
+| `DATA_DIRECTORY`         | _défaut OS_ | Chemin des données persistantes (maps, DB, tokens)                                                                                                                     |
+| `NEXTCLOUD_URL`          | —           | Adresse du Nextcloud où publier les séances enregistrées                                                                                                               |
+| `NEXTCLOUD_UTILISATEUR`  | —           | Utilisateur Nextcloud                                                                                                                                                  |
+| `NEXTCLOUD_MOT_DE_PASSE` | —           | Mot de passe d'application Nextcloud (publication désactivée si vide)                                                                                                  |
+| `YT_DLP_PATH`            | `yt-dlp`    | Programme [yt-dlp](https://github.com/yt-dlp/yt-dlp), qui récupère la piste audio des musiques YouTube. Déjà dans l'image Docker ; en local, l'installer avec `ffmpeg` |
+| `OUTLINE_URL`            | —           | Adresse du wiki Outline où le MJ fait ses recherches                                                                                                                   |
+| `OUTLINE_CLE_API`        | —           | Clé d'API Outline (recherche désactivée si vide) ; portée `read /api/documents.search_titles` pour chercher, `read write` pour créer l'espace « Navis »                |
+| `OUTLINE_MIROIR`         | —           | `oui` : crée et tient à jour seul l'espace « Navis » d'Outline (à réserver au vrai serveur)                                                                            |
+| `SAUVEGARDE_AUTO`        | —           | `oui` : sauvegarde chaque nuit, les dix dernières gardées, copiées dans Nextcloud s'il est configuré                                                                   |
 
 Les séances sont déposées dans `DnD/A traiter/<date>` (audio en fichiers d'une
 heure au plus, images dans `captures/`). Le micro exige une adresse `https` ou
@@ -169,13 +171,13 @@ Guide détaillé : [Hosting](https://github.com/axdevmin/Navis/wiki/Hebergement)
 
 ## 📦 Commandes principales
 
-| Commande | Description |
-|---|---|
-| `npm run setup` | Génère le schéma GraphQL + compile Relay |
-| `npm run build` | Build frontend + backend |
-| `npm start` | Lance le serveur de production |
-| `npm test` | Tests Jest |
-| `npm run eslint` | Lint |
+| Commande          | Description                                |
+| ----------------- | ------------------------------------------ |
+| `npm run setup`   | Génère le schéma GraphQL + compile Relay   |
+| `npm run build`   | Build frontend + backend                   |
+| `npm start`       | Lance le serveur de production             |
+| `npm test`        | Tests Jest                                 |
+| `npm run eslint`  | Lint                                       |
 | `npm run compile` | Compilation standalone (caxa, macOS/Linux) |
 
 ---

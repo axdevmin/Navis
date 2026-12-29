@@ -10,11 +10,11 @@ const CenterLoose = loose(Center);
 const HeadingLoose = loose(Heading);
 const TextLoose = loose(Text);
 import { commitMutation } from "relay-runtime";
-import { useQuery, useRelayEnvironment } from "relay-hooks";
+import { useRelayEnvironment } from "relay-hooks";
+import { useLiveQuery } from "../hooks/use-live-query";
 import graphql from "babel-plugin-relay/macro";
 import { SelectMapModal } from "./select-map-modal";
 import { ImportFileModal } from "./import-file-modal";
-import { MediaLibrary } from "./media-library";
 import { useSocket } from "../socket";
 import { buildApiUrl } from "../public-url";
 import { AuthenticationScreen } from "../authentication-screen";
@@ -32,7 +32,11 @@ import { LIBRARY_DRAG_TYPE, TokenPreset } from "./token-library";
 import {
   LIBRARY_CHARACTER_DRAG_TYPE,
   LibraryCharacterDragPayload,
+  getLibraryTokenType,
 } from "./library/library-character-drag-type";
+import { SoundBoundary } from "../sound/sound-boundary";
+import { DmSoundOutput } from "./sound/dm-sound-output";
+import { SoundSuggestion } from "./sound/sound-suggestion";
 import { SessionRecorderProvider } from "./session-recorder/session-recorder-context";
 import { useRandomBackground } from "../hooks/use-random-background";
 import { MapControlInterface } from "../map-view";
@@ -86,10 +90,6 @@ type Mode =
     }
   | {
       title: "EDIT_MAP";
-    }
-  | {
-      title: "MEDIA_LIBRARY";
-      tab: "characters" | "images";
     };
 
 const createInitialMode = (): Mode => ({
@@ -102,11 +102,9 @@ type TokenPartial = Omit<Partial<MapTokenEntity>, "id">;
 const LoadedMapDiv = styled.div`
   display: flex;
   height: 100vh;
+  /* sur téléphone, la barre d'adresse va et vient */
+  height: 100dvh;
   background-color: black;
-  /* Mobile Chrome 100vh issue with address bar */
-  @media screen and (max-width: 580px) and (-webkit-min-device-pixel-ratio: 0) {
-    height: calc(100vh - 56px);
-  }
 `;
 
 const DmAreaTokenAddManyMutation = graphql`
@@ -137,16 +135,26 @@ const Content = ({
   onLogout: () => void;
 }): React.ReactElement => {
   const [loadedMapId, setLoadedMapId] = useLoadedMapId();
+  /** Carte lancée en direct : son brouillard vient de partir en entier. */
+  const [launched, setLaunched] = React.useState<{ mapId: string } | null>(
+    null
+  );
+  const loadMap = (mapId: string) => {
+    setLaunched(null);
+    setMode({ title: "EDIT_MAP" });
+    setLoadedMapId(mapId);
+  };
+  const onLaunched = (mapId: string) => {
+    setLaunched({ mapId });
+    setMode({ title: "EDIT_MAP" });
+    setLoadedMapId(mapId);
+  };
   const randomBackground = useRandomBackground();
 
-  const dmAreaResponse = useQuery<dmArea_MapQuery>(
-    DmArea_MapQuery,
-    {
-      loadedMapId: loadedMapId ?? "",
-      noMap: loadedMapId === null,
-    },
-    {}
-  );
+  const dmAreaResponse = useLiveQuery<dmArea_MapQuery>(DmArea_MapQuery, {
+    loadedMapId: loadedMapId ?? "",
+    noMap: loadedMapId === null,
+  });
 
   React.useEffect(() => {
     if (loadedMapId === null && dmAreaResponse.data?.activeMap) {
@@ -239,11 +247,11 @@ const Content = ({
 
   const sendProgressFogTaskRef = React.useRef<null | ISendRequestTask>(null);
   const saveFogProgress = React.useCallback(
-    async (canvas: HTMLCanvasElement) => {
+    async (canvas: HTMLCanvasElement): Promise<SendLiveMapResult> => {
       const loadedMapId = dmAreaResponse.data?.map?.id;
 
       if (!loadedMapId) {
-        return;
+        return "error";
       }
 
       // Seule la sauvegarde précédente du brouillard est annulée : annuler ici
@@ -254,7 +262,7 @@ const Content = ({
         canvas.toBlob(res);
       });
       if (!blob) {
-        return;
+        return "error";
       }
 
       const formData = new FormData();
@@ -272,7 +280,12 @@ const Content = ({
         },
       });
       sendProgressFogTaskRef.current = task;
-      await task.done;
+      const result = await task.done;
+      return result.type === "success"
+        ? "success"
+        : result.type === "abort"
+        ? "aborted"
+        : "error";
     },
     [dmAreaResponse.data?.map?.id, dmPassword]
   );
@@ -315,7 +328,9 @@ const Content = ({
   return (
     <ErrorBoundary>
       <FetchContext.Provider value={localFetch}>
-        {!dmAreaResponse.data?.map && (
+        {!dmAreaResponse.data && !dmAreaResponse.error ? (
+          <SplashScreen />
+        ) : !dmAreaResponse.data?.map ? (
           <div
             style={{
               position: "fixed",
@@ -326,32 +341,23 @@ const Content = ({
               zIndex: 0,
             }}
           />
-        )}
+        ) : null}
         {(dmAreaResponse.error === null &&
           // because it is a live query isLoading is always true
           // thanks relay :D
           // so we wanna show the map library if the data is loaded aka data is not undefined but data.map is undefined :D
           dmAreaResponse.data &&
-          !dmAreaResponse.data.map &&
-          // l'onglet personnages / images peut s'ouvrir sans carte chargée
-          mode.title !== "MEDIA_LIBRARY") ||
+          !dmAreaResponse.data.map) ||
         mode.title === "SHOW_MAP_LIBRARY" ? (
           <SelectMapModal
-            onSelectTab={(tab) => {
-              if (tab !== "maps") {
-                setMode({ title: "MEDIA_LIBRARY", tab });
-              }
-            }}
             canClose={dmAreaResponse.data?.map !== null}
             loadedMapId={loadedMapId}
-            liveMapId={dmAreaResponse.data?.map?.id ?? null}
+            liveMapId={dmAreaResponse.data?.activeMap?.id ?? null}
             closeModal={() => {
               setMode({ title: "EDIT_MAP" });
             }}
-            setLoadedMapId={(loadedMapId) => {
-              setMode({ title: "EDIT_MAP" });
-              setLoadedMapId(loadedMapId);
-            }}
+            setLoadedMapId={loadMap}
+            onLaunched={onLaunched}
           />
         ) : null}
         {dmAreaResponse.error ? (
@@ -361,28 +367,6 @@ const Content = ({
             </HeadingLoose>
             <TextLoose>{dmAreaResponse.error.message}</TextLoose>
           </CenterLoose>
-        ) : null}
-        {mode.title === "MEDIA_LIBRARY" ? (
-          <MediaLibrary
-            // la clé rouvre la fenêtre sur le bon onglet
-            key={mode.tab}
-            initialTab={mode.tab}
-            onSelectMaps={() => setMode({ title: "SHOW_MAP_LIBRARY" })}
-            getDropPoint={() => {
-              // au centre de ce que le MJ regarde, pas dans un coin de l'image
-              const context = controlRef.current?.getContext();
-              if (!context) return [0, 0];
-              const [x, y] = context.helper.coordinates.screenToImage([
-                window.innerWidth / 2,
-                window.innerHeight / 2,
-              ]);
-              return [Math.round(x), Math.round(y)];
-            }}
-            mapId={dmAreaResponse.data?.map?.id ?? null}
-            onClose={() => {
-              setMode({ title: "EDIT_MAP" });
-            }}
-          />
         ) : null}
         {dmAreaResponse.data?.map != null ? (
           <LoadedMapDiv
@@ -450,7 +434,8 @@ const Content = ({
                           isVisibleForPlayers: false,
                           isMovableByPlayers: false,
                           isLocked: false,
-                          tokenType: "character",
+                          tokenType: getLibraryTokenType(character.faction),
+                          copies: character.copies ?? 1,
                           isAlive: true,
                           imageUrl: character.imageUrl,
                         },
@@ -484,6 +469,7 @@ const Content = ({
                           isMovableByPlayers: false,
                           isLocked: false,
                           tokenType: preset.tokenType,
+                          copies: preset.copies ?? 1,
                           isAlive: true,
                           imageUrl: preset.imageUrl,
                           lightType: preset.lightType ?? null,
@@ -590,7 +576,8 @@ const Content = ({
                     }
                   }}
                 >
-                  Déposez le fichier ici pour l'importer (carte ou bibliothèque)
+                  Déposez le fichier ici pour l'importer (carte ou image du
+                  carnet)
                 </DropZone>
               </CenterLoose>
             ) : null}
@@ -610,10 +597,9 @@ const Content = ({
                 saveFogProgress={saveFogProgress}
                 hideMap={hideMap}
                 showMapModal={showMapModal}
-                loadMap={setLoadedMapId}
-                openMediaLibrary={(tab) => {
-                  setMode({ title: "MEDIA_LIBRARY", tab });
-                }}
+                loadMap={loadMap}
+                launched={launched}
+                onLaunched={onLaunched}
                 updateToken={updateToken}
                 onLogout={onLogout}
               />
@@ -654,6 +640,10 @@ const DmAreaRenderer = ({
           role="DM"
         >
           <Content socket={socket} password={password} onLogout={onLogout} />
+          <SoundBoundary>
+            <DmSoundOutput />
+            <SoundSuggestion />
+          </SoundBoundary>
         </AuthenticatedAppShell>
       </SessionRecorderProvider>
     </AccessTokenProvider>
@@ -699,7 +689,7 @@ export const DmArea = () => {
   );
 
   if (mode === "loading") {
-    return <SplashScreen text="Chargement..." />;
+    return <SplashScreen />;
   } else if (mode === "authenticate") {
     return (
       <AuthenticationScreen

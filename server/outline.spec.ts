@@ -22,6 +22,7 @@ let storage: http.Server;
 let calls: Array<{ url: string; token?: string }>;
 let storageTokens: Array<string | undefined>;
 let url: string;
+let stories: unknown[] | null;
 
 const listen = (server: http.Server) =>
   new Promise<string>((resolve) =>
@@ -33,6 +34,7 @@ const listen = (server: http.Server) =>
 beforeEach(async () => {
   calls = [];
   storageTokens = [];
+  stories = [];
   storage = http.createServer((req, res) => {
     storageTokens.push(req.headers.authorization);
     const isSvg = req.url!.includes(SVG);
@@ -57,6 +59,13 @@ beforeEach(async () => {
     }
     switch (req.url) {
       case "/api/documents.search_titles":
+        if (body.query === "Recit d'aventure") {
+          if (stories === null) {
+            res.statusCode = 500;
+            return res.end();
+          }
+          return send(stories);
+        }
         return send([session(1), session(3), session(2, "Resumes bis")]);
       case "/api/documents.list":
         if (body.parentDocumentId !== "seance-1") return send([]);
@@ -187,6 +196,71 @@ it("rattache au résumé les images de sa séance, le récit d'abord", async () 
   ]);
   expect(first.images[0].src).toContain(STORY_IMAGE);
   expect(second.imageCount).toBe(0);
+});
+
+describe("souvenirs de l'écran d'attente", () => {
+  const story = (date: string, createdAt: string, text?: string) => ({
+    id: `recit-${date}`,
+    title: "Recit d'aventure",
+    // la page parente s'appelle « Session <date> » (voir documents.info)
+    parentDocumentId: `seance-${date}`,
+    createdAt: `${createdAt}T10:00:00.000Z`,
+    text,
+  });
+  const image = (id: string) =>
+    `![](/api/attachments.redirect?id=${id} "=9x9")`;
+
+  it("réunit les scènes de tous les récits, avec leur date", async () => {
+    stories = [
+      story(
+        "du 14/11/2026",
+        "2026-11-15",
+        [
+          `Une image avant toute scène ${image(SVG)}`,
+          "### **Dans les ténèbres du labyrinthe**",
+          `Il fait noir. ${image(STORY_IMAGE)}`,
+          "### L'énigme du miroir",
+          `${image(IMAGE)} ${image(STORY_IMAGE)}`,
+        ].join("\n\n")
+      ),
+      story("du 02/05/2026", "2026-08-11", `## Le réveil\n${image(IMAGE)}`),
+      // pas encore illustré
+      story("du 16/12/2026", "2026-12-16", "### Les murmures\n\nTexte"),
+      // on ne saurait pas dire de quelle séance il s'agit
+      story("sans date", "2026-12-17", `### Une scène\n${image(IMAGE)}`),
+      // pas un récit : ce que le MJ prépare reste chez lui
+      { ...story("du 20/12/2026", "2026-12-20", image(SVG)), title: "Images" },
+    ];
+    const memories = await new Outline({ url, token: "cle" }).getMemories();
+    expect(
+      memories.map(({ src, title, date }) => [
+        src.split(/[/?]/)[3],
+        title,
+        date,
+      ])
+    ).toEqual([
+      [STORY_IMAGE, "Dans les ténèbres du labyrinthe", "2026-11-14"],
+      [IMAGE, "L'énigme du miroir", "2026-11-14"],
+      [IMAGE, "Le réveil", "2026-05-02"],
+    ]);
+  });
+
+  it("lit la page quand la recherche n'en donne pas le texte", async () => {
+    stories = [story("du 14/11/2026", "2026-11-15")];
+    const memories = await new Outline({ url, token: "cle" }).getMemories();
+    expect(memories).toMatchObject([{ title: "Carte", date: "2026-11-14" }]);
+  });
+
+  it("ne relit pas le wiki à chaque écran, mais réessaie après une panne", async () => {
+    const outline = new Outline({ url, token: "cle" });
+    stories = null;
+    await expect(outline.getMemories()).rejects.toMatchObject({ status: 502 });
+    stories = [];
+    await expect(outline.getMemories()).resolves.toEqual([]);
+    const count = calls.length;
+    await Promise.all([outline.getMemories(), outline.getMemories()]);
+    expect(calls).toHaveLength(count);
+  });
 });
 
 it("signe l'adresse des images et refuse toute autre adresse", async () => {

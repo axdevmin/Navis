@@ -798,6 +798,21 @@ export const EyeOff = createIcon({
     boxSize: "30px",
   },
 });
+export const Pin = createIcon({
+  displayName: "Pin",
+  viewBox: "0 0 24 24",
+  path: (
+    <path d="M12 17v5M5 17h14v-1.76a2 2 0 00-1.11-1.79l-1.78-.9A2 2 0 0115 10.76V6h1a2 2 0 000-4H8a2 2 0 000 4h1v4.76a2 2 0 01-1.11 1.79l-1.78.9A2 2 0 005 15.24z" />
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});
 export const Eye = createIcon({
   displayName: "Eye",
   viewBox: "0 0 24 24",
@@ -1552,6 +1567,174 @@ export const Camera = createIcon({
     fill: "none",
     stroke: "currentColor",
     strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});
+export const Video = createIcon({
+  displayName: "VideoIcon",
+  path: (
+    <g
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <polygon points="23 7 16 12 23 17 23 7" />
+      <rect x="1" y="5" width="15" height="14" rx="2" ry="2" />
+    </g>
+  ),
+});
+
+export const Music = createIcon({
+  displayName: "Music",
+  viewBox: "0 0 24 24",
+  path: (
+    <>
+      <path d="M9 18V5l12-2v13" />
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="18" cy="16" r="3" />
+    </>
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});
+export const Volume = createIcon({
+  displayName: "Volume",
+  viewBox: "0 0 24 24",
+  path: (
+    <>
+      <path d="M11 5L6 9H2v6h4l5 4V5zM19.07 4.93a10 10 0 010 14.14M15.54 8.46a5 5 0 010 7.07" />
+    </>
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});
+export const VolumeOff = createIcon({
+  displayName: "VolumeOff",
+  viewBox: "0 0 24 24",
+  path: (
+    <>
+      <path d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6" />
+    </>
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});
+export const SkipForward = createIcon({
+  displayName: "SkipForward",
+  viewBox: "0 0 24 24",
+  path: (
+    <>
+      <path d="M5 4l10 8-10 8V4zM19 5v14" />
+    </>
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});
+export const SkipBack = createIcon({
+  displayName: "SkipBack",
+  viewBox: "0 0 24 24",
+  path: (
+    <>
+      <path d="M19 20L9 12l10-8v16zM5 19V5" />
+    </>
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});
+export const Star = createIcon({
+  displayName: "Star",
+  viewBox: "0 0 24 24",
+  path: (
+    <>
+      <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z" />
+    </>
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});
+export const Flame = createIcon({
+  displayName: "Flame",
+  viewBox: "0 0 24 24",
+  path: (
+    <path d="M8.5 14.5A2.5 2.5 0 0011 12c0-1.4-.5-2-1-3-1-2.1-.2-4 2-6 .5 2.5 2 4.9 4 6.5s3 3.5 3 5.5a7 7 0 11-14 0c0-1.2.4-2.3 1-3a2.5 2.5 0 002.5 2.5z" />
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});
+export const Burst = createIcon({
+  displayName: "Burst",
+  viewBox: "0 0 24 24",
+  path: (
+    <path d="M12 2l2.2 5.2 5-2.4-2.4 5L22 12l-5.2 2.2 2.4 5-5-2.4L12 22l-2.2-5.2-5 2.4 2.4-5L2 12l5.2-2.2-2.4-5 5 2.4z" />
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});
+export const Seal = createIcon({
+  displayName: "Seal",
+  viewBox: "0 0 24 24",
+  path: (
+    <>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M12 2.5l8 14.2H4zM12 21.5L4 7.3h16z" />
+    </>
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 1.8,
     strokeLinecap: "round",
     strokeLinejoin: "round",
     boxSize: "30px",

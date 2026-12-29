@@ -9,6 +9,7 @@ const {
   parseFileExtension,
 } = require("../util");
 const { getMediaTypeFromExtension } = require("../media-types");
+const { onMapProjected } = require("../sessions");
 
 const mapToken = (token) => {
   if (!token.reference) return token;
@@ -33,7 +34,24 @@ const mapMap = (map) => {
   };
 };
 
-module.exports = ({ roleMiddleware, maps, settings, emitter }) => {
+/**
+ * Ce qu'un joueur a le droit de recevoir : ni les tokens et effets cachés, ni
+ * les points de vie des créatures, ni le détail du combat, ni le dossier où le
+ * MJ range la carte.
+ */
+const mapForRole = (map, role) => {
+  if (role === "DM" || !map) return mapMap(map);
+  const { combat, description, rooms, folder, preparedAt, ...rest } = map;
+  return mapMap({
+    ...rest,
+    effects: (map.effects || []).filter((effect) => effect.isVisibleForPlayers),
+    tokens: (map.tokens || [])
+      .filter((token) => token.isVisibleForPlayers)
+      .map(({ hp, hpMax, ...token }) => token),
+  });
+};
+
+module.exports = ({ roleMiddleware, maps, settings, sounds, emitter }) => {
   const router = express.Router();
 
   router.get("/map/:id/map", roleMiddleware.pc, (req, res) => {
@@ -222,9 +240,19 @@ module.exports = ({ roleMiddleware, maps, settings, emitter }) => {
       const proceed = () => {
         maps
           .updateFogLiveImage(req.params.id, tmpFile)
-          .then((map) => {
+          .then(async (map) => {
+            const previousMapId = settings.get("currentMapId");
             settings.set("currentMapId", map.id);
+            const { isNewInSession } = await onMapProjected(
+              { settings, maps, sounds },
+              map.id,
+              previousMapId
+            );
             emitter.emit("invalidate", "Query.activeMap");
+            emitter.emit("invalidate", `Map:${map.id}`);
+            if (isNewInSession) {
+              emitter.emit("invalidate", "Query.currentSession");
+            }
             res.json({ error: null, data: mapMap(map) });
           })
           .catch(handleUnexpectedError(res));
@@ -240,7 +268,7 @@ module.exports = ({ roleMiddleware, maps, settings, emitter }) => {
     });
   });
 
-  router.get("/map", roleMiddleware.pc, (req, res) => {
+  router.get("/map", roleMiddleware.dm, (req, res) => {
     res.json({
       error: null,
       data: {
@@ -370,6 +398,9 @@ module.exports = ({ roleMiddleware, maps, settings, emitter }) => {
         lightRadius: req.body.lightRadius,
         visionRadius: req.body.visionRadius,
         visionMemory: req.body.visionMemory,
+        hp: req.body.hp,
+        hpMax: req.body.hpMax,
+        showHpToPlayers: req.body.showHpToPlayers,
       };
     }
 
@@ -379,7 +410,7 @@ module.exports = ({ roleMiddleware, maps, settings, emitter }) => {
         res.json({
           error: null,
           data: {
-            map: mapMap(map),
+            map: mapForRole(map, req.role),
           },
         });
         emitter.emit("invalidate", `Map:${map.id}`);
