@@ -117,6 +117,11 @@ const TABS = [
 ] as const;
 type Tab = typeof TABS[number]["id"];
 
+const AMBIENCE_GROUPS = [
+  { id: "place", label: "Lieux" },
+  { id: "stress", label: "Stress" },
+] as const;
+
 const OUTPUTS = [
   { id: "dm", label: "Chez moi" },
   { id: "board", label: "Plateau" },
@@ -190,25 +195,32 @@ export const SoundPanel = (props: { mapId: string }): React.ReactElement => {
               checked={state.isWeatherOn}
               onChange={(isWeatherOn) => change({ isWeatherOn })}
             />
-            <Pads>
-              {BUILTIN_AMBIENCES.map(({ id, label }) => (
-                <Pad
-                  key={id}
-                  type="button"
-                  aria-pressed={state.ambiences.includes(id)}
-                  onClick={() =>
-                    change({
-                      ambience: {
-                        sound: id,
-                        isOn: !state.ambiences.includes(id),
-                      },
-                    })
-                  }
-                >
-                  {label}
-                </Pad>
-              ))}
-            </Pads>
+            {AMBIENCE_GROUPS.map(({ id: group, label: title }) => (
+              <React.Fragment key={group}>
+                <SectionTitle>{title}</SectionTitle>
+                <Pads role="group" aria-label={title}>
+                  {BUILTIN_AMBIENCES.filter((it) => it.group === group).map(
+                    ({ id, label }) => (
+                      <Pad
+                        key={id}
+                        type="button"
+                        aria-pressed={state.ambiences.includes(id)}
+                        onClick={() =>
+                          change({
+                            ambience: {
+                              sound: id,
+                              isOn: !state.ambiences.includes(id),
+                            },
+                          })
+                        }
+                      >
+                        {label}
+                      </Pad>
+                    )
+                  )}
+                </Pads>
+              </React.Fragment>
+            ))}
             <OwnSounds
               usage="ambience"
               mapId={props.mapId}
