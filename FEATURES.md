@@ -18,7 +18,7 @@
   - **Ajouter** ouvre la bibliothèque (personnages et images) ; **Carnet** réunit les notes de la carte, celles de la séance et le wiki ; la grille, le repos, les sauvegardes sont dans le menu « … » en haut à droite
 - **Séances** — préparer, clôturer, relire ; notes de séance et de carte ; une carte rejouée reprend où elle en était ou repart de la préparation ; les PV suivent les héros ; repos de groupe
 - **Combat** — initiative tirée pour tous au lancement (en option, les joueurs lancent la leur) ; ennemis du même nom réunis dans un seul tour ; états avec une durée
-- **Plateau et joueurs séparés** — à l'arrivée, chaque écran choisit ; le plateau s'ouvre en plein écran et ses boutons ne paraissent que si la souris bouge. L'ordre du tour, lui, reste affiché en combat
+- **Plateau et joueurs séparés** — à l'arrivée, chaque écran choisit ; le plateau s'ouvre en plein écran et ses boutons ne paraissent que si la souris bouge. L'ordre du tour, lui, reste affiché en combat ; chaque joueur peut recentrer sa carte et masquer sa barre d'outils
 - **Son** — tout se passe dans une **barre toujours visible en bas de l'écran du MJ**, préparation comprise, avec trois parties : **Ambiances** (ambiances prêtes en un clic, « Garder cette ambiance » pour créer les siennes, volumes compris, puis nature et météo, lieux, voix, tension à superposer ; chaque partie se replie et dit ce qu'elle contient), **Musique** (vidéos et playlists YouTube collées par leur lien, fichiers importés, favoris, titres jouables un par un, musiques liées aux cartes ou au combat, proposées et jamais lancées seules) et **Bruitages** (combat, créatures, exploration, coups de théâtre, voix) ; une ambiance dure jusqu'à ce qu'on l'arrête, un bruitage se joue une fois et remplit son bouton jusqu'à la fin du son, avec une croix pour l'arrêter avant ; à droite des sons, « En cours » donne à chacun son volume et de quoi l'arrêter ; un champ de recherche retrouve un son par son nom ou un mot voisin (« grenouille » donne Marais), la recherche (Ctrl/⌘ K) les lance aussi ; dans la barre aussi : pause, titre suivant, ce qui joue, **où sort le son** (ce PC et l'enceinte de son choix, le plateau, ou tous les écrans), volume général (son icône coupe tout) et par type ; la musique de YouTube est **récupérée et diffusée par le serveur** : aucun lecteur YouTube au plateau ni chez les joueurs (si YouTube refuse le serveur, la vidéo donne le son sur le PC du MJ seulement) ; 30 ambiances et 36 bruitages fournis, tous de **vrais enregistrements libres de droits** sauf le cœur qui bat (sources dans `public/sounds/CREDITS.md`), réglés au même niveau et bouclés sans raccord audible ; plusieurs prises par bruitage, la même sur tous les écrans ; la météo de la carte projetée s'entend, d'un interrupteur dans le panneau Météo ; la musique baisse pendant un bruitage ; chaque joueur règle ou coupe son propre écran
 - **Pièces** — tracées d'un seul geste (rectangle) ou coin par coin, révélées d'un clic, abritées de la météo, éclairées, avec une porte qui arrête la vision
 - **Cartes en dossiers** — chaque carte se range par campagne ou par lieu ; filtre par dossier dans la fenêtre Cartes et au choix des scènes ; la liste, triée par nom, indique le nombre de tokens, le brouillard et le type de média
@@ -41,14 +41,52 @@
 
 ---
 
+## 🚧 En cours
+
+- **Refonte graphique** — logo, écrans de chargement, d'accueil et d'attente
+
+---
+
 ## 📋 À faire
 
-Décidé le 2026-12-27, dans cet ordre.
+Mis à jour le 2026-12-29, dans l'ordre conseillé.
 
-### 1. Son : à essayer à la vraie table
+### 1. Résumé de la dernière séance
 
-- [ ] **Écouter les ambiances et effets fournis** et remplacer ceux qui déçoivent : leurs niveaux et leurs raccords ont été mesurés, mais personne ne les a encore écoutés à table
-- [ ] **Vérifier yt-dlp sur le vrai serveur** : YouTube refuse parfois les hébergeurs (« confirm you're not a bot »). Le MJ voit alors le message, et le fichier peut être importé à la place
+Au début d'une partie, rappeler à la table où l'on s'était arrêté.
+
+Déjà là : les résumés arrivent dans le wiki après l'enregistrement d'une séance, et le MJ les retrouve dans **Carnet → Wiki**, d'où il peut les projeter.
+
+- [ ] **Lancer le résumé en un geste** à l'ouverture de la séance, sans le chercher dans le wiki
+- [ ] **Le suivre à la table** : le texte avance sur le plateau, avec les images de la séance
+
+À trancher avant de commencer :
+
+- « lecture » : affiché et lu par le MJ, ou lu à voix haute par Navis ?
+- le résumé entier, ou une version courte d'une ou deux minutes ?
+- sur le plateau seulement, ou aussi chez les joueurs ?
+
+### 2. Plusieurs tables de jeu
+
+Plusieurs MJ jouent sur le même Navis, chacun avec sa table et ses joueurs, sans aucun effet sur les autres.
+
+Aujourd'hui, Navis n'a qu'une table : un mot de passe MJ, un mot de passe joueurs, une seule carte projetée, un seul son. C'est le plus gros chantier de la liste, à découper :
+
+- [ ] **Une table = un espace fermé** : ses cartes, sa bibliothèque, ses séances et enregistrements, ses notes et son chat, ses sons, ses réglages ; ce qui existe devient la première table
+- [ ] **Accès** : chaque table a son adresse et ses mots de passe ; un MJ n'entre que dans la sienne, un joueur aussi
+- [ ] **Direct séparé** : carte projetée, combat, dés, pointeur, son et présence ne sortent jamais de la table
+- [ ] **Créer, renommer, archiver une table**, et la sauvegarder ou la restaurer sans toucher aux autres
+- [ ] **Vérifier l'étanchéité** : des tests où une table essaie de lire ou de modifier l'autre, puis l'audit de sécurité complet que demande `docs/AUDIT.md`
+
+À trancher avant de commencer :
+
+- des mots de passe par table, ou de vrais comptes MJ (un MJ avec plusieurs tables) ?
+- qui crée une table : un administrateur, ou chaque MJ ?
+- le wiki Outline et l'envoi vers Nextcloud : communs à tous, ou propres à chaque table ?
+
+### 3. Son : à essayer à la vraie table
+
+- [ ] **Écouter les bruitages ajoutés le 29 décembre** : arc, flèche plantée, volée de flèches, bouclier, boule de feu, squelettes, cheval, éboulement, pas, chaînes, craquement
 - [ ] **Essayer** sur le vrai projecteur, un vrai téléphone et un iPhone
 - [ ] **Enregistrement de la séance** : vérifier si le micro capte trop la musique
 
@@ -65,9 +103,10 @@ Limites connues, imposées par YouTube ou les navigateurs :
 
 ## 💤 En attente
 
-Pas rediscuté le 2026-12-27, ou proposé sans être retenu : à reprendre si le besoin revient.
+Mis de côté, ou proposé sans être retenu : à reprendre si le besoin revient.
 
-- **Proposé, non retenu** : recherche rapide ; bestiaire et fiches ; liste des pièces, révélation automatique, murs libres ; pièces aimantées à la grille, enchaînées ou copiées ; tests avant déploiement, surveillance du serveur, retour arrière
+- **YouTube au plateau quand YouTube refuse le serveur** : relayer le son de l'onglet du MJ (conseillé, partage à accepter dans Chrome à chaque séance), ou un petit lecteur YouTube dans un coin du plateau. D'ici là : le son sur le PC du MJ, ou un fichier audio importé
+- **Proposé, non retenu** : bestiaire et fiches ; liste des pièces, révélation automatique, murs libres ; pièces aimantées à la grille, enchaînées ou copiées ; tests avant déploiement, surveillance du serveur, retour arrière
 - **Jeu** : nom du joueur sur le pointeur ; bruits et onomatopées sur la carte (« BANG ! ») ; son déclenché par une phrase
 - **Technique** : stockage S3, Docker Compose, application Android, guide d'hébergement, historique complet d'une carte (aujourd'hui : annuler et point de départ)
 

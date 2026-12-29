@@ -49,13 +49,11 @@ Navis est un **fork** de [dungeon-revealer](https://github.com/dungeon-revealer/
 
 ### 📋 Roadmap
 
-| Ordre | Chantier                                                            |
-| ----- | ------------------------------------------------------------------- |
-| 1     | Son : playlists YouTube, sons de météo et d'effets, volumes séparés |
-| 2     | Pièces : tracer un rectangle en un geste                            |
-| 3     | Cartes rangées en dossiers                                          |
-| 4     | Effets de zone animés et sceaux magiques                            |
-| 5     | Bulles de dialogue au-dessus des tokens                             |
+| Ordre | Chantier                                                                      |
+| ----- | ----------------------------------------------------------------------------- |
+| 1     | Résumé de la dernière séance, à lancer au début d'une partie                  |
+| 2     | Plusieurs tables de jeu : chaque MJ avec la sienne, sans effet sur les autres |
+| 3     | Son : derniers essais à la vraie table                                        |
 
 Détails complets : [`FEATURES.md`](FEATURES.md)
 
