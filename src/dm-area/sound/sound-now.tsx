@@ -4,7 +4,7 @@ import { ds } from "../../design-system";
 import { controlBase } from "../../ui";
 import * as Icon from "../../feather-icons";
 import { Range } from "../../range";
-import { useVideoSlot, videoDuration } from "../../sound/local-sound";
+import { videoDuration, videoError } from "../../sound/local-sound";
 import { useVolumeDrag } from "../../sound/volume-slider";
 import { SeekBar } from "./seek-bar";
 import type { useSoundChange } from "./use-sound-change";
@@ -33,13 +33,16 @@ export const MusicNow = (props: {
   const receivedAt = React.useMemo(() => Date.now(), [music]);
   // refusé par YouTube, le serveur ignore la durée ; la vidéo, elle, la connaît
   const seen = videoDuration.use();
+  const refusal = videoError.use();
   const duration =
     music.duration || (seen?.videoId === music.videoId ? seen!.seconds : 0);
   return (
     <Line>
       <Text>
         <strong>{music.trackTitle ?? music.title ?? "Musique"}</strong>
-        {music.status === "error" && props.output === "dm" ? (
+        {music.status === "error" && props.output === "dm" && refusal ? (
+          <span role="alert">{refusal} Importez plutôt son fichier audio.</span>
+        ) : music.status === "error" && props.output === "dm" ? (
           // on l'entend : rien d'alarmant, mais le plateau, lui, ne l'aurait pas
           <Note role="status" title={music.error ?? undefined}>
             Lue par la vidéo, sur ce PC seulement. Pour l'entendre au plateau,
@@ -100,9 +103,6 @@ export const MusicNow = (props: {
   );
 };
 
-/** Quand le serveur n'a pas la piste, la vidéo donne le son : elle se pose ici. */
-export const HeardVideo = () => <VideoSlot ref={useVideoSlot()} />;
-
 type Running = {
   id: string;
   label: string;
@@ -119,14 +119,11 @@ type Running = {
  */
 export const RunningSounds = (props: {
   running: ReadonlyArray<Running>;
-  /** Quand c'est elle qui donne le son. */
-  video: React.ReactNode;
   children: React.ReactNode;
 }): React.ReactElement | null =>
   props.running.length === 0 ? null : (
     <RunningSection aria-label="Ce qui joue">
       <RunningHead>{props.children}</RunningHead>
-      {props.video}
       <RunningList>
         {props.running.map((sound) => (
           <RunningRow key={sound.id} {...sound} />
@@ -157,15 +154,6 @@ const RunningRow = (props: Running) => {
     </li>
   );
 };
-
-/** La vidéo qui donne le son se pose ici, sans rien recouvrir. */
-const VideoSlot = styled.div`
-  flex-shrink: 0;
-  /* YouTube demande au moins 200 px de côté */
-  height: 200px;
-  border-radius: ${ds.radii.md};
-  background: #000;
-`;
 
 const Line = styled.div`
   display: flex;

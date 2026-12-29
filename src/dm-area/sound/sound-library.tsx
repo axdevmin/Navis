@@ -14,7 +14,6 @@ import { useConfirmationDialog } from "../../hooks/use-confirmation-dialog";
 import { useErrorToast } from "../../hooks/use-error-toast";
 import { useGetIsMounted } from "../../hooks/use-get-is-mounted";
 import { usePersistedState } from "../../hooks/use-persisted-state";
-import { videoError, useVideoSlot } from "../../sound/local-sound";
 import { parseYouTubeLink } from "../../../server/youtube-links";
 import { getServerMessage } from "../../server-message";
 import { formatDuration } from "./format-duration";
@@ -73,43 +72,6 @@ type Usage = "music" | "ambience" | "effect";
 
 const AUDIO_ACCEPT = "audio/*,.mp3,.m4a,.aac,.ogg,.oga,.opus,.wav,.flac,.webm";
 const MAX_FILE_MEGABYTES = 60;
-
-/** La vidéo, pour le MJ seul : muette, et rabattue si elle gêne. */
-export const MutedVideo = (props: { status: string; output: string }) => {
-  const [isOpen, setIsOpen] = usePersistedState<boolean>("dmSoundVideo", {
-    encode: String,
-    decode: (value) => value === "true",
-  });
-  const error = videoError.use();
-  const setSlot = useVideoSlot();
-  return (
-    <VideoDrawer>
-      <VideoToggle
-        type="button"
-        aria-expanded={isOpen}
-        onClick={() => setIsOpen(!isOpen)}
-      >
-        {isOpen ? (
-          <Icon.ChevronDown boxSize="14px" />
-        ) : (
-          <Icon.ChevronUp boxSize="14px" />
-        )}
-        Vidéo YouTube
-        <small>
-          {props.status === "error" && props.output === "dm"
-            ? "donne le son"
-            : "muette, visible de vous seul"}
-        </small>
-      </VideoToggle>
-      {isOpen ? (
-        <>
-          <VideoSlot ref={setSlot} />
-          {error ? <Alert role="alert">{error}</Alert> : null}
-        </>
-      ) : null}
-    </VideoDrawer>
-  );
-};
 
 const FILTERS = [
   { id: "map", label: "Cette carte" },
@@ -643,33 +605,6 @@ const SoundRow = (props: {
     </li>
   );
 };
-
-/** La vidéo vient se poser ici (voir \`YouTubeWindow\`). */
-const VideoSlot = styled.div`
-  width: 320px;
-  max-width: 100%;
-  height: 200px;
-  border-radius: ${ds.radii.md};
-  background: #000;
-`;
-
-const VideoDrawer = styled.div`
-  margin-top: 8px;
-`;
-
-const VideoToggle = styled.button`
-  ${controlBase}
-  margin: 0 -10px;
-
-  > small {
-    font-size: 12px;
-    font-weight: 400;
-  }
-
-  &[aria-expanded="true"] {
-    margin-bottom: 6px;
-  }
-`;
 
 const Alert = styled.p`
   flex-basis: 100%;

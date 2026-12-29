@@ -17,8 +17,16 @@ import {
   localSound,
   videoDuration,
   videoError,
-  videoSlot,
 } from "./local-sound";
+import {
+  isVideoOpen,
+  keepOnScreen,
+  Place,
+  VIDEO_BAR_HEIGHT,
+  VIDEO_HEIGHT,
+  VIDEO_WIDTH,
+  videoPlace,
+} from "./video-window";
 import { getWeatherLayers, HeardWeather } from "./weather-sound";
 import { soundOutput_Query } from "./__generated__/soundOutput_Query.graphql";
 import { soundOutput_MapFragment$key } from "./__generated__/soundOutput_MapFragment.graphql";
@@ -39,6 +47,8 @@ const SoundQuery = graphql`
         itemId
         kind
         videoId
+        title
+        trackTitle
         status
         isLooping
         isPlaying
@@ -88,7 +98,7 @@ const getFileUrl = (id: string) => buildApiUrl(`/sounds/${id}`);
  * Fait sortir le son de cet écran, s'il en est chargé. Rien ne s'affiche, sauf
  * la demande d'un clic quand le navigateur retient le son. La musique de
  * YouTube arrive du serveur Navis, comme un fichier ; seul le MJ peut voir la
- * vidéo, muette, dans son panneau.
+ * vidéo, quand il la demande.
  */
 export const SoundOutput = (props: {
   screen: SoundScreen;
@@ -289,12 +299,12 @@ export const SoundOutput = (props: {
   }, [youTube, videoVolume]);
 
   // le plateau et les joueurs n'ont jamais de lecteur YouTube
-  const hasSlot = videoSlot.use() !== null;
+  const isOpen = isVideoOpen.use();
   const isVideoShown =
     props.screen === "dm" &&
     music?.videoId != null &&
     status !== "loading" &&
-    (hasSlot || isVideoHeard);
+    (isOpen || isVideoHeard);
   const setPlayer = React.useCallback((player: YouTubePlayer | null) => {
     if (!player) setIsVideoBlocked(false);
     setYouTube(player);
@@ -314,7 +324,12 @@ export const SoundOutput = (props: {
   return (
     <>
       {isVideoShown ? (
-        <YouTubeWindow onPlayer={setPlayer} onBlocked={setIsVideoBlocked} />
+        <YouTubeWindow
+          title={music?.trackTitle || music?.title || "Vidéo YouTube"}
+          isOpen={isOpen}
+          onPlayer={setPlayer}
+          onBlocked={setIsVideoBlocked}
+        />
       ) : null}
       {isWaiting ? (
         <Unlock type="button">
@@ -326,12 +341,77 @@ export const SoundOutput = (props: {
   );
 };
 
-/** YouTube demande un lecteur visible d'au moins 200 px de côté. */
+/** Suit la barre de la fenêtre ; la place n'est retenue qu'une fois lâchée. */
+const useWindowDrag = (frameRef: React.RefObject<HTMLElement>) => {
+  const [dragged, setDragged] = React.useState<Place | null>(null);
+  const gripRef = React.useRef<Place | null>(null);
+  const stop = () => {
+    gripRef.current = null;
+    setDragged(null);
+  };
+  return {
+    dragged,
+    handlers: {
+      onPointerDown: (ev: React.PointerEvent<HTMLElement>) => {
+        const frame = frameRef.current?.getBoundingClientRect();
+        if (!frame || ev.button !== 0) return;
+        gripRef.current = {
+          left: ev.clientX - frame.left,
+          top: ev.clientY - frame.top,
+        };
+        // sinon la vidéo avalerait la souris dès qu'elle passe dessus
+        ev.currentTarget.setPointerCapture(ev.pointerId);
+      },
+      onPointerMove: (ev: React.PointerEvent) => {
+        const grip = gripRef.current;
+        if (!grip) return;
+        setDragged({
+          left: ev.clientX - grip.left,
+          top: ev.clientY - grip.top,
+        });
+      },
+      onPointerUp: () => {
+        // un simple clic ne la déplace pas
+        const frame = frameRef.current?.getBoundingClientRect();
+        if (dragged && frame) {
+          videoPlace.set({ left: frame.left, top: frame.top });
+        }
+        stop();
+      },
+      onPointerCancel: stop,
+    },
+  };
+};
+
+const useScreenSize = () => {
+  const read = () => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  });
+  const [size, setSize] = React.useState(read);
+  React.useEffect(() => {
+    const listener = () => setSize(read());
+    window.addEventListener("resize", listener);
+    return () => window.removeEventListener("resize", listener);
+  }, []);
+  return size;
+};
+
+/**
+ * La vidéo, dans une fenêtre à déplacer. Cachée, elle reste en place sans se
+ * voir : c'est elle qui donne le son quand le serveur n'a pas la piste.
+ */
 const YouTubeWindow = (props: {
+  title: string;
+  isOpen: boolean;
   onPlayer: (player: YouTubePlayer | null) => void;
   onBlocked: (isBlocked: boolean) => void;
 }): React.ReactElement => {
-  const { onPlayer, onBlocked } = props;
+  const { title, isOpen, onPlayer, onBlocked } = props;
+  const frameRef = React.useRef<HTMLDivElement>(null);
+  const place = videoPlace.use();
+  const { dragged, handlers } = useWindowDrag(frameRef);
+  const screen = useScreenSize();
   const hostRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     if (!hostRef.current) return;
@@ -348,43 +428,37 @@ const YouTubeWindow = (props: {
     };
   }, [onPlayer, onBlocked]);
 
-  // déplacer une iframe dans la page la recharge : elle reste ici, et se pose
-  // seulement par-dessus l'emplacement que lui garde le panneau Son
-  const slot = videoSlot.use();
-  const [rect, setRect] = React.useState<DOMRect | null>(null);
-  React.useLayoutEffect(() => {
-    if (!slot) {
-      setRect(null);
-      return;
-    }
-    const measure = () => setRect(slot.getBoundingClientRect());
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(slot);
-    observer.observe(document.body);
-    // l'emplacement bouge quand ce qui l'entoure change de taille
-    if (slot.parentElement) observer.observe(slot.parentElement);
-    if (slot.offsetParent) observer.observe(slot.offsetParent);
-    return () => observer.disconnect();
-  }, [slot]);
-
+  const wanted = dragged ?? place;
   return (
     <VideoFrame
+      ref={frameRef}
       data-testid="youtube-window"
-      style={
-        rect
+      aria-hidden={!isOpen}
+      style={{
+        ...(wanted
           ? {
-              top: rect.top,
-              left: rect.left,
+              ...keepOnScreen(wanted, VIDEO_BAR_HEIGHT + VIDEO_HEIGHT, screen),
               bottom: "auto",
-              width: rect.width,
-              height: rect.height,
-              boxShadow: "none",
             }
-          : undefined
-      }
+          : null),
+        visibility: isOpen ? "visible" : "hidden",
+      }}
     >
-      <div ref={hostRef} />
+      <VideoBar>
+        <VideoGrip title={`${title} (glisser pour déplacer)`} {...handlers}>
+          <Icon.Move boxSize="14px" />
+          <span>{title}</span>
+        </VideoGrip>
+        <VideoClose
+          type="button"
+          aria-label="Cacher la vidéo"
+          title="Cacher la vidéo, sans couper le son"
+          onClick={() => isVideoOpen.set(false)}
+        >
+          <Icon.X boxSize="16px" />
+        </VideoClose>
+      </VideoBar>
+      <VideoHost ref={hostRef} />
     </VideoFrame>
   );
 };
@@ -395,16 +469,17 @@ const VideoFrame = styled.div`
   bottom: 112px;
   left: 96px;
   z-index: ${ds.zIndex.aside + 3};
-  width: 240px;
-  height: 200px;
+  display: flex;
+  flex-direction: column;
+  width: ${VIDEO_WIDTH}px;
   overflow: hidden;
   border-radius: ${ds.radii.md};
   background: #000;
   box-shadow: ${ds.shadows.md};
+`;
 
-  > div {
-    height: 100%;
-  }
+const VideoHost = styled.div`
+  height: ${VIDEO_HEIGHT}px;
 
   iframe {
     display: block;
@@ -412,6 +487,55 @@ const VideoFrame = styled.div`
     height: 100%;
     border: 0;
   }
+`;
+
+const VideoBar = styled.div`
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  height: ${VIDEO_BAR_HEIGHT}px;
+  padding-right: 2px;
+  background: ${ds.colors.surfaceHover};
+`;
+
+const VideoGrip = styled.div`
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 100%;
+  padding-left: 10px;
+  color: ${ds.colors.textPrimary};
+  font-family: ${ds.font.sans};
+  font-size: 12px;
+  font-weight: 500;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+
+  &:active {
+    cursor: grabbing;
+  }
+
+  > svg {
+    flex-shrink: 0;
+    color: ${ds.colors.textSecondary};
+  }
+
+  > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+`;
+
+const VideoClose = styled.button`
+  ${controlBase}
+  flex-shrink: 0;
+  justify-content: center;
+  width: 32px;
+  padding: 0;
 `;
 
 const appear = keyframes`

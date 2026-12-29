@@ -35,14 +35,16 @@ const mapMap = (map) => {
 };
 
 /**
- * Ce qu'un joueur a le droit de recevoir : ni les tokens cachés, ni les points
- * de vie des créatures, ni le détail du combat.
+ * Ce qu'un joueur a le droit de recevoir : ni les tokens et effets cachés, ni
+ * les points de vie des créatures, ni le détail du combat, ni le dossier où le
+ * MJ range la carte.
  */
 const mapForRole = (map, role) => {
   if (role === "DM" || !map) return mapMap(map);
-  const { combat, description, rooms, ...rest } = map;
+  const { combat, description, rooms, folder, preparedAt, ...rest } = map;
   return mapMap({
     ...rest,
+    effects: (map.effects || []).filter((effect) => effect.isVisibleForPlayers),
     tokens: (map.tokens || [])
       .filter((token) => token.isVisibleForPlayers)
       .map(({ hp, hpMax, ...token }) => token),

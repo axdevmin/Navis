@@ -8,15 +8,16 @@ import { useLiveQuery } from "../../hooks/use-live-query";
 import { useOnClickOutside } from "../../hooks/use-on-click-outside";
 import { BUILTIN_AMBIENCES } from "../../sound/builtin-sounds";
 import { describeNowPlaying, useNowPlaying } from "../../sound/now-playing";
-import { isWeatherQuiet } from "../../sound/local-sound";
+import { isWeatherQuiet, videoError } from "../../sound/local-sound";
+import { isVideoOpen } from "../../sound/video-window";
 import { OutputDevice } from "../../sound/output-device";
 import { VolumeSlider } from "../../sound/volume-slider";
 import { ToggleRow } from "../../token-inspector";
 import { AMBIENCE_VOLUME, isMoodPlaying } from "../../../server/sound-moods";
 import { useEffectRuns } from "./effect-progress";
 import { KeepMood, SoundMoods, TitleButton } from "./sound-moods";
-import { MusicLibrary, MutedVideo } from "./sound-library";
-import { HeardVideo, MusicNow, RunningSounds } from "./sound-now";
+import { MusicLibrary } from "./sound-library";
+import { MusicNow, RunningSounds } from "./sound-now";
 import { SoundPads } from "./sound-pads";
 import { Hint, Scroller, Segment, Segments } from "./sound-ui";
 import { useSoundChange } from "./use-sound-change";
@@ -134,6 +135,7 @@ export const SoundBar = (props: {
   const change = useSoundChange();
   const playing = useNowPlaying("dm");
   const isQuiet = isWeatherQuiet.use();
+  const hasVideoFailed = videoError.use() !== null;
   // suivis même volet fermé : rouvert, il montre ceux qui jouent encore
   const effectRuns = useEffectRuns(data?.soundState.effects);
   const { mapId, section, setSection } = props;
@@ -257,7 +259,7 @@ export const SoundBar = (props: {
       ? "son coupé"
       : music?.status === "loading" && music.isPlaying
       ? "préparation…"
-      : music?.status === "error" && !isVideoHeard
+      : music?.status === "error" && (!isVideoHeard || hasVideoFailed)
       ? "indisponible"
       : null;
 
@@ -330,9 +332,6 @@ export const SoundBar = (props: {
                       music={music}
                       change={change}
                     />
-                    {music?.videoId && !isVideoHeard ? (
-                      <MutedVideo status={music.status} output={state.output} />
-                    ) : null}
                   </div>
                 </Scroller>
               </>
@@ -349,10 +348,7 @@ export const SoundBar = (props: {
               />
             )}
           </Library>
-          <RunningSounds
-            running={running}
-            video={isVideoHeard ? <HeardVideo /> : null}
-          >
+          <RunningSounds running={running}>
             <KeepMood isEmpty={!heard.musicId && ambiences.length === 0}>
               <TitleButton
                 type="button"
@@ -429,6 +425,9 @@ export const SoundBar = (props: {
               </small>
             ) : null}
           </NowText>
+          {music?.videoId && music.status !== "loading" ? (
+            <VideoButton />
+          ) : null}
         </Now>
         <Output state={state} change={change} />
         {mixer.length > 0 ? (
@@ -436,6 +435,23 @@ export const SoundBar = (props: {
         ) : null}
       </Bar>
     </div>
+  );
+};
+
+/** Montre la vidéo YouTube, cachée le reste du temps : la musique suffit. */
+const VideoButton = () => {
+  const isOpen = isVideoOpen.use();
+  const label = isOpen ? "Cacher la vidéo" : "Voir la vidéo";
+  return (
+    <VideoToggle
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-pressed={isOpen}
+      onClick={() => isVideoOpen.set(!isOpen)}
+    >
+      <Icon.Video boxSize="16px" />
+    </VideoToggle>
   );
 };
 
@@ -665,6 +681,13 @@ const SquareButton = styled.button`
   width: 36px;
   height: 36px;
   padding: 0;
+`;
+
+const VideoToggle = styled(SquareButton)`
+  &[aria-pressed="true"] {
+    background: ${ds.colors.selected};
+    color: ${ds.colors.textPrimary};
+  }
 `;
 
 const PlayButton = styled(SquareButton)`

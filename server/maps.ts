@@ -491,7 +491,7 @@ const prepareCombat = (
   };
 };
 
-/** Le combat, avec les points de vie des tokens liés aux participants. */
+/** Le combat, avec les points de vie et états des tokens liés. */
 export const getCombatWithHitPoints = (map: {
   tokens: Array<any>;
   combat: CombatState;
@@ -507,6 +507,7 @@ export const getCombatWithHitPoints = (map: {
           hp: token.hp ?? null,
           hpMax: token.hpMax ?? null,
           showHpToPlayers: token.showHpToPlayers === true,
+          conditions: token.conditions ?? [],
         }
       : participant;
   }),
@@ -775,6 +776,81 @@ const getConditionsOf = (
     ? (map.tokens ?? []).find((token) => token.id === participant.tokenId)
         ?.conditions
     : undefined) ?? participant.conditions;
+
+/** Ceux dont personne d'autre, dans cette liste, ne porte le nom. */
+const byUniqueName = <T>(
+  items: ReadonlyArray<T>,
+  getName: (item: T) => string
+): Map<string, T> => {
+  const names = items.map((item) => normalizeCharacterName(getName(item)));
+  return new Map(
+    items.flatMap((item, index) => {
+      const name = names[index];
+      const isAlone = names.indexOf(name) === names.lastIndexOf(name);
+      return name !== "" && isAlone ? [[name, item] as const] : [];
+    })
+  );
+};
+
+/**
+ * Un participant sans token et un token libre du même nom sont le même
+ * personnage, dans quelque ordre qu'ils soient arrivés : reliés, ils n'ont
+ * qu'une jauge et qu'une liste d'états. Un nom porté deux fois ne relie
+ * personne.
+ */
+const linkByName = (map: {
+  tokens: Array<any>;
+  combat: CombatState;
+}): Pick<MapEntity, "tokens" | "combat"> => {
+  const { participants } = map.combat;
+  const taken = new Set(participants.map(({ tokenId }) => tokenId));
+  const freeTokens = byUniqueName(
+    (map.tokens ?? []).filter((token) => !taken.has(token.id)),
+    (token) => token.label ?? ""
+  );
+  const waiting = byUniqueName(
+    participants.filter(({ tokenId }) => tokenId === null),
+    ({ name }) => name
+  );
+  const participantByTokenId = new Map<string, CombatParticipantEntity>();
+  const tokenByParticipantId = new Map<string, any>();
+  waiting.forEach((participant, name) => {
+    const token = freeTokens.get(name);
+    if (!token) return;
+    participantByTokenId.set(token.id, participant);
+    tokenByParticipantId.set(participant.id, token);
+  });
+  if (tokenByParticipantId.size === 0) return map;
+  return {
+    tokens: map.tokens.map((token) => {
+      const participant = participantByTokenId.get(token.id);
+      if (!participant) return token;
+      const { hp, hpMax, showHpToPlayers, conditions, isDown } = participant;
+      return {
+        ...token,
+        // ceux du combat, s'il en a : ce sont les plus récents
+        ...(hpMax !== null ? { hp, hpMax, showHpToPlayers } : {}),
+        conditions: Array.from(
+          new Set([...(token.conditions ?? []), ...conditions])
+        ),
+        isAlive: token.isAlive !== false && !isDown,
+      };
+    }),
+    combat: {
+      ...map.combat,
+      participants: participants.map((participant) => {
+        const token = tokenByParticipantId.get(participant.id);
+        return token
+          ? {
+              ...participant,
+              tokenId: token.id,
+              isDown: participant.isDown || token.isAlive === false,
+            }
+          : participant;
+      }),
+    },
+  };
+};
 
 /** Un état retiré à la main n'a plus de durée. */
 const pruneTimers = (map: {
@@ -1550,17 +1626,33 @@ export class Maps {
           newTokens.push(token);
         }
 
-        const allTokens = [...map.tokens, ...newTokens];
+        // déjà dans le combat, il y retrouve sa place
+        const linked = linkByName({
+          tokens: [...map.tokens, ...newTokens],
+          combat: map.combat,
+        });
         // un héros posé arrive dans l'état où il est sur les autres cartes
-        const arrivals = new Set(newTokens.map((token) => token.id));
-        const synced = withHeroVitals(
-          { tokens: allTokens, combat: map.combat },
-          this._heroes
+        const arrivals = new Set<string>(newTokens.map((token) => token.id));
+        const synced = withHeroVitals(linked, this._heroes);
+        const allTokens = linked.tokens.map((token, index) =>
+          arrivals.has(token.id) ? synced.tokens[index] : token
         );
         await this._updateMapSettings(map, {
-          tokens: allTokens.map((token, index) =>
-            arrivals.has(token.id) ? synced.tokens[index] : token
-          ),
+          tokens: allTokens,
+          combat: {
+            ...linked.combat,
+            participants: linked.combat.participants.map((participant) =>
+              participant.tokenId !== null && arrivals.has(participant.tokenId)
+                ? {
+                    ...participant,
+                    isDown: isTokenDown(
+                      { tokens: allTokens },
+                      participant.tokenId
+                    ),
+                  }
+                : participant
+            ),
+          },
         });
 
         return {
@@ -1911,7 +2003,7 @@ export class Maps {
       const tokens = (map.tokens || []).filter(
         (token) => tokenIds.has(token.id) === false
       );
-      // sans son token, un participant garde ses points de vie
+      // sans son token, un participant garde ses points de vie et ses états
       const combat: CombatState = {
         ...map.combat,
         participants: getCombatWithHitPoints(map).participants.map(
@@ -1936,9 +2028,15 @@ export class Maps {
           throw new Error(`Map with id "${mapId}" not found.`);
         }
 
-        const newParticipants = participants.map((participant) =>
-          createParticipant(map, participant)
-        );
+        const { participants: newParticipants } = linkByName({
+          tokens: map.tokens,
+          combat: {
+            ...DEFAULT_COMBAT,
+            participants: participants.map((participant) =>
+              createParticipant(map, participant)
+            ),
+          },
+        }).combat;
         // les points de vie saisis au lancement vont sur les tokens
         const hitPointsByTokenId = new Map(
           newParticipants
@@ -2011,9 +2109,12 @@ export class Maps {
         ...arrivals
       );
 
-      const combat = startIfReady({
-        ...map.combat,
-        participants: gatherGroups(participants),
+      const { tokens, combat } = linkByName({
+        tokens: map.tokens,
+        combat: startIfReady({
+          ...map.combat,
+          participants: gatherGroups(participants),
+        }),
       });
       const known = new Map(
         arrivals.flatMap(({ name, hpMax }) => {
@@ -2025,8 +2126,8 @@ export class Maps {
       return await this._updateMapSettings(
         map,
         known.size > 0
-          ? withHeroVitals({ tokens: map.tokens, combat }, known)
-          : { combat }
+          ? withHeroVitals({ tokens, combat }, known)
+          : { tokens, combat }
       );
     });
   }

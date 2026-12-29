@@ -245,3 +245,76 @@ test("lancer une carte montre le brouillard enregistré, jamais un ancien", asyn
     RT.run(lib.launchMap({ mapId: map.id }), context("user"))
   ).rejects.toThrow();
 });
+
+test("un personnage du combat et son token se relient par leur nom", async () => {
+  const map = await createMap();
+  const token = (label: string) =>
+    map.tokens.find((token) => token.label === label);
+  const fighter = (name: string) =>
+    map.combat.participants.find((participant) => participant.name === name)!;
+  await maps.addTokens(map.id, [
+    { label: "Élya", hpMax: 30 },
+    { label: "Garde" },
+    { label: "Garde" },
+  ]);
+  await maps.updateToken(map.id, token("Élya").id, { conditions: ["burning"] });
+
+  // au lancement, puis en cours de combat, puis token posé après coup
+  await maps.combatStart(map.id, [participant("elya", "hero")]);
+  expect(fighter("elya").tokenId).toBe(token("Élya").id);
+  expect(token("Élya")).toMatchObject({ hpMax: 30, conditions: ["burning"] });
+
+  await maps.combatAddParticipant(map.id, participant("Garde", "enemy"));
+  // deux tokens portent ce nom : impossible de choisir
+  expect(fighter("Garde").tokenId).toBeNull();
+
+  await maps.combatAddParticipant(map.id, participant("Ogre", "enemy"));
+  await maps.combatUpdateParticipant(map.id, fighter("Ogre").id, {
+    hpMax: 50,
+    hp: 12,
+    conditions: ["frozen"],
+  });
+  await maps.addTokens(map.id, [{ label: "Ogre" }]);
+  expect(fighter("Ogre").tokenId).toBe(token("Ogre").id);
+  expect(token("Ogre")).toMatchObject({
+    hp: 12,
+    hpMax: 50,
+    conditions: ["frozen"],
+  });
+
+  // token retiré : le combat garde ses états, un nouveau token les reprend
+  await maps.updateToken(map.id, token("Ogre").id, {
+    conditions: ["frozen", "blinded"],
+    hp: 0,
+  });
+  await maps.removeTokensById(map.id, new Set([token("Ogre").id]));
+  expect(fighter("Ogre")).toMatchObject({
+    tokenId: null,
+    hp: 0,
+    isDown: true,
+    conditions: ["frozen", "blinded"],
+  });
+  await maps.addTokens(map.id, [{ label: "Ogre" }]);
+  expect(token("Ogre")).toMatchObject({
+    hp: 0,
+    hpMax: 50,
+    isAlive: false,
+    conditions: ["frozen", "blinded"],
+  });
+});
+
+test("quatre gobelins engagés, puis posés : chacun retrouve le sien", async () => {
+  const map = await createMap();
+  await maps.combatStart(map.id, [participant("Élya", "hero")]);
+  await maps.combatAddParticipant(map.id, participant("Gobelin", "enemy"), 4);
+  await maps.addTokens(map.id, [{ label: "Gobelin", copies: 4 }]);
+  const labels = map.combat.participants
+    .filter(({ faction }) => faction === "enemy")
+    .map(({ name, tokenId }) => [
+      name,
+      map.tokens.find((token) => token.id === tokenId)?.label,
+    ]);
+  expect(labels).toEqual(
+    [1, 2, 3, 4].map((i) => Array(2).fill(`Gobelin ${i}`))
+  );
+});

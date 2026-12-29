@@ -3075,8 +3075,6 @@ export const MapView = (props: {
     map.id,
   ]);
 
-  const cleanupMapImage = React.useRef<() => void>(() => {});
-
   const [isAnimating, setIsAnimating] = React.useState(true);
   const isPreview = React.useContext(PlayerPreviewContext) !== null;
 
@@ -3110,21 +3108,32 @@ export const MapView = (props: {
       return; // YouTube URL maps need no media loading
     }
 
-    const mapImageTask = loadImage(map.mapImageUrl);
+    let isDisposed = false;
+    let retryTimer: number | null = null;
+    let task: ReturnType<typeof loadImage> | null = null;
 
-    cleanupMapImage.current = () => {
-      mapImageTask.cancel();
+    const load = () => {
+      task = loadImage(map.mapImageUrl);
+      task.promise.then(
+        (image) => {
+          if (!isDisposed) setMapImage(image);
+        },
+        (err) => {
+          if (isDisposed) return;
+          console.error(err);
+          // une coupure passagère : sans nouvel essai, le plateau attendrait
+          // cette carte jusqu'à ce qu'on recharge la page
+          retryTimer = window.setTimeout(load, 3000);
+        }
+      );
     };
+    load();
 
-    mapImageTask.promise
-      .then((mapImage) => {
-        setMapImage(mapImage);
-      })
-      .catch((err) => {
-        console.error(err);
-      });
-
-    return () => cleanupMapImage.current();
+    return () => {
+      isDisposed = true;
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      task?.cancel();
+    };
   }, [map.mapImageUrl, map.mediaType]);
 
   // Attach GIF img to the DOM so the browser animates it; detach on cleanup or pause.

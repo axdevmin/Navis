@@ -8,7 +8,11 @@ import { controlBase, floatingSurface } from "./ui";
 import { getFactionMeta } from "./dm-area/combat/combat-faction";
 import { HitPointsBar } from "./hit-points";
 import { getStanding, getTurnName, groupTurns } from "./combat-groups";
-import { ConditionIcon, resolveConditions } from "./token-conditions";
+import {
+  ConditionIcon,
+  TokenCondition,
+  resolveConditions,
+} from "./token-conditions";
 import * as Icon from "./feather-icons";
 import { combatStrip_MapFragment$key } from "./__generated__/combatStrip_MapFragment.graphql";
 
@@ -234,10 +238,10 @@ const EntryName = styled.span<{ size: Size; isList: boolean }>`
   display: flex;
   align-items: center;
   gap: 6px;
-  max-width: ${(p) =>
-    p.isList ? "none" : p.size === "large" ? "220px" : "120px"};
 
-  > span {
+  > span:first-of-type {
+    max-width: ${(p) =>
+      p.isList ? "none" : p.size === "large" ? "200px" : "100px"};
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -252,16 +256,70 @@ const EntryName = styled.span<{ size: Size; isList: boolean }>`
   }
 `;
 
-const Badge = styled.span`
-  position: absolute;
-  right: -4px;
-  bottom: -3px;
+/** En bande, la place manque : au-delà, on compte. */
+const MAX_BADGES_IN_STRIP = 3;
+
+const Badges = styled.span<{ size: Size; isList: boolean }>`
   display: flex;
+  flex-wrap: ${(p) => (p.isList ? "wrap" : "nowrap")};
   align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  box-shadow: 0 0 0 1.5px ${ds.colors.surface};
+  flex-shrink: 0;
+  gap: ${(p) => (p.size === "large" ? "4px" : "3px")};
+
+  > span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: ${(p) => (p.size === "large" ? "22px" : "15px")};
+    height: ${(p) => (p.size === "large" ? "22px" : "15px")};
+    border-radius: 50%;
+  }
+
+  > small {
+    font-size: ${(p) => (p.size === "large" ? "15px" : "11px")};
+    font-weight: 600;
+    color: ${ds.colors.textSecondary};
+    font-variant-numeric: tabular-nums;
+  }
 `;
+
+/** Tous les états d'un tour, les mêmes que sur son token. */
+const ConditionBadges = (props: {
+  conditions: ReadonlyArray<TokenCondition>;
+  size: Size;
+  isList: boolean;
+}): React.ReactElement | null => {
+  const { conditions, size, isList } = props;
+  if (conditions.length === 0) return null;
+  const visible = isList
+    ? conditions
+    : conditions.slice(0, MAX_BADGES_IN_STRIP);
+  const hidden = conditions.slice(visible.length);
+  return (
+    <Badges size={size} isList={isList}>
+      {visible.map((condition) => (
+        <span
+          key={condition.id}
+          role="img"
+          title={condition.label}
+          aria-label={condition.label}
+          style={{ background: condition.color }}
+        >
+          <ConditionIcon
+            condition={condition}
+            size={size === "large" ? 16 : 11}
+            color="#141416"
+          />
+        </span>
+      ))}
+      {hidden.length > 0 ? (
+        <small title={hidden.map(({ label }) => label).join(", ")}>
+          +{hidden.length}
+        </small>
+      ) : null}
+    </Badges>
+  );
+};
 
 /** Garde le participant dont c'est le tour au milieu de la bande. */
 const useScrollToCurrent = (key: string) => {
@@ -394,7 +452,7 @@ export const CombatStrip = (props: {
             ({ id }) => id === combat.currentParticipantId
           );
           const token = lead.tokenId ? tokensById.get(lead.tokenId) : undefined;
-          const [condition] = resolveConditions(
+          const conditions = resolveConditions(
             standing.flatMap(
               (member) =>
                 (member.tokenId
@@ -404,12 +462,18 @@ export const CombatStrip = (props: {
           );
           const imageUrl =
             token?.tokenImage?.url ?? token?.imageUrl ?? lead.imageUrl;
-          const badgeSize = size === "large" ? 20 : 14;
           // la barre d'un groupe : ce qui reste à tous ses membres
           const withHitPoints = members.filter(
             (member) => member.hp != null && member.hpMax != null
           );
           const isDown = members.every((member) => member.isDown);
+          const badges = (
+            <ConditionBadges
+              conditions={conditions}
+              size={size}
+              isList={isList}
+            />
+          );
           return (
             <li key={members[0].id}>
               <Entry
@@ -438,22 +502,6 @@ export const CombatStrip = (props: {
                     lead.name.trim().charAt(0).toUpperCase() ||
                     getFactionMeta(lead.faction).emoji
                   )}
-                  {condition ? (
-                    <Badge
-                      title={condition.label}
-                      style={{
-                        width: badgeSize,
-                        height: badgeSize,
-                        background: condition.color,
-                      }}
-                    >
-                      <ConditionIcon
-                        condition={condition}
-                        size={badgeSize - 4}
-                        color="#141416"
-                      />
-                    </Badge>
-                  ) : null}
                 </Portrait>
                 <EntryText>
                   <EntryName size={size} isList={isList}>
@@ -468,6 +516,7 @@ export const CombatStrip = (props: {
                     {props.showInitiative && !lead.isVisibleForPlayers ? (
                       <Icon.EyeOff boxSize="12px" />
                     ) : null}
+                    {isList ? null : badges}
                     {lead.isInitiativePending ? (
                       <small title="Initiative attendue">?</small>
                     ) : props.showInitiative ? (
@@ -483,6 +532,7 @@ export const CombatStrip = (props: {
                       height={size === "large" ? 6 : 3}
                     />
                   ) : null}
+                  {isList ? badges : null}
                 </EntryText>
               </Entry>
             </li>
