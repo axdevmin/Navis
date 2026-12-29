@@ -64,6 +64,11 @@ export class SoundEngine {
   private buses: Record<Channel, GainNode>;
   private weather = new Map<string, Playing>();
   private ambiences = new Map<string, Playing>();
+  /** Les bruitages qui n'ont pas fini, par numéro. */
+  private effects = new Map<
+    number,
+    { output: GainNode; stop: (at: number) => void }
+  >();
   private music: {
     key: string;
     element: HTMLAudioElement;
@@ -255,30 +260,64 @@ export class SoundEngine {
   playEffect(sound: string, number: number, isDucking: boolean) {
     // sans geste, les effets s'entasseraient et partiraient tous d'un coup
     if (this.isBlocked) return;
+    const output = this.ctx.createGain();
+    output.connect(this.buses.effects);
+    const onEnd = () => {
+      output.disconnect();
+      this.effects.delete(number);
+    };
     const builtin = BUILTIN_EFFECTS.find(({ id }) => id === sound);
     if (builtin) {
-      builtin.play(this.buses.effects, number);
+      const stop = builtin.play(output, number, onEnd);
+      this.effects.set(number, { output, stop });
       if (isDucking) this.duck(builtin.seconds);
       return;
     }
     const element = this.createElement(sound);
-    const source = this.ctx.createMediaElementSource(element);
-    source.connect(this.buses.effects);
-    element.onended = () => source.disconnect();
+    this.ctx.createMediaElementSource(element).connect(output);
+    this.effects.set(number, {
+      output,
+      stop: (at) =>
+        window.setTimeout(() => {
+          element.pause();
+          onEnd();
+        }, Math.max(0, at - this.ctx.currentTime) * 1000),
+    });
+    element.onended = onEnd;
     element.onloadedmetadata = () => {
-      if (isDucking) this.duck(Math.min(element.duration, 20));
+      // déjà arrêté : la musique est remontée
+      if (isDucking && this.effects.has(number)) {
+        this.duck(Math.min(element.duration, 20));
+      }
     };
     element.play().catch(console.error);
   }
 
+  /** Le coupe en douceur ; sans effet s'il est déjà fini. */
+  stopEffect(number: number) {
+    const effect = this.effects.get(number);
+    if (!effect) return;
+    this.effects.delete(number);
+    const at = this.ctx.currentTime;
+    effect.output.gain.setTargetAtTime(0, at, 0.06);
+    effect.stop(at + 0.4);
+    if (this.effects.size === 0) this.unduck();
+  }
+
+  private setDuck(factor: number) {
+    this.musicDuck.gain.setTargetAtTime(factor, this.ctx.currentTime, 0.15);
+    this.onDuck(factor);
+  }
+
   private duck(seconds: number) {
-    const set = (factor: number) => {
-      this.musicDuck.gain.setTargetAtTime(factor, this.ctx.currentTime, 0.15);
-      this.onDuck(factor);
-    };
-    set(DUCKED);
+    this.setDuck(DUCKED);
     window.clearTimeout(this.duckTimer);
-    this.duckTimer = window.setTimeout(() => set(1), seconds * 700);
+    this.duckTimer = window.setTimeout(() => this.setDuck(1), seconds * 700);
+  }
+
+  private unduck() {
+    window.clearTimeout(this.duckTimer);
+    this.setDuck(1);
   }
 
   /** `key` change quand la musique doit repartir de `position`. */
@@ -344,6 +383,7 @@ export class SoundEngine {
     [this.weather, this.ambiences].forEach((voices) =>
       voices.forEach(({ voice }) => voice.stop())
     );
+    this.effects.forEach(({ stop }) => stop(0));
     this.ctx.onstatechange = null;
     this.ctx.close().catch(console.error);
   }

@@ -47,6 +47,7 @@ const SoundQuery = graphql`
       effects {
         number
         sound
+        isStopped
       }
       mixer {
         name
@@ -221,11 +222,14 @@ export const SoundOutput = (props: {
     // à l'ouverture de la page, on ne rejoue pas ceux d'avant
     if (last !== null) {
       effects
-        .filter(({ number }) => number > last)
+        .filter(({ number, isStopped }) => number > last && !isStopped)
         .forEach(({ sound, number }) =>
           engineRef.current?.playEffect(sound, number, isDucking)
         );
     }
+    effects
+      .filter(({ isStopped }) => isStopped)
+      .forEach(({ number }) => engineRef.current?.stopEffect(number));
     // sans garder l'ancien maximum : une sauvegarde restaurée repart plus bas
     lastEffectRef.current = Math.max(0, ...effects.map((it) => it.number));
   }, [effects, isDucking, isActive]);

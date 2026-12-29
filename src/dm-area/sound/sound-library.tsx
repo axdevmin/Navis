@@ -18,7 +18,13 @@ import { videoError, useVideoSlot } from "../../sound/local-sound";
 import { parseYouTubeLink } from "../../../server/youtube-links";
 import { getServerMessage } from "../../server-message";
 import { formatDuration } from "./format-duration";
-import { EffectProgress, EffectRun, EffectRuns } from "./effect-progress";
+import {
+  canStop,
+  EffectProgress,
+  EffectRun,
+  EffectRuns,
+} from "./effect-progress";
+import { FoldSection } from "./fold-section";
 import { Hint, Segment, Segments } from "./sound-ui";
 import { useSoundChange } from "./use-sound-change";
 import { soundBar_Query } from "./__generated__/soundBar_Query.graphql";
@@ -349,12 +355,18 @@ export const OwnSounds = (props: {
   isOn?: (id: string) => boolean;
   runs?: EffectRuns;
   onPress: (id: string) => void;
+  onStop?: (id: string) => void;
 }) => (
-  <>
-    <SectionTitle>
-      Mes sons
-      <ImportButton usage={props.usage} />
-    </SectionTitle>
+  <FoldSection
+    id={`${props.usage}-own`}
+    title="Mes sons"
+    isOpenAtFirst
+    content={props.items.map(({ title }) => title)}
+    playing={props.items
+      .filter(({ id }) => props.isOn?.(id) || props.runs?.has(id))
+      .map(({ title }) => title)}
+    action={<ImportButton usage={props.usage} />}
+  >
     {props.items.length === 0 ? (
       <Hint>
         Vos propres fichiers audio apparaîtront ici : « Fichier » en ajoute.
@@ -381,12 +393,13 @@ export const OwnSounds = (props: {
                 }
                 actionLabel={isOn ? "Arrêter" : "Jouer"}
                 onPress={() => props.onPress(item.id)}
+                onStop={() => props.onStop?.(item.id)}
               />
             );
           })}
       </List>
     )}
-  </>
+  </FoldSection>
 );
 
 const KIND_LABELS: Record<string, string> = {
@@ -404,6 +417,7 @@ const SoundRow = (props: {
   icon: React.ReactNode;
   actionLabel: string;
   onPress: () => Promise<unknown> | void;
+  onStop?: () => void;
   /** Le titre qui joue, si c'est cette playlist. */
   currentVideoId?: string | null;
   onPlayTrack?: (videoId: string) => void;
@@ -466,6 +480,16 @@ const SoundRow = (props: {
             ) : null}
           </span>
         </RowMain>
+        {props.run && canStop(props.run) ? (
+          <RowButton
+            type="button"
+            title="Arrêter"
+            aria-label={`Arrêter : ${item.title}`}
+            onClick={props.onStop}
+          >
+            <Icon.X boxSize="16px" />
+          </RowButton>
+        ) : null}
         {isPlaylist ? (
           <RowButton
             type="button"
@@ -721,14 +745,6 @@ const ImportTrigger = styled.button`
   margin-left: auto;
   padding: 0 8px;
   gap: 5px;
-`;
-
-const SectionTitle = styled.div`
-  display: flex;
-  align-items: center;
-  margin-bottom: 6px;
-  color: ${ds.colors.textSecondary};
-  font-weight: 600;
 `;
 
 const List = styled.ul`

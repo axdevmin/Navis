@@ -11,7 +11,8 @@ import {
   EffectGroup,
 } from "../../sound/builtin-sounds";
 import { matchesSearch } from "../library/matches-search";
-import { EffectProgress, EffectRuns } from "./effect-progress";
+import { canStop, EffectProgress, EffectRuns } from "./effect-progress";
+import { FoldSection } from "./fold-section";
 import { OwnSounds } from "./sound-library";
 import { Hint, Scroller } from "./sound-ui";
 import { soundBar_Query } from "./__generated__/soundBar_Query.graphql";
@@ -22,7 +23,7 @@ type Item = soundBar_Query["response"]["soundLibrary"][number];
 const AMBIENCE_GROUPS: ReadonlyArray<{ id: AmbienceGroup; label: string }> = [
   { id: "nature", label: "Nature et météo" },
   { id: "place", label: "Lieux" },
-  { id: "people", label: "Voix et foule" },
+  { id: "people", label: "Voix" },
   { id: "tension", label: "Tension" },
 ];
 
@@ -32,7 +33,7 @@ const EFFECT_GROUPS: ReadonlyArray<{ id: EffectGroup; label: string }> = [
   { id: "creature", label: "Créatures" },
   { id: "explore", label: "Exploration" },
   { id: "drama", label: "Coups de théâtre" },
-  { id: "people", label: "Voix et foule" },
+  { id: "people", label: "Voix" },
 ];
 
 type PadSound = {
@@ -43,23 +44,8 @@ type PadSound = {
 };
 
 /**
- * Le volet change de hauteur avec ce qui joue : la liste défile d'autant, et
- * le bouton suivant reste sous le pointeur.
- */
-const useSteadyScroll = (ref: React.RefObject<HTMLElement>) => {
-  const topRef = React.useRef<number | null>(null);
-  React.useLayoutEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const { top } = element.getBoundingClientRect();
-    if (topRef.current !== null) element.scrollTop += top - topRef.current;
-    topRef.current = top;
-  });
-};
-
-/**
- * Tous les sons d'une sorte, d'un seul tenant : rien n'est caché derrière un
- * onglet, et quelques lettres suffisent à en retrouver un.
+ * Tous les sons d'une sorte, par parties que l'on replie ; quelques lettres
+ * suffisent à en retrouver un, repliés ou non.
  */
 export const SoundPads = (props: {
   usage: "ambience" | "effect";
@@ -71,15 +57,13 @@ export const SoundPads = (props: {
   /** Les bruitages qui n'ont pas fini. */
   runs?: EffectRuns;
   onPress: (sound: string) => void;
+  /** Couper un bruitage avant sa fin. */
+  onStop?: (sound: string) => void;
   /** Avant les sons, tant qu'on ne cherche rien. */
   children?: React.ReactNode;
 }): React.ReactElement => {
   const { usage, items, isOn, runs, onPress } = props;
   const [search, setSearch] = React.useState("");
-  const listRef = React.useRef<HTMLDivElement>(null);
-  useSteadyScroll(listRef);
-  /** Celle d'avant la recherche : le champ ne descend pas pendant la frappe. */
-  const [height, setHeight] = React.useState(0);
   const groups = usage === "ambience" ? AMBIENCE_GROUPS : EFFECT_GROUPS;
   const sounds: ReadonlyArray<PadSound> =
     usage === "ambience" ? BUILTIN_AMBIENCES : BUILTIN_EFFECTS;
@@ -89,16 +73,27 @@ export const SoundPads = (props: {
       {pads.map(({ id, label }) => {
         const run = runs?.get(id);
         return (
-          <Pad
-            key={id}
-            type="button"
-            title={label}
-            aria-pressed={isOn?.(id)}
-            onClick={() => onPress(id)}
-          >
-            {run ? <EffectProgress key={run.number} run={run} /> : null}
-            <span>{label}</span>
-          </Pad>
+          <Slot key={id}>
+            <Pad
+              type="button"
+              title={label}
+              aria-pressed={isOn?.(id)}
+              onClick={() => onPress(id)}
+            >
+              {run ? <EffectProgress key={run.number} run={run} /> : null}
+              <span>{label}</span>
+            </Pad>
+            {run && canStop(run) ? (
+              <StopButton
+                type="button"
+                title={`Arrêter : ${label}`}
+                aria-label={`Arrêter : ${label}`}
+                onClick={() => props.onStop?.(id)}
+              >
+                <Icon.X boxSize="14px" />
+              </StopButton>
+            ) : null}
+          </Slot>
         );
       })}
     </Pads>
@@ -149,19 +144,13 @@ export const SoundPads = (props: {
               ? "Chercher une ambiance"
               : "Chercher un bruitage"
           }
-          onChange={(ev) => {
-            if (!isSearching) setHeight(listRef.current?.offsetHeight ?? 0);
-            setSearch(ev.target.value);
-          }}
+          onChange={(ev) => setSearch(ev.target.value)}
           onKeyDown={(ev) => {
             if (ev.key === "Enter" && found.length > 0) onPress(found[0].id);
           }}
         />
       </SearchField>
-      <Scroller
-        ref={listRef}
-        style={isSearching ? { flexBasis: height } : undefined}
-      >
+      <Scroller>
         {isSearching ? (
           found.length > 0 ? (
             <section aria-label="Sons trouvés">
@@ -179,14 +168,26 @@ export const SoundPads = (props: {
                 ? "Une ambiance tourne en fond jusqu'à ce que vous l'arrêtiez ; plusieurs se superposent."
                 : "Un bruitage se joue une fois ; son bouton se remplit jusqu'à la fin du son."}
             </Hint>
-            {props.children}
-            {groups.map(({ id: group, label: title }) => (
-              <section key={group} aria-label={title}>
-                <GroupTitle>{title}</GroupTitle>
-                {renderPads(sounds.filter((it) => it.group === group))}
-              </section>
-            ))}
             <div>
+              {props.children}
+              {groups.map(({ id: group, label: title }) => {
+                const pads = sounds.filter((it) => it.group === group);
+                return (
+                  <FoldSection
+                    key={group}
+                    id={`${usage}-${group}`}
+                    title={title}
+                    // un bruitage se lance dans l'instant : rien à déplier
+                    isOpenAtFirst={usage === "effect"}
+                    content={pads.map(({ label }) => label)}
+                    playing={pads
+                      .filter(({ id }) => isOn?.(id) || runs?.has(id))
+                      .map(({ label }) => label)}
+                  >
+                    {renderPads(pads)}
+                  </FoldSection>
+                );
+              })}
               <OwnSounds
                 usage={usage}
                 mapId={props.mapId}
@@ -194,6 +195,7 @@ export const SoundPads = (props: {
                 isOn={isOn}
                 runs={runs}
                 onPress={onPress}
+                onStop={props.onStop}
               />
             </div>
           </>
@@ -202,13 +204,6 @@ export const SoundPads = (props: {
     </>
   );
 };
-
-const GroupTitle = styled.h3`
-  margin: 0 0 6px;
-  color: ${ds.colors.textSecondary};
-  font-size: 13px;
-  font-weight: 600;
-`;
 
 const SearchField = styled.div`
   position: relative;
@@ -239,10 +234,32 @@ const Pads = styled.div`
   }
 `;
 
+const STOP_WIDTH = 28;
+
+const Slot = styled.div`
+  position: relative;
+  min-width: 0;
+  border-radius: ${ds.radii.md};
+`;
+
+/** Par-dessus le bouton : relancer le son reste possible à côté. */
+const StopButton = styled.button`
+  ${controlBase}
+  position: absolute;
+  top: 0;
+  right: 0;
+  justify-content: center;
+  width: ${STOP_WIDTH}px;
+  height: 100%;
+  padding: 0;
+  color: ${ds.colors.textPrimary};
+`;
+
 const Pad = styled.button`
   ${controlBase}
   position: relative;
   justify-content: center;
+  width: 100%;
   min-width: 0;
   height: 38px;
   overflow: hidden;
@@ -265,6 +282,11 @@ const Pad = styled.button`
 
   &:active {
     background: ${ds.colors.surfaceActive};
+  }
+
+  /* le nom reste centré, et laisse la croix à découvert */
+  &:not(:last-child) > span {
+    max-width: calc(100% - ${2 * STOP_WIDTH - 8}px);
   }
 
   &[aria-pressed="true"] {

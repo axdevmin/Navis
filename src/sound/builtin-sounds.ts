@@ -84,7 +84,12 @@ type BuiltinEffect = {
   /** Les prises enregistrées. */
   takes: ReadonlyArray<string>;
   /** `number` : le combientième effet de la table. */
-  play: (output: AudioNode, number: number) => void;
+  /** Rend de quoi l'arrêter avant sa fin, à l'instant donné. */
+  play: (
+    output: AudioNode,
+    number: number,
+    onEnd: () => void
+  ) => (at: number) => void;
 };
 
 const takesOf = (id: string, count: number) =>
@@ -109,7 +114,7 @@ const shot = (
     words,
     seconds,
     takes,
-    play: (output, number) => playTake(output, takes, number),
+    play: (output, number, onEnd) => playTake(output, takes, number, onEnd),
   };
 };
 

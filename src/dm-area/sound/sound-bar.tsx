@@ -57,6 +57,7 @@ const Query = graphql`
       effects {
         number
         sound
+        isStopped
       }
       music {
         itemId
@@ -269,6 +270,7 @@ export const SoundBar = (props: {
           id="sound-sheet"
           aria-label={SECTIONS.find(({ id }) => id === section)!.label}
           ref={measureSheet}
+          data-is-tall={section !== "music"}
           data-is-playing={running.length > 0}
           data-is-stacked={sheetWidth < MIN_SIDE_BY_SIDE}
         >
@@ -325,6 +327,7 @@ export const SoundBar = (props: {
                 items={ofUsage("effect")}
                 runs={effectRuns}
                 onPress={(effect) => change({ effect })}
+                onStop={(stopEffect) => change({ stopEffect })}
               />
             )}
           </Library>
@@ -789,6 +792,11 @@ const Sheet = styled.section`
   color: ${ds.colors.textPrimary};
   font-family: ${ds.font.sans};
   font-size: 13px;
+
+  /* hauteur fixe : replier une partie ne déplace pas les autres */
+  &[data-is-tall="true"] {
+    height: 620px;
+  }
 
   /* « En cours » s'ajoute à droite : les sons, eux, ne bougent pas */
   &[data-is-playing="true"] {

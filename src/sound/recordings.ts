@@ -156,23 +156,37 @@ export const pickTake = (
   number: number
 ): string => names[number % names.length];
 
+/** `onEnd` : fini, arrêté ou jamais parti. Rend de quoi l'arrêter à `at`. */
 export const playTake = (
   output: AudioNode,
   names: ReadonlyArray<string>,
-  number: number
-) => {
+  number: number,
+  onEnd: () => void
+): ((at: number) => void) => {
   const ctx = output.context;
   const askedAt = Date.now();
+  let source: AudioBufferSourceNode | null = null;
+  let isStopped = false;
   loadTake(pickTake(names, number))
     // décoder vide le tampon reçu : on en garde l'original
     .then((data) => ctx.decodeAudioData(data.slice(0)))
     .then((buffer) => {
-      if (Date.now() - askedAt > LATEST_EFFECT_MS) return;
-      const source = ctx.createBufferSource();
+      if (isStopped || Date.now() - askedAt > LATEST_EFFECT_MS) {
+        onEnd();
+        return;
+      }
+      source = ctx.createBufferSource();
       source.buffer = buffer;
       source.connect(output);
-      source.onended = () => source.disconnect();
+      source.onended = onEnd;
       source.start();
     })
-    .catch(console.error);
+    .catch((error) => {
+      console.error(error);
+      onEnd();
+    });
+  return (at) => {
+    isStopped = true;
+    source?.stop(at);
+  };
 };

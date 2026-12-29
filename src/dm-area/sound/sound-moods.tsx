@@ -13,6 +13,7 @@ import {
   isMoodPlaying,
   MAX_MOOD_NAME_LENGTH,
 } from "../../../server/sound-moods";
+import { FoldSection } from "./fold-section";
 import type { useSoundChange } from "./use-sound-change";
 import { soundMoods_SaveMutation } from "./__generated__/soundMoods_SaveMutation.graphql";
 import { soundMoods_DeleteMutation } from "./__generated__/soundMoods_DeleteMutation.graphql";
@@ -134,10 +135,15 @@ export const SoundMoods = (props: {
   const isSilent = heard.musicId === null && heard.ambiences.length === 0;
 
   return (
-    <section aria-label="Ambiances prêtes">
-      {dialog}
-      <Title>
-        <span>Ambiances prêtes</span>
+    <FoldSection
+      id="moods"
+      title="Ambiances prêtes"
+      isOpenAtFirst
+      content={props.moods.map(({ name }) => name)}
+      playing={props.moods
+        .filter((mood) => isMoodPlaying(mood, heard))
+        .map(({ name }) => name)}
+      action={
         <TitleButton
           type="button"
           aria-pressed={isEditing}
@@ -145,7 +151,9 @@ export const SoundMoods = (props: {
         >
           {isEditing ? "Terminé" : "Modifier"}
         </TitleButton>
-      </Title>
+      }
+    >
+      {dialog}
       {isEditing ? (
         <EditList>
           {props.moods.map((mood) => (
@@ -231,18 +239,9 @@ export const SoundMoods = (props: {
           })}
         </Grid>
       )}
-    </section>
+    </FoldSection>
   );
 };
-
-const Title = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 4px;
-  color: ${ds.colors.textSecondary};
-  font-weight: 600;
-`;
 
 export const TitleButton = styled.button`
   ${controlBase}

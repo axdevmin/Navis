@@ -52,6 +52,13 @@ export type Mixer = Record<MixerChannel, { volume: number; isMuted: boolean }>;
 export const SOUND_OUTPUTS = ["dm", "board", "players"] as const;
 export type SoundOutput = typeof SOUND_OUTPUTS[number];
 
+export type PlayedEffect = {
+  id: number;
+  sound: string;
+  /** Coupé avant sa fin : l'écran qui le joue l'arrête. */
+  isStopped?: boolean;
+};
+
 export type SoundState = {
   music: {
     itemId: string;
@@ -73,7 +80,7 @@ export type SoundState = {
   /** Le volume choisi pour un son, retrouvé quand on le relance. */
   ambienceVolumes: Record<string, number>;
   /** Les derniers sons brefs, du plus ancien au plus récent. */
-  effects: Array<{ id: number; sound: string }>;
+  effects: Array<PlayedEffect>;
   /** Numéro du dernier son bref ; ne redescend pas si on en supprime un. */
   lastEffectId: number;
   isWeatherOn: boolean;
@@ -123,7 +130,15 @@ export const MAX_SOUND_BYTES = 60 * 1024 * 1024;
 /** Au-delà, la séance est finie : rouvrir Navis ne doit pas relancer le son. */
 const FORGOTTEN_AFTER_MS = 8 * 60 * 60 * 1000;
 const MAX_AMBIENCES = 8;
-const KEPT_EFFECTS = 6;
+/** Assez pour arrêter un long bruitage après en avoir lancé bien d'autres. */
+const KEPT_EFFECTS = 30;
+/** Tous, ou seulement ceux de ce son. */
+const stopEffects = (effects: ReadonlyArray<PlayedEffect>, sound?: string) =>
+  effects.map((effect) =>
+    sound === undefined || effect.sound === sound
+      ? { ...effect, isStopped: true }
+      : effect
+  );
 /** Passé ce début, « précédent » reprend le titre au lieu d'en changer. */
 const RESTART_AFTER_SECONDS = 5;
 /** Vidéos retirées à la suite avant de renoncer à une playlist. */
@@ -156,7 +171,9 @@ export type SoundChange = {
   /** Une ambiance prête remplace les ambiances en cours, ou s'arrête. */
   mood?: { id: string; isOn: boolean };
   effect?: string;
-  /** Couper musique, ambiances et météo d'un coup. */
+  /** Coupe ce bruitage, lancé une ou plusieurs fois. */
+  stopEffect?: string;
+  /** Couper musique, ambiances, bruitages et météo d'un coup. */
   silence?: boolean;
   isWeatherOn?: boolean;
   isDucking?: boolean;
@@ -782,6 +799,7 @@ export class Sounds {
     }
     if (change.stop || change.silence) next.music = null;
     if (change.silence) {
+      next.effects = stopEffects(next.effects);
       next.ambiences = [];
       next.isWeatherOn = false;
     }
@@ -842,6 +860,9 @@ export class Sounds {
         }
       }
     }
+    if (change.stopEffect !== undefined) {
+      next.effects = stopEffects(next.effects, change.stopEffect);
+    }
     if (change.effect !== undefined) {
       this.checkSound(change.effect, "effect");
       next.lastEffectId++;
@@ -857,6 +878,8 @@ export class Sounds {
     }
     if (change.output && change.output !== next.output) {
       next.output = change.output;
+      // l'écran d'avant se tait, le nouveau ne les reprend pas
+      next.effects = stopEffects(next.effects);
       // les écrans qui prennent le relais repartent d'où l'on en est
       next.musicRevision++;
     }

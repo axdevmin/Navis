@@ -920,6 +920,11 @@ type SoundVolume {
 type PlayedEffect {
   number: Int!
   sound: String!
+
+  """
+  Coupé par le MJ avant sa fin.
+  """
+  isStopped: Boolean!
 }
 
 enum SoundOutput {
@@ -1806,6 +1811,7 @@ input SoundChangeInput {
   ambienceVolume: SoundVolumeInput
   mood: SoundMoodInput
   effect: String
+  stopEffect: String
   silence: Boolean
   isWeatherOn: Boolean
   isDucking: Boolean

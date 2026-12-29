@@ -12,6 +12,7 @@ import {
   SoundOutput,
   Sounds,
   SoundUsage,
+  PlayedEffect,
 } from "../../sounds";
 import { AMBIENCE_VOLUME, SoundMood } from "../../sound-moods";
 import type { Track } from "../../youtube-audio";
@@ -186,11 +187,17 @@ const GraphQLMusicType = t.objectType<PlayingMusic>({
   ],
 });
 
-const GraphQLPlayedEffectType = t.objectType<{ id: number; sound: string }>({
+const GraphQLPlayedEffectType = t.objectType<PlayedEffect>({
   name: "PlayedEffect",
   fields: () => [
     t.field({ name: "number", type: t.NonNull(t.Int), resolve: (e) => e.id }),
     t.field({ name: "sound", type: t.NonNull(t.String) }),
+    t.field({
+      name: "isStopped",
+      description: "Coupé par le MJ avant sa fin.",
+      type: t.NonNull(t.Boolean),
+      resolve: ({ isStopped }) => isStopped === true,
+    }),
   ],
 });
 
@@ -409,6 +416,7 @@ export const mutationFields = [
               ambienceVolume: { type: GraphQLSoundVolumeInput },
               mood: { type: GraphQLSoundMoodInput },
               effect: { type: t.String },
+              stopEffect: { type: t.String },
               silence: { type: t.Boolean },
               isWeatherOn: { type: t.Boolean },
               isDucking: { type: t.Boolean },
@@ -442,6 +450,7 @@ export const mutationFields = [
               ambienceVolume: input.ambienceVolume ?? undefined,
               mood: input.mood ?? undefined,
               effect: input.effect ?? undefined,
+              stopEffect: input.stopEffect ?? undefined,
               silence: input.silence ?? undefined,
               isWeatherOn: input.isWeatherOn ?? undefined,
               isDucking: input.isDucking ?? undefined,

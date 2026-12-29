@@ -204,6 +204,27 @@ test("le lendemain, Navis se rouvre en silence mais garde les volumes", async ()
   expect(state.mixer.music.volume).toBe(0.3);
 });
 
+test("un bruitage trop long s'arrête, sans toucher aux autres", () => {
+  const getStopped = () =>
+    sounds
+      .getState()
+      .effects.filter(({ isStopped }) => isStopped)
+      .map(({ id }) => id);
+  sounds.change({ effect: "howl" });
+  sounds.change({ effect: "bell" });
+  sounds.change({ effect: "howl" });
+  sounds.change({ stopEffect: "howl" });
+  expect(getStopped()).toEqual([1, 3]);
+  // relancé, il joue de nouveau
+  sounds.change({ effect: "howl" });
+  expect(getStopped()).toEqual([1, 3]);
+  sounds.change({ silence: true });
+  expect(getStopped()).toEqual([1, 2, 3, 4]);
+  sounds.change({ effect: "door" });
+  sounds.change({ output: "board" });
+  expect(getStopped()).toEqual([1, 2, 3, 4, 5]);
+});
+
 test("supprimer un effet ne fait pas redescendre leur numéro", async () => {
   const { id } = await addFile("effect");
   sounds.change({ effect: "bell" });

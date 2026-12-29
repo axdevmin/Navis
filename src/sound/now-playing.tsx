@@ -18,6 +18,7 @@ const Query = graphql`
       effects {
         number
         sound
+        isStopped
       }
       music {
         itemId
@@ -90,7 +91,7 @@ export const useNowPlaying = (screen: SoundScreen): NowPlaying | null => {
         .filter((name): name is string => name !== null)
     : [];
   const effect =
-    areNamesShown && last && last.number === shownNumber
+    areNamesShown && last && last.number === shownNumber && !last.isStopped
       ? getName(last.sound)
       : null;
   const { music } = state;
