@@ -35,9 +35,7 @@ export const bootstrapServer = async (env: ReturnType<typeof getEnv>) => {
   });
 
   const app = express();
-  // l'adresse du visiteur, donnée par le proxy ; crue seulement s'il est sur
-  // le même réseau que Navis
-  app.set("trust proxy", ["loopback", "linklocal", "uniquelocal"]);
+  app.set("trust proxy", env.PROXY_DE_CONFIANCE);
   const httpServer = http.createServer(app);
   const io = new SocketIOServer(httpServer, {
     path: "/api/socket.io",

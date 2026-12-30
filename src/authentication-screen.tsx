@@ -65,7 +65,9 @@ const COPY = {
 export const AuthenticationScreen: React.FC<{
   screen: AccessScreen;
   onAuthenticate: (token: string) => void;
-}> = ({ screen, onAuthenticate }) => {
+  /** Pourquoi on redemande le mot de passe. */
+  notice?: string;
+}> = ({ screen, onAuthenticate, notice }) => {
   const [password, setPassword] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [isLoading, setIsLoading] = React.useState(false);
@@ -86,6 +88,7 @@ export const AuthenticationScreen: React.FC<{
           ? `Table menée par ${table.gameMaster}`
           : "Entrer à la table"}
       </Subtitle>
+      {notice ? <Subtitle role="status">{notice}</Subtitle> : null}
       <Form
         onSubmit={async (ev) => {
           ev.preventDefault();

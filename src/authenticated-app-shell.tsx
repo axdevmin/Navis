@@ -371,8 +371,8 @@ export const useViewerRole = (): AuthenticatedRole =>
 export const AuthenticatedAppShell: React.FC<{
   socket: IOSocket;
   token: string;
-  /** Le serveur refuse ce jeton : mot de passe changé, ou table fermée. */
-  onRefused: () => void;
+  /** Le serveur refuse ce jeton ; `true` s'il était bon malgré tout. */
+  onRefused: () => Promise<boolean>;
   isMapOnly: boolean;
   role: AuthenticatedRole;
   /** Écran à passer avant d'entrer (choix du personnage). */
@@ -384,6 +384,7 @@ export const AuthenticatedAppShell: React.FC<{
   const [sessionCount, setSessionCount] = React.useState(0);
 
   React.useEffect(() => {
+    let isCurrent = true;
     const authenticate = () => {
       socket.emit("authenticate", {
         table: getTableSlug(),
@@ -400,6 +401,13 @@ export const AuthenticatedAppShell: React.FC<{
       setSessionCount((count) => count + 1);
     };
     const onDisconnect = () => setConnectionMode("disconnected");
+    const onUnauthorized = async () => {
+      const isAccepted = await onRefused();
+      // avec un nouveau jeton, l'effet suivant s'en charge
+      if (!isAccepted || !isCurrent) return;
+      if (socket.connected) authenticate();
+      else if (!socket.active) socket.connect();
+    };
 
     // Toujours retirer ces écouteurs un par un : le client GraphQL écoute les
     // mêmes événements pour reprendre ses requêtes après une coupure.
@@ -407,7 +415,7 @@ export const AuthenticatedAppShell: React.FC<{
     socket.on("authenticated", onAuthenticated);
     socket.on("disconnect", onDisconnect);
     socket.on("connect_error", onDisconnect);
-    socket.on("unauthorized", onRefused);
+    socket.on("unauthorized", onUnauthorized);
 
     if (socket.connected) {
       authenticate();
@@ -417,11 +425,12 @@ export const AuthenticatedAppShell: React.FC<{
     }
 
     return () => {
+      isCurrent = false;
       socket.off("connect", onConnect);
       socket.off("authenticated", onAuthenticated);
       socket.off("disconnect", onDisconnect);
       socket.off("connect_error", onDisconnect);
-      socket.off("unauthorized", onRefused);
+      socket.off("unauthorized", onUnauthorized);
     };
   }, [socket, token, onRefused, role]);
 

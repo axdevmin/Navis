@@ -35,6 +35,7 @@ const defaultSettings: Readonly<SettingsEntity> = {
 export class Settings {
   private _settingsPath: string;
   private settings: SettingsEntity;
+  private isClosed = false;
   constructor({ dataDirectory }: { dataDirectory: string }) {
     this._settingsPath = path.join(dataDirectory, "settings.json");
     let settings = {};
@@ -65,9 +66,15 @@ export class Settings {
   /** Plusieurs réglages en une seule écriture : tous, ou aucun. */
   setMany(values: Partial<SettingsEntity>) {
     Object.assign(this.settings, values);
+    if (this.isClosed) return;
     fs.writeFileSync(
       this._settingsPath,
       JSON.stringify(this.settings, undefined, 2)
     );
+  }
+
+  /** Le fichier peut être remplacé : plus rien n'y est écrit. */
+  close() {
+    this.isClosed = true;
   }
 }

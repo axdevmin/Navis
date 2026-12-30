@@ -1,5 +1,6 @@
 import type { Server as IOServer, Socket as IOSocket } from "socket.io";
 import { recoverInterruptedRestore, RestoreSwap } from "../backups";
+import { readCollectionId } from "../outline-space";
 import type { YouTubeAudio } from "../youtube-audio";
 import type { Access } from "./access";
 import type { TableRecord, TableRegistry } from "./registry";
@@ -78,6 +79,14 @@ export class Tables {
           registry.touch(record.id, now);
         }
       },
+      isSpaceTaken: (collectionId) =>
+        registry
+          .list()
+          .some(
+            (other) =>
+              other !== record &&
+              readCollectionId(registry.getDirectory(other)) === collectionId
+          ),
       restore: (swap) => this.restore(record, swap),
     });
     entry.status = "open";

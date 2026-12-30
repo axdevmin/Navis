@@ -99,6 +99,8 @@ type Dependencies = {
   isMirrorAllowed: boolean;
   isBackupAutomatic: boolean;
   onPlayed: () => void;
+  /** Une autre table tient déjà cet espace du wiki à jour. */
+  isSpaceTaken: (collectionId: string) => boolean;
   /** Remplace les données de cette table, sans toucher aux autres. */
   restore: (swap: RestoreSwap) => void;
 };
@@ -112,6 +114,8 @@ export class Table {
   readonly router = express.Router();
   private deps: Dependencies;
   private sockets = new Map<IOSocket, TableRole>();
+  /** Requêtes en cours qui peuvent écrire. */
+  private writing = new Set<express.Request>();
   private attachSocket: (socket: IOSocket, viewerRole: ViewerRole) => void;
   private closeServices: () => Promise<void>;
   private getCounts: () => Promise<Omit<TableStats, "diskBytes">>;
@@ -137,7 +141,7 @@ export class Table {
     this.getUserCounts = services.getUserCounts;
     this.configureServices = services.configure;
 
-    this.router.use((req, _, next) => {
+    this.router.use((req, res, next) => {
       const { access, record } = deps;
       const inUrl = req.query.authorization;
       const token = getBearerToken(req);
@@ -145,6 +149,11 @@ export class Table {
         token === null && typeof inUrl === "string" && acceptsMediaToken(req)
           ? access.getRole(record, inUrl, "media")
           : access.getRole(record, token);
+      if (!["GET", "HEAD"].includes(req.method)) {
+        this.writing.add(req);
+        res.once("finish", () => this.writing.delete(req));
+        res.once("close", () => this.writing.delete(req));
+      }
       next();
     });
     this.router.use("/api", services.routers.api);
@@ -179,6 +188,14 @@ export class Table {
       return task;
     };
 
+    let isClosed = false;
+    /**
+     * Pour les données qu'une restauration remplace. Une demande arrivée trop
+     * tard ne reçoit pas de réponse : son écran est déjà coupé.
+     */
+    const processDataTask: typeof processTask = (id, process) =>
+      isClosed ? new Promise(() => undefined) : processTask(id, process);
+
     const createNextcloudClient = () => {
       const config = getNextcloudConfig(record, secrets);
       return config && new NextcloudClient(config);
@@ -195,7 +212,10 @@ export class Table {
         record.nextcloud.backupsDirectory,
       ].join("\n");
 
-    const maps = new Maps({ processTask, dataDirectory });
+    const maps = new Maps({
+      processTask: processDataTask,
+      dataDirectory,
+    });
     const settings = new Settings({ dataDirectory });
     const fileStorage = new FileStorage({ dataDirectory, db });
     const sessionRecordings = new SessionRecordings({
@@ -222,7 +242,9 @@ export class Table {
       dataDirectory,
       nextcloud: createNextcloudClient(),
       cloudDirectory: record.nextcloud?.backupsDirectory,
+      cloudKey: getCloudKey(),
       isAutomatic: deps.isBackupAutomatic,
+      isSpaceTaken: deps.isSpaceTaken,
     });
 
     const emitter = new EventEmitter();
@@ -328,7 +350,6 @@ export class Table {
     outlineSpace.startAutomatic();
     backups.startAutomatic();
 
-    let cloudKey = getCloudKey();
     return new Table(deps, {
       routers: { api, graphql: graphqlRouter },
       attachSocket: (socket, role) => {
@@ -337,8 +358,6 @@ export class Table {
       },
       configure: () => {
         const nextcloud = createNextcloudClient();
-        const previousKey = cloudKey;
-        cloudKey = getCloudKey();
         outline.configure(getOutlineConfig(record, secrets));
         outlineSpace.configure({
           isAutomatic: isMirrored(),
@@ -351,7 +370,7 @@ export class Table {
         backups.configure({
           nextcloud,
           cloudDirectory: record.nextcloud?.backupsDirectory ?? "",
-          isSameCloud: cloudKey === previousKey,
+          cloudKey: getCloudKey(),
         });
       },
       getUserCounts: () => ({
@@ -378,10 +397,19 @@ export class Table {
         backups.stop();
         sounds.close();
         // une écriture en retard abîmerait les données qu'on vient de remettre
-        await Promise.race([
-          Promise.all(Array.from(pendingTasks, (task) => task.catch(() => 0))),
-          new Promise((resolve) => setTimeout(resolve, DRAIN_MS).unref()),
-        ]);
+        const deadline = Date.now() + DRAIN_MS;
+        while (pendingTasks.size > 0 && Date.now() < deadline) {
+          await Promise.race([
+            Promise.all(
+              Array.from(pendingTasks, (task) => task.catch(() => 0))
+            ),
+            new Promise((resolve) =>
+              setTimeout(resolve, deadline - Date.now()).unref()
+            ),
+          ]);
+        }
+        isClosed = true;
+        settings.close();
         // des requêtes préparées peuvent retenir la base : plus rien n'y écrit
         await db
           .close()
@@ -437,6 +465,8 @@ export class Table {
   async close() {
     for (const socket of Array.from(this.sockets.keys())) socket.conn.close();
     this.sockets.clear();
+    // un envoi qui finirait plus tard écrirait dans des données remplacées
+    for (const req of Array.from(this.writing)) req.socket.destroy();
     await this.closeServices();
   }
 }

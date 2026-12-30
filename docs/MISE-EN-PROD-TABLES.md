@@ -35,7 +35,7 @@ deuxième table créée entre-temps survit au retour arrière.
 Ce qui n'a **pas** été essayé : les vraies données de production. C'est le rôle
 de la préprod, étape 2.
 
-## 1. Ajouter le mot de passe administrateur
+## 1. Ajouter deux variables
 
 Dans le dépôt `c3po-stack`, pour `stacks/navis` et `stacks/navis-dev` :
 
@@ -43,6 +43,7 @@ Dans le dépôt `c3po-stack`, pour `stacks/navis` et `stacks/navis-dev` :
 
    ```yaml
    ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+   PROXY_DE_CONFIANCE: uniquelocal
    ```
 
 2. dans `.env.sops`, la valeur de `ADMIN_PASSWORD`, sans guillemet ni barre
@@ -52,7 +53,13 @@ Dans le dépôt `c3po-stack`, pour `stacks/navis` et `stacks/navis-dev` :
 > variables seulement. Il faut lui ajouter `ADMIN_PASSWORD`, sinon son prochain
 > passage l'effacerait.
 
-Sans cette variable, Navis marche, mais `/admin` reste fermée.
+Sans `ADMIN_PASSWORD`, Navis marche, mais `/admin` reste fermée.
+
+Sans `PROXY_DE_CONFIANCE`, Navis prend tous les visiteurs pour un seul, celui de
+Traefik : quinze mots de passe faux en cinq minutes bloqueraient la connexion de
+tout le monde. « uniquelocal » convient parce que le conteneur n'est joignable
+que par Traefik, sur le réseau `c3po`. Ne pas la mettre si le port de Navis est
+ouvert directement : chacun pourrait alors contourner cette limite.
 
 ## 2. Essayer en préprod
 
@@ -107,6 +114,11 @@ Si l'archive ne se relit pas, s'arrêter là.
 Fusionner `develop` dans `master` : le déploiement part seul. Il construit
 l'image, bascule, et revient à la version d'avant si le site ne répond pas.
 
+**Recharger ensuite tous les écrans restés ouverts** : relancer la box du
+plateau, et recharger la page sur l'ordinateur du MJ et les téléphones. Une page
+ouverte avant la mise à jour ne sait pas à quelle table elle appartient ; elle
+resterait sur « Reconnexion… ».
+
 ## 5. Vérifier
 
 Dans l'ordre, et avant d'inviter qui que ce soit :
@@ -124,7 +136,7 @@ Dans l'ordre, et avant d'inviter qui que ce soit :
 - [ ] « Réglages de la table » : Outline et Nextcloud répondent au bouton
       « Tester »
 - [ ] l'ancienne adresse `/mj` mène à La Boussole
-- [ ] la box du plateau affiche la carte sans qu'on y touche
+- [ ] la box du plateau, une fois relancée, affiche la carte sans rien saisir
 - [ ] un téléphone de joueur entre avec le mot de passe habituel
 - [ ] `/admin` s'ouvre avec `ADMIN_PASSWORD`
 

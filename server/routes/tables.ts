@@ -167,7 +167,13 @@ export default ({
       return {
         ...settings.describe(record),
         status: tables.getStatus(record.id),
-        stats: table ? await table.getStats() : null,
+        // une table abîmée ne doit pas cacher les autres à l'administrateur
+        stats: table
+          ? await table.getStats().catch((err) => {
+              console.error(`Chiffres de « ${record.name} » :`, err);
+              return null;
+            })
+          : null,
         presence: table?.getPresence() ?? null,
       };
     };

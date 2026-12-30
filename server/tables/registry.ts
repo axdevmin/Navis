@@ -131,7 +131,9 @@ const cleanName = (value: string) => {
   return name;
 };
 
-export const checkPassword = (password: string) => {
+/** Sans les espaces du bord, qu'un copier-coller ajoute sans qu'on les voie. */
+const cleanPassword = (value: string): string => {
+  const password = value.trim();
   if (password.length < MIN_PASSWORD_LENGTH) {
     throw new TableError(
       422,
@@ -146,6 +148,7 @@ export const checkPassword = (password: string) => {
       "Ce mot de passe est trop long."
     );
   }
+  return password;
 };
 
 export type TableDetails = {
@@ -193,7 +196,7 @@ export class TableRegistry {
       return new TableRegistry(dataDirectory, secrets, file.tables);
     }
     const registry = new TableRegistry(dataDirectory, secrets, []);
-    registry.tables.push({
+    registry.add({
       id: randomUUID(),
       slug: "boussole",
       formerSlugs: [],
@@ -241,18 +244,34 @@ export class TableRegistry {
           }
         : null,
     });
-    registry.save();
     return registry;
   }
 
-  private save() {
+  private write(tables: Array<TableRecord>) {
     // renommage atomique : un arrêt en pleine écriture perdrait les tables
     const temporary = `${this.filePath}.tmp`;
-    const file: RegistryFile = { version: 1, tables: this.tables };
+    const file: RegistryFile = { version: 1, tables };
     fs.writeFileSync(temporary, JSON.stringify(file, undefined, 2), {
       mode: 0o600,
     });
     fs.renameSync(temporary, this.filePath);
+  }
+
+  // Écrit d'abord, retenu ensuite : si le disque refuse, rien n'a changé.
+
+  private add(table: TableRecord) {
+    this.write([...this.tables, table]);
+    this.tables.push(table);
+  }
+
+  /** Garde le même objet, que lit la table ouverte. */
+  private change(table: TableRecord, patch: Partial<TableRecord>) {
+    this.write(
+      this.tables.map((other) =>
+        other === table ? { ...table, ...patch } : other
+      )
+    );
+    return Object.assign(table, patch);
   }
 
   list(): ReadonlyArray<TableRecord> {
@@ -318,10 +337,10 @@ export class TableRegistry {
   }): Promise<TableRecord> {
     const name = cleanName(details.name);
     const slug = details.slug || toSlug(name);
-    checkPassword(details.dmPassword);
-    checkPassword(details.pcPassword);
-    this.checkDifferent(details.dmPassword === details.pcPassword);
-    const hash = await hashPassword(details.dmPassword);
+    const dmPassword = cleanPassword(details.dmPassword);
+    const pcPassword = cleanPassword(details.pcPassword);
+    this.checkDifferent(dmPassword === pcPassword);
+    const hash = await hashPassword(dmPassword);
     // après l'attente : une autre création a pu prendre la même adresse
     this.checkSlug(slug, null);
     const id = randomUUID();
@@ -339,14 +358,13 @@ export class TableRegistry {
       lastPlayedAt: null,
       access: {
         dm: { hash, version: 1 },
-        pc: { secret: this.secrets.encrypt(details.pcPassword), version: 1 },
+        pc: { secret: this.secrets.encrypt(pcPassword), version: 1 },
       },
       outline: null,
       nextcloud: null,
     };
     fs.mkdirpSync(this.getDirectory(table));
-    this.tables.push(table);
-    this.save();
+    this.add(table);
     return table;
   }
 
@@ -379,9 +397,7 @@ export class TableRegistry {
         table.slug,
       ];
     }
-    Object.assign(table, next);
-    this.save();
-    return table;
+    return this.change(table, next);
   }
 
   /** Le même pour les deux ouvrirait l'écran du MJ à tous les joueurs. */
@@ -404,9 +420,9 @@ export class TableRegistry {
   async setPassword(
     id: string,
     role: "dm" | "pc",
-    password: string
+    input: string
   ): Promise<TableRecord> {
-    checkPassword(password);
+    const password = cleanPassword(input);
     const table = this.get(id);
     if (role === "dm") {
       const hash = await hashPassword(password);
@@ -414,38 +430,38 @@ export class TableRegistry {
       this.checkDifferent(
         pcPassword !== null && isSameText(password, pcPassword)
       );
-      table.access.dm = { hash, version: table.access.dm.version + 1 };
-    } else {
-      const { hash } = table.access.dm;
-      this.checkDifferent(
-        hash !== null && (await verifyPassword(password, hash))
-      );
-      table.access.pc = {
-        secret: this.secrets.encrypt(password),
-        version: table.access.pc.version + 1,
-      };
+      const { access } = table;
+      return this.change(table, {
+        access: { ...access, dm: { hash, version: access.dm.version + 1 } },
+      });
     }
-    this.save();
-    return table;
+    const { hash } = table.access.dm;
+    this.checkDifferent(
+      hash !== null && (await verifyPassword(password, hash))
+    );
+    const { access } = table;
+    const secret = this.secrets.encrypt(password);
+    return this.change(table, {
+      access: { ...access, pc: { secret, version: access.pc.version + 1 } },
+    });
   }
 
   setOutline(id: string, outline: OutlineSettings | null): TableRecord {
-    const table = this.get(id);
-    table.outline = outline;
-    this.save();
-    return table;
+    return this.change(this.get(id), { outline });
   }
 
   setNextcloud(id: string, nextcloud: NextcloudSettings | null): TableRecord {
-    const table = this.get(id);
-    table.nextcloud = nextcloud;
-    this.save();
-    return table;
+    return this.change(this.get(id), { nextcloud });
   }
 
   touch(id: string, date: number) {
     const table = this.get(id);
-    table.lastPlayedAt = date;
-    this.save();
+    try {
+      this.change(table, { lastPlayedAt: date });
+    } catch (err) {
+      // une date perdue ne doit pas empêcher un joueur d'entrer
+      table.lastPlayedAt = date;
+      console.error("Date de la dernière partie :", err);
+    }
   }
 }

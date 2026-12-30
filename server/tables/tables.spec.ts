@@ -60,7 +60,12 @@ type Reply = {
 const send = (
   method: string,
   pathname: string,
-  options: { token?: string | null; body?: object; raw?: string } = {}
+  options: {
+    token?: string | null;
+    body?: object;
+    raw?: string;
+    from?: string;
+  } = {}
 ): Promise<Reply> =>
   new Promise((resolve, reject) => {
     const content =
@@ -71,6 +76,7 @@ const send = (
         method,
         headers: {
           Connection: "close",
+          ...(options.from ? { "X-Forwarded-For": options.from } : {}),
           ...(options.token
             ? { Authorization: `Bearer ${options.token}` }
             : {}),
@@ -525,6 +531,79 @@ describe("Étanchéité", () => {
     expect(await listMaps(mine)).toEqual([]);
     expect(onDisconnect).not.toHaveBeenCalled();
   });
+
+  it("un envoi en cours ne touche pas aux données restaurées", async () => {
+    const mine = (await join("marche-du-givre", givre))!;
+    const mapId = await createMap(mine, "Col du givre");
+    const { name } = (
+      await send("POST", "/table-marche-du-givre/api/backups", { token: givre })
+    ).body.data;
+    const { id } = server.registry.findBySlug("marche-du-givre")!;
+    const settings = path.join(
+      data,
+      "tables",
+      id,
+      "maps",
+      mapId,
+      "settings.json"
+    );
+    const before = await fs.readFile(settings, "utf8");
+
+    const boundary = "limite";
+    const upload = http.request(
+      `${url}/table-marche-du-givre/api/map/${mapId}/fog`,
+      {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${givre}`,
+          "Content-Type": `multipart/form-data; boundary=${boundary}`,
+        },
+      }
+    );
+    const outcome = new Promise((resolve) => {
+      upload.on("response", ({ statusCode }) => resolve(statusCode));
+      upload.on("error", () => resolve("coupé"));
+    });
+    upload.write(
+      `--${boundary}\r\nContent-Disposition: form-data; name="image"; filename="b.png"\r\n\r\nPNG`
+    );
+    const isBack = new Promise<void>((resolve) =>
+      mine.on("authenticated", () => resolve())
+    );
+    await send("POST", `/table-marche-du-givre/api/backups/${name}/restore`, {
+      token: givre,
+    });
+    await isBack;
+    upload.end(`\r\n--${boundary}--\r\n`);
+    expect(await outcome).toBe("coupé");
+    expect(await fs.readFile(settings, "utf8")).toBe(before);
+  });
+
+  it("restaurer la sauvegarde d'une autre table ne partage pas son wiki", async () => {
+    const state = path.join(data, "outline-space.json");
+    await fs.writeJson(state, { version: 2, collectionId: "col1" });
+    const { name } = (
+      await send("POST", "/table-boussole/api/backups", { token: boussole })
+    ).body.data;
+    const { id } = server.registry.findBySlug("marche-du-givre")!;
+    const directory = path.join(data, "tables", id);
+    await fs.copy(
+      path.join(data, "backups", name),
+      path.join(directory, "backups", name)
+    );
+    const mine = (await join("marche-du-givre", givre))!;
+    const isBack = new Promise<void>((resolve) =>
+      mine.on("authenticated", () => resolve())
+    );
+    await send("POST", `/table-marche-du-givre/api/backups/${name}/restore`, {
+      token: givre,
+    });
+    await isBack;
+    expect(
+      await fs.pathExists(path.join(directory, "outline-space.json"))
+    ).toBe(false);
+    expect(await fs.pathExists(state)).toBe(true);
+  });
 });
 
 describe("Mots de passe", () => {
@@ -646,6 +725,78 @@ describe("Mots de passe", () => {
     expect((await attempt("boussole", "mj-boussole")).status).toBe(429);
     expect((await attempt("marche-du-givre", "mj-givre")).status).toBe(200);
   });
+
+  it("freine aussi une table où les joueurs entrent sans mot de passe", async () => {
+    await stop();
+    await fs.remove(path.join(data, "tables.json"));
+    await start({ PC_PASSWORD: null });
+    const attempt = async (password: string) =>
+      (await send("POST", "/table-boussole/api/auth", { body: { password } }))
+        .status;
+    expect(await attempt("")).toBe(200);
+    expect((await send("GET", "/table-boussole/api/auth")).body.data.role).toBe(
+      "PC"
+    );
+    for (let i = 0; i < 15; i++) expect(await attempt(`essai-${i}`)).toBe(401);
+    expect(await attempt("mj-boussole")).toBe(429);
+  });
+
+  it("ne croit l'adresse annoncée que si elle vient du proxy", async () => {
+    const attempt = async (i: number) =>
+      (
+        await send("POST", "/table-boussole/api/auth", {
+          body: { password: `essai-${i}` },
+          from: `198.51.100.${i}`,
+        })
+      ).status;
+    for (let i = 0; i < 15; i++) await attempt(i);
+    expect(await attempt(20)).toBe(429);
+    await stop();
+    await start({ PROXY_DE_CONFIANCE: ["127.0.0.1"] });
+    for (let i = 0; i < 15; i++) await attempt(i);
+    expect(await attempt(20)).toBe(401);
+  });
+
+  it("ignore les espaces autour d'un mot de passe", async () => {
+    await createTable({
+      dmPassword: " mj-givre ",
+      pcPassword: "joueurs-givre ",
+    });
+    const token = await logIn("marche-du-givre", "mj-givre");
+    expect(token).toBeTruthy();
+    expect(await logIn("marche-du-givre", "joueurs-givre ")).toBeTruthy();
+    await send(
+      "PUT",
+      "/table-marche-du-givre/api/table/settings/passwords/dm",
+      {
+        token,
+        body: { password: "tout-neuf " },
+      }
+    );
+    expect(await logIn("marche-du-givre", "tout-neuf")).toBeTruthy();
+  });
+
+  it("un changement que le disque refuse ne s'applique pas", async () => {
+    const token = await logIn("boussole", "mj-boussole");
+    // un dossier à la place du fichier provisoire : l'écriture échoue
+    const blocker = path.join(data, "tables.json.tmp");
+    await fs.mkdir(blocker);
+    const settings = "/table-boussole/api/table/settings";
+    for (const [method, pathname, body] of [
+      ["PUT", `${settings}/passwords/dm`, { password: "mj-tout-neuf" }],
+      ["PUT", `${settings}/passwords/pc`, { password: "pj-tout-neuf" }],
+      ["PATCH", settings, { name: "Autre nom" }],
+    ] as const) {
+      const { status } = await send(method, pathname, { token, body });
+      expect([pathname, status]).toEqual([pathname, 500]);
+    }
+    expect((await send("GET", settings, { token })).body.data).toMatchObject({
+      name: "La Boussole",
+      pcPassword: "joueurs-boussole",
+    });
+    expect(await logIn("boussole", "mj-boussole")).toBe(token);
+    await fs.remove(blocker);
+  });
 });
 
 describe("Administration", () => {
@@ -747,6 +898,23 @@ describe("Administration", () => {
     expect(body.data.tables.map((table: any) => table.status)).toEqual([
       "open",
       "failed",
+    ]);
+  });
+});
+
+describe("Table dont les chiffres sont illisibles", () => {
+  it("n'empêche pas d'administrer les autres", async () => {
+    const { id } = await createTable();
+    jest
+      .spyOn(server.tables.getOpen(id)!, "getStats")
+      .mockRejectedValue(new Error("SQLITE_CORRUPT"));
+    const { status, body } = await send("GET", "/api/admin/tables", {
+      token: await logInAdmin(),
+    });
+    expect(status).toBe(200);
+    expect(body.data.tables.map((table: any) => table.stats)).toEqual([
+      expect.objectContaining({ mapCount: 0 }),
+      null,
     ]);
   });
 });

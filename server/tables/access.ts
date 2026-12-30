@@ -47,9 +47,16 @@ export class Access {
   }
 
   async logIn(table: TableRecord, password: string): Promise<TableRole | null> {
-    if (await this.isDmPassword(table, password)) return "DM";
-    if (this.isPcPassword(table, password)) return "PC";
-    return this.getOpenRole(table);
+    const trimmed = password.trim();
+    // un clavier de téléphone ajoute souvent une espace à la fin
+    for (const candidate of Array.from(new Set([password, trimmed]))) {
+      if (await this.isDmPassword(table, candidate)) return "DM";
+      if (this.isPcPassword(table, candidate)) return "PC";
+    }
+    const openRole = this.getOpenRole(table);
+    // un mauvais mot de passe reste une erreur, même si les joueurs entrent
+    // sans : sinon, celui du MJ s'essaierait sans limite
+    return openRole === "DM" || trimmed === "" ? openRole : null;
   }
 
   private getVersion(table: TableRecord, role: TableRole) {

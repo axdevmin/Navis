@@ -38,7 +38,10 @@ import {
 import { SoundBoundary } from "../sound/sound-boundary";
 import { DmSoundOutput } from "./sound/dm-sound-output";
 import { SoundSuggestion } from "./sound/sound-suggestion";
-import { SessionRecorderProvider } from "./session-recorder/session-recorder-context";
+import {
+  SessionRecorderProvider,
+  useSessionRecorder,
+} from "./session-recorder/session-recorder-context";
 import { useRandomBackground } from "../hooks/use-random-background";
 import { MapControlInterface } from "../map-view";
 import { useTokenImageUpload } from "./token-image-upload";
@@ -597,34 +600,44 @@ const Content = ({
 
 const DmAreaRenderer = ({
   access,
-  fetch,
 }: {
   access: TableAccess;
-  fetch: (input: string, init?: RequestInit) => Promise<Response>;
 }): React.ReactElement => {
   const socket = useSocket();
   const { token } = access;
 
   return (
-    <AccessTokenProvider value={token}>
-      {/* au-dessus de AuthenticatedAppShell, qui démonte tout à chaque coupure
-        réseau : l'enregistrement de la séance doit y survivre */}
-      <SessionRecorderProvider fetch={fetch}>
-        <AuthenticatedAppShell
-          socket={socket}
-          token={token}
-          onRefused={access.onRefused}
-          isMapOnly={false}
-          role="DM"
-        >
-          <Content socket={socket} token={token} onLogout={access.leave} />
-          <SoundBoundary>
-            <DmSoundOutput />
-            <SoundSuggestion />
-          </SoundBoundary>
-        </AuthenticatedAppShell>
-      </SessionRecorderProvider>
-    </AccessTokenProvider>
+    <AuthenticatedAppShell
+      socket={socket}
+      token={token}
+      onRefused={access.onRefused}
+      isMapOnly={false}
+      role="DM"
+    >
+      <Content socket={socket} token={token} onLogout={access.leave} />
+      <SoundBoundary>
+        <DmSoundOutput />
+        <SoundSuggestion />
+      </SoundBoundary>
+    </AuthenticatedAppShell>
+  );
+};
+
+/** Le mot de passe du MJ a changé pendant que cet écran était ouvert. */
+const ExpiredScreen = (props: {
+  onAuthenticate: (token: string) => void;
+}): React.ReactElement => {
+  const { phase } = useSessionRecorder();
+  return (
+    <AuthenticationScreen
+      screen="DM"
+      onAuthenticate={props.onAuthenticate}
+      notice={
+        phase === "idle"
+          ? "Le mot de passe du MJ a changé."
+          : "Le mot de passe du MJ a changé. L'enregistrement de la séance continue : ne fermez pas cette page, et saisissez le nouveau pour l'envoyer."
+      }
+    />
   );
 };
 
@@ -657,10 +670,23 @@ export const DmArea = () => {
     case "lost":
       return <ConnectionLostScreen />;
     case "refused":
+      if (access.isExpired) break;
       return <AuthenticationScreen screen="DM" onAuthenticate={access.enter} />;
-    case "open":
-      return <DmAreaRenderer access={access} fetch={localFetch} />;
   }
+  return (
+    <AccessTokenProvider value={token}>
+      {/* au-dessus de AuthenticatedAppShell, qui démonte tout à chaque coupure
+        réseau, et de la connexion : l'enregistrement de la séance doit
+        survivre aux deux */}
+      <SessionRecorderProvider fetch={localFetch}>
+        {access.status === "open" ? (
+          <DmAreaRenderer access={access} />
+        ) : (
+          <ExpiredScreen onAuthenticate={access.enter} />
+        )}
+      </SessionRecorderProvider>
+    </AccessTokenProvider>
+  );
 };
 
 type DropZoneProps = {

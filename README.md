@@ -125,6 +125,7 @@ Variables d'environnement :
 | `PORT`                     | `3000`      | Port d'écoute                                                                                                                                                          |
 | `HOST`                     | `0.0.0.0`   | Adresse de bind                                                                                                                                                        |
 | `ADMIN_PASSWORD`           | —           | Mot de passe de la page `/admin`, où se gèrent toutes les tables (page fermée si vide)                                                                                 |
+| `PROXY_DE_CONFIANCE`       | —           | Adresse du proxy placé devant Navis, ou `uniquelocal` pour tout réseau privé. Sans elle, derrière un proxy, tous les visiteurs partagent la même limite d'essais       |
 | `DM_PASSWORD` ¹            | —           | Mot de passe MJ de la première table. **Vide, tout visiteur y est MJ**                                                                                                 |
 | `PC_PASSWORD` ¹            | —           | Mot de passe joueurs de la première table (aucun si vide)                                                                                                              |
 | `PUBLIC_URL`               | `""`        | URL de base pour reverse proxy                                                                                                                                         |

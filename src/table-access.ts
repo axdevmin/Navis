@@ -73,8 +73,13 @@ export type TableAccess = {
   token: string;
   enter: (token: string) => void;
   leave: () => void;
-  /** Le serveur n'accepte plus ce jeton. */
-  onRefused: () => void;
+  /** `refused` parce que le mot de passe a changé, et non sur demande. */
+  isExpired: boolean;
+  /**
+   * Le serveur a refusé ce jeton. Rend `true` s'il l'accepte finalement :
+   * l'écran peut se présenter de nouveau.
+   */
+  onRefused: () => Promise<boolean>;
 };
 
 /** L'accès de cet appareil à la table, retenu d'une visite à l'autre. */
@@ -92,12 +97,15 @@ export const useTableAccess = (
   );
   const [status, setStatus] = React.useState<TableAccess["status"]>("loading");
 
+  const [isExpired, setIsExpired] = React.useState(false);
+
   const latestToken = React.useRef(token);
   const enter = React.useCallback(
     (next: string) => {
       latestToken.current = next;
       setToken(next);
       setStatus("open");
+      setIsExpired(false);
     },
     [setToken]
   );
@@ -155,11 +163,15 @@ export const useTableAccess = (
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const leave = React.useCallback(() => {
+  const forget = React.useCallback(() => {
     latestToken.current = "";
     setToken("");
     setStatus("refused");
   }, [setToken]);
+  const leave = React.useCallback(() => {
+    setIsExpired(false);
+    forget();
+  }, [forget]);
 
   React.useEffect(() => {
     applyRenewal = enter;
@@ -168,17 +180,42 @@ export const useTableAccess = (
     };
   }, [enter]);
 
+  const isMounted = React.useRef(true);
+  React.useEffect(
+    () => () => {
+      isMounted.current = false;
+    },
+    []
+  );
+
   const onRefused = React.useCallback(async () => {
     // un jeton neuf est peut-être en route, ou déjà arrivé
     await renewal;
-    const role = await requestApi<{ role: Role }>("/auth", {
-      token: latestToken.current,
-    }).then(
-      (result) => result.role,
-      () => null
-    );
-    if (!canEnter(screen, role)) leave();
-  }, [screen, leave]);
+    while (isMounted.current) {
+      const checked = latestToken.current;
+      try {
+        const { role } = await requestApi<{ role: Role }>("/auth", {
+          token: checked,
+        });
+        // remplacé pendant la question : la réponse ne le concerne pas
+        if (checked !== latestToken.current) continue;
+        if (canEnter(screen, role)) return true;
+        // avant `forget` : l'écran du MJ garde alors son enregistrement
+        setIsExpired(true);
+        forget();
+        return false;
+      } catch (err) {
+        if ((err as ApiError).status === 404) {
+          // la table est archivée : la page rechargée l'explique
+          window.location.reload();
+          return false;
+        }
+        // coupure ou redémarrage : cela ne dit rien du jeton
+        await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+      }
+    }
+    return false;
+  }, [screen, forget]);
 
-  return { status, token, enter, leave, onRefused };
+  return { status, token, enter, leave, isExpired, onRefused };
 };
