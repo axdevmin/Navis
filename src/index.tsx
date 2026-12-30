@@ -12,7 +12,8 @@ const darkTheme = extendTheme({
     },
   },
 });
-import { getUrlPrefix } from "./public-url";
+import { getPagePath, getTableSlug } from "./public-url";
+import { TableGate } from "./table-gate";
 import { globalStyles } from "./global-styles";
 import { Modal } from "./modal";
 import * as UserStyleSheetOrchestrator from "./user-style-sheet-orchestrator";
@@ -33,38 +34,43 @@ document.body.addEventListener("keyup", (ev) => {
   }
 });
 
-const pathname = window.location.pathname.replace(getUrlPrefix(), "");
-
 const urlSearchParameter = new URLSearchParams(window.location.search);
 
-// Set page title based on role
-const setPageTitle = (pathname: string) => {
-  if (pathname === "/mj") {
-    document.title = "Navis (MJ)";
-  } else {
-    document.title = "Navis (Joueur)";
+const loadPage = async (): Promise<React.ReactElement> => {
+  const path = getPagePath();
+  if (getTableSlug() !== null) {
+    if (path.endsWith("/mj")) {
+      const { DmArea } = await import("./dm-area/dm-area");
+      return (
+        <TableGate suffix=" (MJ)">
+          <DmArea />
+        </TableGate>
+      );
+    }
+    const { PlayerArea } = await import("./player-area");
+    return (
+      <TableGate suffix="">
+        <PlayerArea
+          isMapOnly={urlSearchParameter.get("map_only") !== null}
+          password={urlSearchParameter.get("password")}
+        />
+      </TableGate>
+    );
   }
+  if (path === "/admin") {
+    document.title = "Administration · Navis";
+    const { AdminPage } = await import("./admin/admin-page");
+    return <AdminPage />;
+  }
+  document.title = "Navis";
+  const { HomePage } = await import("./home/home-page");
+  return <HomePage />;
 };
 
 const main = async () => {
   let component = null;
   try {
-    switch (pathname) {
-      case "/mj": {
-        const { DmArea } = await import("./dm-area/dm-area");
-        component = <DmArea />;
-        break;
-      }
-      default: {
-        const isMapOnly = urlSearchParameter.get("map_only") !== null;
-        const password = urlSearchParameter.get("password");
-
-        const { PlayerArea } = await import("./player-area");
-        component = (
-          <PlayerArea isMapOnly={isMapOnly} password={password || ""} />
-        );
-      }
-    }
+    component = await loadPage();
   } catch (error) {
     console.error("Failed to load application:", error);
     component = (
@@ -87,7 +93,6 @@ const main = async () => {
       </ErrorBoundary>
     );
   }
-  setPageTitle(pathname);
   if (element) {
     render(
       <CacheProvider value={emotionCache}>

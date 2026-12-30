@@ -5,6 +5,7 @@ import styled from "@emotion/styled/macro";
 import { useToast } from "@chakra-ui/react";
 import { ds } from "../design-system";
 import { controlBase, floatingSurface } from "../ui";
+import { buildTableUrl } from "../public-url";
 import * as Icon from "../feather-icons";
 import * as userSession from "../chat/user-session";
 import {
@@ -588,7 +589,7 @@ export const PlayerHud = (props: {
             <MenuItem
               role="menuitem"
               onClick={menuAction(() => {
-                window.location.href = "/mj";
+                window.location.href = buildTableUrl("/mj");
               })}
             >
               <Icon.Shield boxSize="16px" />

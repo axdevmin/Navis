@@ -36,7 +36,7 @@ const formatDate = (date: string): string =>
 
 export const SessionRecorderControls = (): React.ReactElement => {
   const recorder = useSessionRecorder();
-  const password = useAccessToken() ?? "";
+  const token = useAccessToken() ?? "";
   const showToast = useToast();
   const [isOpen, setIsOpen] = React.useState(false);
   const [confirmDialogNode, showDialog] = useConfirmationDialog();
@@ -164,7 +164,7 @@ export const SessionRecorderControls = (): React.ReactElement => {
       ) : null}
       {captureOffset !== null ? (
         <PlayerViewCapture
-          password={password}
+          token={token}
           onCapture={({ image, mapTitle }) =>
             run(async () => {
               try {

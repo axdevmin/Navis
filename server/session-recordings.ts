@@ -13,15 +13,17 @@ import type { NextcloudClient } from "./nextcloud";
  * c3po-stack la prend en charge (transcription, résumés, Outline).
  */
 
+/** Dossier de la première table ; les autres ont chacune le leur. */
+const DEFAULT_DIRECTORY = "DnD";
 /** Surveillé par le pipeline : tout sous-dossier avec un média est traité. */
-const INBOX_DIRECTORY = "DnD/A traiter";
+export const INBOX_NAME = "A traiter";
 /** Le pipeline y range les séances terminées. */
-const ARCHIVE_DIRECTORY = "DnD/Traitees";
+const ARCHIVE_NAME = "Traitees";
 /**
  * Hors du dossier surveillé. Le pipeline démarre dès qu'il voit un média, sans
  * attendre la fin du dépôt : on envoie donc ici, puis on déplace d'un coup.
  */
-const STAGING_DIRECTORY = "DnD/Envoi Navis";
+const STAGING_NAME = "Envoi Navis";
 
 const AUDIO_EXTENSIONS = ["webm", "m4a", "ogg"] as const;
 type AudioExtension = typeof AUDIO_EXTENSIONS[number];
@@ -80,18 +82,27 @@ type Dependencies = {
   dataDirectory: string;
   processTask: (id: string, process: () => unknown) => Promise<any>;
   nextcloud: NextcloudClient | null;
+  /** Dossier de Nextcloud qui réunit les séances de cette table. */
+  remoteDirectory?: string;
 };
 
 export class SessionRecordings {
   private directory: string;
   private processTask: Dependencies["processTask"];
   private nextcloud: NextcloudClient | null;
+  private remoteDirectory: string;
   private recordings = new Map<string, SessionRecording>();
 
-  constructor({ dataDirectory, processTask, nextcloud }: Dependencies) {
+  constructor({
+    dataDirectory,
+    processTask,
+    nextcloud,
+    remoteDirectory = DEFAULT_DIRECTORY,
+  }: Dependencies) {
     this.directory = path.join(dataDirectory, "session-recordings");
     this.processTask = processTask;
     this.nextcloud = nextcloud;
+    this.remoteDirectory = remoteDirectory;
     fs.mkdirpSync(this.directory);
 
     for (const entry of fs.readdirSync(this.directory)) {
@@ -109,6 +120,14 @@ export class SessionRecordings {
         console.error(`Enregistrement illisible : ${metaPath}`, err);
       }
     }
+  }
+
+  /** Vaut pour le prochain envoi ; celui en cours finit où il a commencé. */
+  configure(
+    deps: Required<Pick<Dependencies, "nextcloud" | "remoteDirectory">>
+  ) {
+    this.nextcloud = deps.nextcloud;
+    this.remoteDirectory = deps.remoteDirectory;
   }
 
   get canPublish() {
@@ -359,7 +378,7 @@ export class SessionRecordings {
       throw new RecordingError(
         409,
         "ERR_NEXTCLOUD_NOT_CONFIGURED",
-        "Nextcloud n'est pas configuré sur ce serveur."
+        "Nextcloud n'est pas relié à cette table."
       );
     }
     const recording = await this.update(id, async (recording) => {
@@ -400,7 +419,9 @@ export class SessionRecordings {
     recording: SessionRecording
   ): Promise<string> {
     const directory = this.directoryOf(recording.id);
-    const staging = `${STAGING_DIRECTORY}/${recording.id}`;
+    const remote = this.remoteDirectory;
+    const inbox = `${remote}/${INBOX_NAME}`;
+    const staging = `${remote}/${STAGING_NAME}/${recording.id}`;
 
     // reste éventuel d'un envoi interrompu de cette même séance
     await nextcloud.remove(staging);
@@ -443,20 +464,20 @@ export class SessionRecordings {
       );
     }
 
-    await nextcloud.ensureDirectory(INBOX_DIRECTORY);
+    await nextcloud.ensureDirectory(inbox);
     // Le pipeline range ses transcripts par nom de dossier : réutiliser celui
     // d'une séance déjà traitée ferait croire que celle-ci l'est aussi.
     for (let attempt = 1; attempt <= 50; attempt++) {
       const name =
         attempt === 1 ? recording.date : `${recording.date}-${attempt}`;
       if (
-        (await nextcloud.exists(`${INBOX_DIRECTORY}/${name}`)) ||
-        (await nextcloud.exists(`${ARCHIVE_DIRECTORY}/${name}`))
+        (await nextcloud.exists(`${inbox}/${name}`)) ||
+        (await nextcloud.exists(`${remote}/${ARCHIVE_NAME}/${name}`))
       ) {
         continue;
       }
-      if (await nextcloud.move(staging, `${INBOX_DIRECTORY}/${name}`)) {
-        return `${INBOX_DIRECTORY}/${name}`;
+      if (await nextcloud.move(staging, `${inbox}/${name}`)) {
+        return `${inbox}/${name}`;
       }
     }
     throw new Error(`Trop de séances portent déjà la date ${recording.date}.`);

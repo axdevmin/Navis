@@ -95,7 +95,7 @@ const ACTIONS = {
 
 /** Tout ce qui concerne ce que voient les joueurs, dans la barre du haut. */
 export const PlayersScreen = (props: {
-  password: string;
+  token: string;
   shown: ShownMap;
   hasUnsentFog: boolean;
   isSending: boolean;
@@ -346,7 +346,7 @@ export const PlayersScreen = (props: {
       ) : null}
       {hasLiveMap
         ? ReactDOM.createPortal(
-            <PlayerConnection password={props.password}>
+            <PlayerConnection token={props.token}>
               <ErrorBoundary fallback={null}>
                 <LivePlayersMap />
               </ErrorBoundary>

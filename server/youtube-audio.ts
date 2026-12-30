@@ -147,9 +147,17 @@ const toTrack = (entry: any): Track | null => {
   };
 };
 
+export type YouTubeAudioListener = {
+  /** L'état d'une piste a changé. */
+  onChange?: (id: string) => void;
+  /** Pistes à ne pas effacer quand la place manque. */
+  getKept?: () => Array<string>;
+};
+
 /**
  * La piste audio des vidéos YouTube, gardée sur le serveur le temps de servir.
- * Hors de « files » : les sauvegardes n'ont pas à l'emporter.
+ * Hors de « files » : les sauvegardes n'ont pas à l'emporter. Commune à toutes
+ * les tables : la même musique n'est gardée qu'une fois.
  */
 export class YouTubeAudio {
   private directory: string;
@@ -158,10 +166,7 @@ export class YouTubeAudio {
   private statuses = new Map<string, AudioStatus>();
   private queue: Array<string> = [];
   private isBusy = false;
-  /** Prévient que l'état d'une piste a changé. */
-  onChange: (id: string) => void = () => undefined;
-  /** Pistes à ne pas effacer quand la place manque. */
-  getKept: () => Array<string> = () => [];
+  private listeners = new Set<YouTubeAudioListener>();
 
   constructor(deps: {
     dataDirectory: string;
@@ -171,6 +176,12 @@ export class YouTubeAudio {
     this.directory = path.join(deps.dataDirectory, "cache", "youtube");
     this.run = deps.run ?? createRun(process.env.YT_DLP_PATH || "yt-dlp");
     this.maxCacheBytes = deps.maxCacheBytes ?? MAX_CACHE_BYTES;
+  }
+
+  /** Rend de quoi cesser d'écouter. */
+  listen(listener: YouTubeAudioListener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
   }
 
   /** Les titres d'une playlist, ou le seul d'une vidéo. */
@@ -225,7 +236,14 @@ export class YouTubeAudio {
   private setStatus(id: string, status: AudioStatus | null) {
     if (status) this.statuses.set(id, status);
     else this.statuses.delete(id);
-    this.onChange(id);
+    this.listeners.forEach(({ onChange }) => {
+      try {
+        onChange?.(id);
+      } catch (err) {
+        // le souci d'une table ne doit pas priver les autres de leur musique
+        console.error("Musique :", err);
+      }
+    });
   }
 
   /** Prépare une piste ; `isUrgent` la fait passer devant les autres. */
@@ -328,7 +346,9 @@ export class YouTubeAudio {
   }
 
   private async prune() {
-    const kept = new Set(this.getKept());
+    const kept = new Set(
+      Array.from(this.listeners).flatMap(({ getKept }) => getKept?.() ?? [])
+    );
     const names = (await fs.readdir(this.directory)).filter(
       (name) => name !== "partial"
     );

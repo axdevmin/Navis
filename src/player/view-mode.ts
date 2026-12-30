@@ -1,4 +1,5 @@
 import { usePersistedState } from "../hooks/use-persisted-state";
+import { getTableKey } from "../table";
 
 /**
  * Ce que fait cet appareil côté joueurs. « board » : il montre le plateau,
@@ -14,7 +15,7 @@ export const enterFullscreen = () => {
 };
 
 export const useViewMode = () =>
-  usePersistedState<ViewMode | null>("navis.viewMode", {
+  usePersistedState<ViewMode | null>(getTableKey("navis.viewMode"), {
     encode: (value) => value ?? "",
     decode: (value) => (value === "board" || value === "player" ? value : null),
   });

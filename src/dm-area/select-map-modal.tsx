@@ -20,6 +20,7 @@ import * as Icon from "../feather-icons";
 import { Input, InputGroup } from "../input";
 import * as Button from "../button";
 import { LaunchMap } from "./launch-map";
+import { NewTableWelcome } from "./new-table-welcome";
 import * as ScrollableList from "./components/scrollable-list";
 import { generateSHA256FileHash } from "../crypto";
 import { useSelectFileDialog } from "../hooks/use-select-file-dialog";
@@ -770,7 +771,9 @@ export const SelectMapModal = ({
                   })
                 }
               />
-            ) : null}
+            ) : canClose || activeMapId !== null ? null : (
+              <NewTableWelcome />
+            )}
           </Modal.Body>
         </Modal.Dialog>
       </Modal>

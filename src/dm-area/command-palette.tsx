@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import styled from "@emotion/styled/macro";
 import graphql from "babel-plugin-relay/macro";
 import { useFragment, useQuery } from "relay-hooks";
+import { getTableKey } from "../table";
 import * as Icon from "../feather-icons";
 import { ds } from "../design-system";
 import { floatingSurface, Kbd } from "../ui";
@@ -156,7 +157,9 @@ const RECENT_PREFIX = "recent:";
 const RECENT_KEY = "dmRecentCommands";
 const readRecentIds = (): ReadonlyArray<string> => {
   try {
-    const ids = JSON.parse(window.localStorage.getItem(RECENT_KEY) ?? "[]");
+    const ids = JSON.parse(
+      window.localStorage.getItem(getTableKey(RECENT_KEY)) ?? "[]"
+    );
     return Array.isArray(ids) ? ids.filter((id) => typeof id === "string") : [];
   } catch (err) {
     return [];
@@ -402,7 +405,7 @@ const Palette = (props: Props): React.ReactElement => {
     if (!entry.danger && props.commands.some((command) => command.id === id)) {
       // tout de suite : la palette disparaît juste après
       window.localStorage.setItem(
-        RECENT_KEY,
+        getTableKey(RECENT_KEY),
         JSON.stringify(
           [id, ...recentIds.filter((other) => other !== id)].slice(
             0,

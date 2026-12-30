@@ -1,17 +1,20 @@
 import * as React from "react";
-import useAsyncEffect from "@n1ru4l/use-async-effect";
 import { ReactRelayContext, useMutation } from "relay-hooks";
 import { useLiveQuery } from "./hooks/use-live-query";
 import graphql from "babel-plugin-relay/macro";
 import styled from "@emotion/styled/macro";
 import { keyframes } from "@emotion/react";
-import { EMBLEM_TOP, SplashScreen } from "./splash-screen";
+import {
+  ConnectionLostScreen,
+  EMBLEM_TOP,
+  SplashScreen,
+} from "./splash-screen";
 import { AuthenticationScreen } from "./authentication-screen";
 import { buildApiUrl } from "./public-url";
 import { AuthenticatedAppShell } from "./authenticated-app-shell";
 import { useSocket } from "./socket";
 import { MapControlInterface } from "./map-view";
-import { usePersistedState } from "./hooks/use-persisted-state";
+import { TableAccess, useTableAccess } from "./table-access";
 import { PlayerMapTool } from "./map-tools/player-map-tool";
 import {
   ComponentWithPropsTuple,
@@ -336,24 +339,8 @@ const PlayerMap = (props: {
   );
 };
 
-const usePcPassword = () =>
-  usePersistedState<string>("pcPassword", {
-    encode: (value) => JSON.stringify(value),
-    decode: (rawValue) => {
-      if (typeof rawValue === "string") {
-        try {
-          const parsedValue = JSON.parse(rawValue);
-          if (typeof parsedValue === "string") {
-            return parsedValue;
-          }
-        } catch (e) {}
-      }
-      return "";
-    },
-  });
-
 const AuthenticatedContent: React.FC<{
-  pcPassword: string;
+  access: TableAccess;
   localFetch: typeof fetch;
   mode: ViewMode;
   /** Demander son nom et son personnage avant d'entrer. */
@@ -365,7 +352,8 @@ const AuthenticatedContent: React.FC<{
 
   return (
     <AuthenticatedAppShell
-      password={props.pcPassword}
+      token={props.access.token}
+      onRefused={props.access.onRefused}
       socket={socket}
       isMapOnly={props.mode === "board"}
       role="Player"
@@ -399,18 +387,12 @@ const AuthenticatedContent: React.FC<{
 };
 
 export const PlayerArea: React.FC<{
+  /** Donné par le lien : la box du projecteur n'a pas de clavier. */
   password: string | null;
   isMapOnly: boolean;
 }> = (props) => {
-  const [pcPassword, setPcPassword] = usePcPassword();
-  const initialPcPassword = React.useRef(pcPassword);
-  let usedPassword = pcPassword;
-  // the password in the query parameters has priority.
-  if (pcPassword === initialPcPassword.current && props.password) {
-    usedPassword = props.password;
-  }
-
-  const [mode, setMode] = React.useState("LOADING");
+  const access = useTableAccess("PC", props.password);
+  const { token, leave } = access;
   const [savedViewMode, setViewMode] = useViewMode();
   // « ?map_only » : lien direct vers le plateau (projecteur, box Android)
   const viewMode = props.isMapOnly ? "board" : savedViewMode;
@@ -423,49 +405,31 @@ export const PlayerArea: React.FC<{
       return fetch(buildApiUrl(input), {
         ...init,
         headers: {
-          Authorization: usedPassword ? `Bearer ${usedPassword}` : undefined,
+          Authorization: token ? `Bearer ${token}` : undefined,
           ...init.headers,
         },
       }).then((res) => {
         if (res.status === 401) {
           console.error("Unauthenticated access.");
-          setMode("AUTHENTICATE");
+          leave();
         }
         return res;
       });
     },
-    [usedPassword]
+    [token, leave]
   );
 
-  useAsyncEffect(
-    function* () {
-      const result: any = yield localFetch("/auth").then((res) => res.json());
-      if (!result.data.role) {
-        setMode("AUTHENTICATE");
-        return;
-      }
-      setMode("READY");
-    },
-    [localFetch]
-  );
-
-  if (mode === "LOADING") {
+  if (access.status === "loading") {
     return <SplashScreen />;
   }
-
-  if (mode === "AUTHENTICATE") {
-    return (
-      <AuthenticationScreen
-        requiredRole="PC"
-        fetch={localFetch}
-        onAuthenticate={(password) => {
-          setPcPassword(password);
-        }}
-      />
-    );
+  if (access.status === "lost") {
+    return <ConnectionLostScreen />;
+  }
+  if (access.status === "refused") {
+    return <AuthenticationScreen screen="PC" onAuthenticate={access.enter} />;
   }
 
-  if (mode === "READY" && viewMode === null) {
+  if (viewMode === null) {
     return (
       <WelcomeScreen
         onChoose={(nextMode) => {
@@ -476,28 +440,23 @@ export const PlayerArea: React.FC<{
     );
   }
 
-  if (mode === "READY" && viewMode !== null) {
-    return (
-      <AuthenticatedContent
-        // changer de mode repart d'une connexion neuve : le serveur ne doit
-        // pas garder un joueur parti ou un plateau éteint
-        key={viewMode}
-        localFetch={localFetch}
-        pcPassword={usedPassword}
-        mode={viewMode}
-        askWho={
-          viewMode === "player" &&
-          (hasJustChosen || userSession.getUser() === null)
-        }
-        onLeave={props.isMapOnly ? null : () => setViewMode(null)}
-        onLogout={() => {
-          setViewMode(null);
-          setPcPassword("");
-          setMode("AUTHENTICATE");
-        }}
-      />
-    );
-  }
-
-  throw new Error("Invalid mode.");
+  return (
+    <AuthenticatedContent
+      // changer de mode repart d'une connexion neuve : le serveur ne doit
+      // pas garder un joueur parti ou un plateau éteint
+      key={viewMode}
+      localFetch={localFetch}
+      access={access}
+      mode={viewMode}
+      askWho={
+        viewMode === "player" &&
+        (hasJustChosen || userSession.getUser() === null)
+      }
+      onLeave={props.isMapOnly ? null : () => setViewMode(null)}
+      onLogout={() => {
+        setViewMode(null);
+        leave();
+      }}
+    />
+  );
 };

@@ -1,11 +1,14 @@
 import * as fs from "fs";
 import * as http from "http";
 import * as https from "https";
+import { getPublicRequestOptions } from "./public-address";
 
 export type NextcloudConfig = {
   url: string;
   user: string;
   password: string;
+  /** Refuser une adresse interne au serveur. */
+  isPublicOnly?: boolean;
 };
 
 type DavResponse = { status: number };
@@ -47,9 +50,13 @@ export class NextcloudClient {
     ).toString("base64");
 
     return new Promise((resolve, reject) => {
+      const guard = this.config.isPublicOnly
+        ? getPublicRequestOptions(url)
+        : {};
       const req = request(
         url,
         {
+          ...guard,
           method,
           headers: {
             Authorization: `Basic ${credentials}`,

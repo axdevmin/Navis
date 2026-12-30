@@ -26,6 +26,7 @@ import { createMapImageUploadRegister } from "../map-lib";
 import type { Settings } from "../settings";
 import type { SessionRecordings } from "../session-recordings";
 import type { Sounds } from "../sounds";
+import type { GetMediaToken } from "../auth";
 
 type MaybePromise<T> = Promise<T> | T;
 
@@ -35,7 +36,11 @@ type Dependencies = {
   db: Database;
   socketServer: IOServer;
   fileStoragePath: string;
-  publicUrl: string;
+  /** Relue à chaque opération : l'adresse de la table peut changer. */
+  getPublicUrl: () => string;
+  getMediaToken: GetMediaToken;
+  /** Des joueurs ou des plateaux sont arrivés, ou partis. */
+  onPresenceChange: () => void;
   maps: Maps;
   settings: Settings;
   sessionRecordings: SessionRecordings;
@@ -48,7 +53,9 @@ export default ({
   socketSessionStore,
   db,
   fileStoragePath,
-  publicUrl,
+  getPublicUrl,
+  getMediaToken,
+  onPresenceChange,
   maps,
   settings,
   sessionRecordings,
@@ -68,12 +75,14 @@ export default ({
     sendUserDisconnectedMessage: ({ name }) =>
       chat.addOperationalMessage({ content: `**${name}** a quitté la table.` }),
     pubSub,
-    onChange: () =>
+    onChange: () => {
+      onPresenceChange();
       liveQueryStore.invalidate([
         "Query.users",
         "Query.usersCount",
         "Query.boardsCount",
-      ]),
+      ]);
+    },
   });
 
   const splashImageState = createSplashImageState();
@@ -153,7 +162,8 @@ export default ({
         pubSub,
         fileStoragePath,
         tokenImageUploadRegister,
-        publicUrl,
+        publicUrl: getPublicUrl(),
+        getMediaToken,
         maps,
         mapImageUploadRegister,
         settings,
@@ -224,5 +234,5 @@ export default ({
     })
   );
 
-  return { router, socketIOGraphQLServer };
+  return { router, socketIOGraphQLServer, user };
 };

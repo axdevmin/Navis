@@ -41,7 +41,7 @@ const ALLOWED_ENTRIES = [...DATA_ENTRIES, SPACE_STATE, MANIFEST];
 
 const ASIDE = ".avant-restauration";
 const TRASH = ".a-supprimer";
-const CLOUD_DIRECTORY = "Sauvegardes/Navis";
+const DEFAULT_CLOUD_DIRECTORY = "Sauvegardes/Navis";
 
 const KEPT_AUTOMATIC = 10;
 const KEPT_SAFETY = 3;
@@ -151,6 +151,7 @@ export class Backups {
   private dataDirectory: string;
   private directory: string;
   private nextcloud: NextcloudClient | null;
+  private cloudDirectory: string;
   private isAutomatic: boolean;
   private timer: ReturnType<typeof setInterval> | null = null;
   private queue: Promise<unknown> = Promise.resolve();
@@ -164,12 +165,14 @@ export class Backups {
     db: sqlite.Database;
     dataDirectory: string;
     nextcloud: NextcloudClient | null;
+    cloudDirectory?: string;
     isAutomatic: boolean;
   }) {
     this.db = deps.db;
     this.dataDirectory = deps.dataDirectory;
     this.directory = path.join(deps.dataDirectory, "backups");
     this.nextcloud = deps.nextcloud;
+    this.cloudDirectory = deps.cloudDirectory ?? DEFAULT_CLOUD_DIRECTORY;
     this.isAutomatic = deps.isAutomatic;
     fs.mkdirpSync(this.directory);
     // restes d'un arrêt en cours de route
@@ -178,6 +181,21 @@ export class Backups {
         fs.removeSync(path.join(this.directory, entry));
     }
     fs.removeSync(path.join(this.dataDirectory, TRASH));
+  }
+
+  /**
+   * Un autre Nextcloud n'a aucune des copies déjà envoyées : on l'oublie, pour
+   * ne pas annoncer une copie qui n'y est pas.
+   */
+  configure(deps: {
+    nextcloud: NextcloudClient | null;
+    cloudDirectory: string;
+    isSameCloud: boolean;
+  }) {
+    this.nextcloud = deps.nextcloud;
+    this.cloudDirectory = deps.cloudDirectory;
+    this.cloudError = null;
+    if (!deps.isSameCloud) this.setSent([]);
   }
 
   startAutomatic() {
@@ -247,6 +265,7 @@ export class Backups {
       bootId: this.bootId,
       isAutomatic: this.isAutomatic,
       hasCloud: this.nextcloud !== null,
+      cloudDirectory: this.cloudDirectory,
       cloudError: this.cloudError,
       isBusy: this.isBusy,
       backups: this.list(),
@@ -356,7 +375,7 @@ export class Backups {
       .slice(kept)) {
       if (backup.isInCloud && this.nextcloud) {
         try {
-          await this.nextcloud.remove(`${CLOUD_DIRECTORY}/${backup.name}`);
+          await this.nextcloud.remove(`${this.cloudDirectory}/${backup.name}`);
         } catch (err) {
           console.error("Sauvegarde Nextcloud :", err);
         }
@@ -377,9 +396,9 @@ export class Backups {
   private async sendToCloud(name: string) {
     if (this.nextcloud === null) return;
     try {
-      await this.nextcloud.ensureDirectory(CLOUD_DIRECTORY);
+      await this.nextcloud.ensureDirectory(this.cloudDirectory);
       await this.nextcloud.putFile(
-        `${CLOUD_DIRECTORY}/${name}`,
+        `${this.cloudDirectory}/${name}`,
         this.getPath(name)
       );
       this.setSent([...this.getSent(), name]);

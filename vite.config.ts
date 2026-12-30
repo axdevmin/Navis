@@ -44,6 +44,9 @@ export default defineConfig({
     proxy: {
       "/api/socket.io": { target: "ws://localhost:3000", ws: true },
       "/api": "http://localhost:3000",
+      "^/table-[^/]+/(api|files)(/|$)": "http://localhost:3000",
+      // anciennes adresses, que le serveur renvoie vers la première table
+      "^/(mj|dm)$": "http://localhost:3000",
       "/files": "http://localhost:3000",
     },
   },

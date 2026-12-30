@@ -156,7 +156,8 @@ export class OutlineSpace {
   private outline: Outline;
   private filePath: string;
   private getSource: () => Promise<SpaceSource>;
-  private isAutomatic: boolean;
+  private isAllowed: boolean;
+  private name: string;
   private state: State;
   private timer: ReturnType<typeof setInterval> | null = null;
   private isStopped = false;
@@ -171,16 +172,28 @@ export class OutlineSpace {
     outline: Outline;
     dataDirectory: string;
     isAutomatic?: boolean;
+    /** Nom de l'espace : deux tables peuvent partager le même wiki. */
+    name?: string;
     getSource: () => Promise<SpaceSource>;
   }) {
     this.outline = deps.outline;
     this.filePath = path.join(deps.dataDirectory, "outline-space.json");
     this.getSource = deps.getSource;
-    this.isAutomatic = (deps.isAutomatic ?? false) && this.outline.isConfigured;
+    this.isAllowed = deps.isAutomatic ?? false;
+    this.name = deps.name ?? "Navis";
     const saved = fs.pathExistsSync(this.filePath)
       ? fs.readJsonSync(this.filePath)
       : null;
     this.state = { ...EMPTY, ...(saved?.version === 2 ? saved : {}) };
+  }
+
+  private get isAutomatic() {
+    return this.isAllowed && this.outline.isConfigured;
+  }
+
+  configure({ isAutomatic, name }: { isAutomatic: boolean; name: string }) {
+    this.isAllowed = isAutomatic;
+    this.name = name;
   }
 
   private async save(patch: Partial<State>) {
@@ -201,7 +214,6 @@ export class OutlineSpace {
 
   /** Vérifie régulièrement s'il y a du nouveau ; n'appelle le wiki que si oui. */
   startAutomatic({ firstDelayMs = 15_000, intervalMs = 5 * 60_000 } = {}) {
-    if (!this.isAutomatic) return;
     const tick = () => this.syncAutomatically().catch(() => undefined);
     const first = setTimeout(() => {
       tick();
@@ -226,6 +238,8 @@ export class OutlineSpace {
   }
 
   async syncAutomatically(): Promise<void> {
+    // relu à chaque passage : le MJ relie ou coupe son wiki sans redémarrage
+    if (!this.isAutomatic) return;
     if (this.isStopped || this.isRunning || this.state.isPaused) return;
     const pending = await this.getPending(await this.getSource());
     if (pending.count === 0) return;
@@ -355,7 +369,7 @@ export class OutlineSpace {
     if (this.state.collectionId === null) {
       await this.save({
         collectionId: await this.outline.createPrivateCollection({
-          name: "Navis",
+          name: this.name,
           description:
             "Copie lisible des données de Navis : cartes, personnages, tokens et images. Espace privé du MJ : les notes de carte y contiennent des secrets.",
         }),

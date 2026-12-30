@@ -1,11 +1,19 @@
 # Navis — Roadmap
 
-> Dernière mise à jour : 2026-12-29
+> Dernière mise à jour : 2026-12-30
 
 ---
 
 ## ✅ Fait
 
+- **Plusieurs tables de jeu** — chaque MJ a la sienne sur le même Navis, sans effet sur les autres :
+  - **Accueil** : on choisit sa table, l'aiguille de la boussole montre celle qu'on survole ; une table en train de jouer passe en tête
+  - **Une table = un espace fermé** : cartes, personnages, notes, chat, sons, séances, sauvegardes, wiki Outline et Nextcloud ; des tests essaient de lire et de modifier une table depuis l'autre
+  - **Adresses** : `/table-boussole` et `/table-boussole/mj` ; les anciennes (`/mj`, `/?map_only`) mènent à La Boussole, et changer l'adresse d'une table garde les liens déjà partagés
+  - **Mots de passe** : le MJ gère ceux de sa table, l'administrateur ceux de toutes ; en changer un coupe les écrans qui utilisaient l'ancien
+  - **Administration** (`/admin`) : créer, régler, archiver et rouvrir une table, avec ses chiffres
+  - **Boîte à idées** sur l'accueil : tout le monde y ajoute, l'administrateur la met en ordre ; c'est un simple fichier texte, `idees.txt`
+  - La Boussole garde ses données à leur place : [mise en production](docs/MISE-EN-PROD-TABLES.md)
 - **Écran du MJ allégé** — la carte prend toute la place, chaque chose n'a plus qu'un endroit :
   - **Écran des joueurs** en haut à droite : vignette en direct et état (« À jour, 2 joueurs ») ; « Envoyer » ne paraît que si le brouillard a changé, « Retirer » que si une image ou une page recouvre leur carte ; un clic ouvre l'aperçu (à garder sur la carte ou à agrandir), l'envoi direct ou manuel, les connectés et l'adresse
   - **Panneau de droite** fermé tant que rien n'est ouvert, puis une seule chose à la fois : le token choisi, le carnet, l'ordre du tour ou le chat (icône en haut, avec un point pour les messages non lus)
@@ -48,7 +56,7 @@
 
 ## 📋 À faire
 
-Mis à jour le 2026-12-29, dans l'ordre conseillé.
+Mis à jour le 2026-12-30, dans l'ordre conseillé.
 
 ### 1. Résumé de la dernière séance
 
@@ -65,23 +73,9 @@ Déjà là : les résumés arrivent dans le wiki après l'enregistrement d'une s
 - le résumé entier, ou une version courte d'une ou deux minutes ?
 - sur le plateau seulement, ou aussi chez les joueurs ?
 
-### 2. Plusieurs tables de jeu
+### 2. Mode préparation : carte simple ou séance
 
-Plusieurs MJ jouent sur le même Navis, chacun avec sa table et ses joueurs, sans aucun effet sur les autres.
-
-Aujourd'hui, Navis n'a qu'une table : un mot de passe MJ, un mot de passe joueurs, une seule carte projetée, un seul son. C'est le plus gros chantier de la liste, à découper :
-
-- [ ] **Une table = un espace fermé** : ses cartes, sa bibliothèque, ses séances et enregistrements, ses notes et son chat, ses sons, ses réglages ; ce qui existe devient la première table
-- [ ] **Accès** : chaque table a son adresse et ses mots de passe ; un MJ n'entre que dans la sienne, un joueur aussi
-- [ ] **Direct séparé** : carte projetée, combat, dés, pointeur, son et présence ne sortent jamais de la table
-- [ ] **Créer, renommer, archiver une table**, et la sauvegarder ou la restaurer sans toucher aux autres
-- [ ] **Vérifier l'étanchéité** : des tests où une table essaie de lire ou de modifier l'autre, puis l'audit de sécurité complet que demande `docs/AUDIT.md`
-
-À trancher avant de commencer :
-
-- des mots de passe par table, ou de vrais comptes MJ (un MJ avec plusieurs tables) ?
-- qui crée une table : un administrateur, ou chaque MJ ?
-- le wiki Outline et l'envoi vers Nextcloud : communs à tous, ou propres à chaque table ?
+Distinguer deux gestes : lancer une carte seule, ou lancer une séance qui en enchaîne plusieurs. À préciser ensemble avant de commencer.
 
 ### 3. Son : à essayer à la vraie table
 
@@ -107,6 +101,7 @@ Mis de côté, ou proposé sans être retenu : à reprendre si le besoin revient
 - **YouTube au plateau quand YouTube refuse le serveur** : relayer le son de l'onglet du MJ (conseillé, partage à accepter dans Chrome à chaque séance), ou un petit lecteur YouTube dans un coin du plateau. D'ici là : le son sur le PC du MJ, ou un fichier audio importé
 - **Proposé, non retenu** : bestiaire et fiches ; liste des pièces, révélation automatique, murs libres ; pièces aimantées à la grille, enchaînées ou copiées ; tests avant déploiement, surveillance du serveur, retour arrière
 - **Jeu** : nom du joueur sur le pointeur ; bruits et onomatopées sur la carte (« BANG ! ») ; son déclenché par une phrase
+- **Tables** : lien d'invitation pour les joueurs ; transcription des séances des autres tables (seul le dossier `DnD` de La Boussole est traité aujourd'hui) ; limite de place par table ; suppression définitive d'une table archivée ; comptes MJ ; audit de sécurité complet
 - **Technique** : stockage S3, Docker Compose, application Android, guide d'hébergement, historique complet d'une carte (aujourd'hui : annuler et point de départ)
 
 ## 🚫 Écarté

@@ -131,6 +131,8 @@ import {
 } from "./dm-dock";
 import { ChatToggleContext } from "../authenticated-app-shell";
 import { MenuItem, MenuSeparator, MoreMenu } from "./more-menu";
+import { TableSettingsModal } from "../table-settings/table-settings-modal";
+import { buildUrl } from "../public-url";
 import { SoundBar, SoundSection } from "./sound/sound-bar";
 import { SoundBoundary } from "../sound/sound-boundary";
 import { useSoundChange } from "./sound/use-sound-change";
@@ -850,6 +852,7 @@ const SessionMenu = (props: {
   // sur un téléphone, la barre n'a pas la place de son bouton
   const hasRecorderButton = useWindowDimensions().width > 480;
   const [isBackupsOpen, setIsBackupsOpen] = React.useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = React.useState(false);
   const [dialogNode, showDialog] = useConfirmationDialog();
 
   return (
@@ -918,7 +921,21 @@ const SessionMenu = (props: {
               >
                 Sauvegardes
               </MenuItem>
+              <MenuItem
+                icon={<Icon.Settings />}
+                onClick={choose(() => setIsSettingsOpen(true))}
+              >
+                Réglages de la table
+              </MenuItem>
               <MenuSeparator />
+              <MenuItem
+                icon={<Icon.Compass />}
+                onClick={choose(() => {
+                  window.location.href = buildUrl("/");
+                })}
+              >
+                Changer de table
+              </MenuItem>
               <MenuItem
                 icon={<Icon.LogOut />}
                 isDanger
@@ -933,6 +950,9 @@ const SessionMenu = (props: {
       </MoreMenu>
       {isBackupsOpen ? (
         <BackupsModal close={() => setIsBackupsOpen(false)} />
+      ) : null}
+      {isSettingsOpen ? (
+        <TableSettingsModal close={() => setIsSettingsOpen(false)} />
       ) : null}
       {dialogNode}
     </>
@@ -1374,7 +1394,7 @@ const FOG_NOT_SAVED_TOAST = "fog-not-saved";
 
 export const DmMap = (props: {
   map: dmMap_DMMapFragment$key;
-  password: string;
+  token: string;
   liveMapId: string | null;
   hideMap: () => void;
   showMapModal: () => void;
@@ -2821,7 +2841,7 @@ export const DmMap = (props: {
               </Modes>
               <TopBarSide isEnd>
                 <PlayersScreen
-                  password={props.password}
+                  token={props.token}
                   shown={
                     isCurrentMapLive
                       ? "this"

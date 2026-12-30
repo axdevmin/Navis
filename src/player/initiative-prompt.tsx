@@ -7,6 +7,7 @@ import * as Icon from "../feather-icons";
 import { Stepper } from "../stepper";
 import { useErrorToast } from "../hooks/use-error-toast";
 import { usePersistedState } from "../hooks/use-persisted-state";
+import { getTableKey } from "../table";
 import { initiativePrompt_SetMutation } from "./__generated__/initiativePrompt_SetMutation.graphql";
 
 const SetMutation = graphql`
@@ -28,10 +29,13 @@ export const InitiativePrompt = (props: {
   const [setInitiative, { loading: isSending }] =
     useMutation<initiativePrompt_SetMutation>(SetMutation);
   const showError = useErrorToast();
-  const [bonus, setBonus] = usePersistedState<number>("playerInitiativeBonus", {
-    encode: String,
-    decode: (value) => parseInt(String(value), 10) || 0,
-  });
+  const [bonus, setBonus] = usePersistedState<number>(
+    getTableKey("playerInitiativeBonus"),
+    {
+      encode: String,
+      decode: (value) => parseInt(String(value), 10) || 0,
+    }
+  );
   const [total, setTotal] = React.useState("");
   const typed = parseInt(total, 10);
   const send = (initiative: number) => {

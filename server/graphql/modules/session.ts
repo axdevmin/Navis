@@ -1,6 +1,6 @@
 import { pipe } from "fp-ts/lib/function";
 import * as RT from "fp-ts/lib/ReaderTask";
-import { t, GraphQLContextType } from "..";
+import { t, GraphQLContextType } from "../factory";
 import * as auth from "../../auth";
 import { GraphQLMapType } from "./map";
 import { invalidateResourcesRT } from "../../live-query-store";

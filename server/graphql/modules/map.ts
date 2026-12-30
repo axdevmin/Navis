@@ -1,3 +1,4 @@
+import { toPublicImageUrl } from "../../stored-image-url";
 import { MapEffect, MAP_EFFECT_TYPES } from "../../map-effects";
 import type { TokenBubble } from "../../token-bubbles";
 import type { ConditionTimer, Expiration } from "../../combat-turns";
@@ -7,7 +8,7 @@ import { pipe } from "fp-ts/lib/function";
 import * as E from "fp-ts/lib/Either";
 import * as io from "io-ts";
 import * as Relay from "./relay-spec";
-import { t } from "..";
+import { t } from "../factory";
 import * as lib from "../../map-lib";
 import {
   CombatFaction,
@@ -364,7 +365,12 @@ const GraphQLCombatParticipantType = t.objectType<CombatParticipantEntity>({
     t.field({ name: "faction", type: t.NonNull(GraphQLCombatFactionEnum) }),
     t.field({ name: "initiative", type: t.NonNull(t.Int) }),
     t.field({ name: "color", type: t.NonNull(t.String) }),
-    t.field({ name: "imageUrl", type: t.String }),
+    t.field({
+      name: "imageUrl",
+      type: t.String,
+      resolve: (source, _, context) =>
+        source.imageUrl && toPublicImageUrl(source.imageUrl, context.publicUrl),
+    }),
     t.field({ name: "tokenId", type: t.ID }),
     t.field({ name: "isVisibleForPlayers", type: t.NonNull(t.Boolean) }),
     t.field({ name: "isDown", type: t.NonNull(t.Boolean) }),
@@ -1661,7 +1667,10 @@ const GraphQLMapTokenType = t.objectType<MapTokenEntity>({
     t.field({
       name: "imageUrl",
       type: t.String,
-      resolve: (source) => source.imageUrl ?? null,
+      resolve: (source, _, context) =>
+        source.imageUrl
+          ? toPublicImageUrl(source.imageUrl, context.publicUrl)
+          : null,
     }),
   ],
 });
@@ -1727,13 +1736,7 @@ export const GraphQLMapType = t.objectType<MapEntity>({
         }
         return `${context.publicUrl}/api/map/${
           source.id
-        }/map?authorization=${encodeURIComponent(
-          (context.session.role === "admin"
-            ? process.env["DM_PASSWORD"]
-            : context.session.role === "user"
-            ? process.env["PC_PASSWORD"]
-            : null) ?? ""
-        )}`;
+        }/map?authorization=${context.getMediaToken(context.session.role)}`;
       },
     }),
     t.field({
@@ -1744,12 +1747,8 @@ export const GraphQLMapType = t.objectType<MapEntity>({
       resolve: (source, _, context) =>
         `${context.publicUrl}/api/map/${
           source.id
-        }/fog?authorization=${encodeURIComponent(
-          (context.session.role === "admin"
-            ? process.env["DM_PASSWORD"]
-            : context.session.role === "user"
-            ? process.env["PC_PASSWORD"]
-            : null) ?? ""
+        }/fog?authorization=${context.getMediaToken(
+          context.session.role
         )}&cache_buster=${source.fogProgressRevision}`,
     }),
     t.field({
@@ -1759,12 +1758,8 @@ export const GraphQLMapType = t.objectType<MapEntity>({
       resolve: (source, _, context) =>
         `${context.publicUrl}/api/map/${
           source.id
-        }/fog-live?authorization=${encodeURIComponent(
-          (context.session.role === "admin"
-            ? process.env["DM_PASSWORD"]
-            : context.session.role === "user"
-            ? process.env["PC_PASSWORD"]
-            : null) ?? ""
+        }/fog-live?authorization=${context.getMediaToken(
+          context.session.role
         )}&cache_buster=${source.fogLiveRevision}`,
     }),
     t.field({

@@ -203,6 +203,7 @@ export class Sounds {
   private now: () => number;
   private youTube: YouTubeAudio;
   private timer: NodeJS.Timeout | null = null;
+  private stopListening: () => void;
   private skipped = 0;
   /** Le son a changé sans que le MJ agisse : piste prête, titre suivant… */
   onChange: (resource: "Query.soundState" | "Query.soundLibrary") => void =
@@ -222,17 +223,24 @@ export class Sounds {
       deps.fetch ?? ((url, init) => (globalThis as any).fetch(url, init));
     this.now = deps.now ?? Date.now;
     this.youTube = deps.youTube;
-    this.youTube.onChange = (id) => this.onTrackChange(id);
-    this.youTube.getKept = () => {
-      const { music } = this.getState();
-      const next = this.getNeighbour(1);
-      return [music?.trackId, next?.id].filter((id): id is string => !!id);
-    };
+    this.stopListening = this.youTube.listen({
+      onChange: (id) => this.onTrackChange(id),
+      getKept: () => {
+        const { music } = this.getState();
+        const next = this.getNeighbour(1);
+        return [music?.trackId, next?.id].filter((id): id is string => !!id);
+      },
+    });
     // Navis redémarre au milieu d'une musique
     this.follow();
   }
 
   close() {
+    this.stopListening();
+    this.clearTimer();
+  }
+
+  private clearTimer() {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
   }
@@ -392,7 +400,7 @@ export class Sounds {
 
   /** Le serveur enchaîne les titres : tous les écrans changent ensemble. */
   private schedule() {
-    this.close();
+    this.clearTimer();
     const { music } = this.getState();
     const duration = this.getPlaying()?.track?.duration ?? 0;
     if (!music?.isPlaying || music.isWaiting || duration <= 0) return;

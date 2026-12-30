@@ -4,6 +4,12 @@ import { pipe } from "fp-ts/lib/function";
 
 export type ViewerRole = "unauthenticated" | "admin" | "user";
 
+/**
+ * Jeton à mettre dans l'adresse d'une image : une balise `<img>` ou une texture
+ * n'envoie pas d'en-tête. Il ne permet que de lire ou déposer des images.
+ */
+export type GetMediaToken = (viewerRole: ViewerRole) => string;
+
 export type SessionDependency = { session: SocketSessionRecord };
 
 const isAdmin = (viewerRole: ViewerRole) => viewerRole === "admin";

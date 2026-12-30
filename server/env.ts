@@ -9,6 +9,8 @@ export const getEnv = (env: NodeJS.ProcessEnv) => {
   const HOST = env.HOST ?? "0.0.0.0";
   const PC_PASSWORD = env.PC_PASSWORD ?? null;
   const DM_PASSWORD = env.DM_PASSWORD ?? null;
+  // Page /admin, où se gèrent toutes les tables ; fermée sans mot de passe.
+  const ADMIN_PASSWORD = env.ADMIN_PASSWORD || null;
   const DATA_DIRECTORY = env.DATA_DIRECTORY ?? getDefaultDataDirectory();
 
   // Publication des séances enregistrées. Mêmes noms que le service audio-prep
@@ -43,6 +45,7 @@ export const getEnv = (env: NodeJS.ProcessEnv) => {
     HOST,
     PC_PASSWORD,
     DM_PASSWORD,
+    ADMIN_PASSWORD,
     NEXTCLOUD,
     OUTLINE,
     OUTLINE_MIROIR,

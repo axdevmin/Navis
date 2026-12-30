@@ -17,6 +17,7 @@ import {
   tickTimers,
 } from "./combat-turns";
 import { MediaType, getMediaTypeFromExtension } from "./media-types";
+import { toStoredImageUrl } from "./stored-image-url";
 
 const isDirectory = (source: string) => fs.lstatSync(source).isDirectory();
 
@@ -941,7 +942,7 @@ const createParticipant = (
   faction: participant.faction,
   initiative: participant.initiative,
   color: participant.color,
-  imageUrl: participant.imageUrl,
+  imageUrl: participant.imageUrl && toStoredImageUrl(participant.imageUrl),
   tokenId: participant.tokenId,
   isVisibleForPlayers: participant.isVisibleForPlayers,
   isDown: isTokenDown(map, participant.tokenId),
@@ -1613,7 +1614,7 @@ export class Maps {
             rotation: props.rotation ?? 0,
             tokenType: props.tokenType ?? "marker",
             isAlive: props.isAlive ?? true,
-            imageUrl: props.imageUrl ?? null,
+            imageUrl: props.imageUrl ? toStoredImageUrl(props.imageUrl) : null,
             conditions: [],
             lightType: sanitizeLightType(props.lightType),
             lightRadius: sanitizeLightRadius(props.lightRadius) ?? 4,
@@ -1812,7 +1813,7 @@ export class Maps {
           token.isAlive = isAlive;
         }
         if (imageUrl !== undefined) {
-          token.imageUrl = imageUrl;
+          token.imageUrl = imageUrl && toStoredImageUrl(imageUrl);
         }
         const nextConditions = sanitizeConditions(conditions);
         if (nextConditions !== undefined) {
@@ -1946,7 +1947,7 @@ export class Maps {
           token.isAlive = props.isAlive;
         }
         if (props.imageUrl !== undefined) {
-          token.imageUrl = props.imageUrl;
+          token.imageUrl = props.imageUrl && toStoredImageUrl(props.imageUrl);
         }
       }
 

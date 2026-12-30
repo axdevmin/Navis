@@ -4,6 +4,7 @@ import { CompassRose } from "../brand/compass-rose";
 import { Footnote } from "../brand/compass-gate";
 import { LOW, Stage, UPRIGHT } from "../brand/compass-stage";
 import { Emblem } from "../brand/emblem";
+import { buildTableUrl } from "../public-url";
 import { ds } from "../design-system";
 import { EMBLEM_SIZE, EMBLEM_TOP } from "../splash-screen";
 import { enterFullscreen, ViewMode } from "./view-mode";
@@ -423,7 +424,7 @@ export const WelcomeScreen = (props: {
         </Choices>
         <Remark>
           Cet appareil s'en souviendra. Vous êtes le MJ ?{" "}
-          <a href="/mj">Ouvrir l'écran du MJ</a>
+          <a href={buildTableUrl("/mj")}>Ouvrir l'écran du MJ</a>
         </Remark>
       </Content>
     </Stage>

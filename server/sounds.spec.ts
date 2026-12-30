@@ -5,7 +5,7 @@ import * as path from "path";
 import { Settings } from "./settings";
 import { Sounds } from "./sounds";
 import { parseYouTubeLink } from "./youtube-links";
-import type { AudioStatus, Track } from "./youtube-audio";
+import type { AudioStatus, Track, YouTubeAudioListener } from "./youtube-audio";
 
 /** Le serveur sans YouTube : les pistes sont prêtes quand le test le dit. */
 class FakeYouTube {
@@ -13,8 +13,13 @@ class FakeYouTube {
   tracks: Array<Track> = [{ id: "dQw4w9WgXcQ", title: "Taverne", duration: 0 }];
   prepared: Array<string> = [];
   areReady = true;
-  onChange: (id: string) => void = () => undefined;
-  getKept: () => Array<string> = () => [];
+  listeners = new Set<YouTubeAudioListener>();
+  listen = (listener: YouTubeAudioListener) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+  getKept = () =>
+    Array.from(this.listeners).flatMap(({ getKept }) => getKept?.() ?? []);
   listTracks = async () => this.tracks;
   getStatus = (id: string): AudioStatus =>
     this.statuses.get(id) ??
@@ -25,7 +30,7 @@ class FakeYouTube {
   };
   settle(id: string, status: AudioStatus) {
     this.statuses.set(id, status);
-    this.onChange(id);
+    this.listeners.forEach(({ onChange }) => onChange?.(id));
   }
 }
 let youTube: FakeYouTube;

@@ -7,295 +7,165 @@ import fs from "fs-extra";
 import http from "http";
 import { Server as SocketIOServer } from "socket.io";
 import busboy from "connect-busboy";
-import createFilesRouter from "./routes/files";
-import createMapRouter from "./routes/map";
-import { Maps } from "./maps";
-import { Settings } from "./settings";
-import { FileStorage } from "./file-storage";
-import { createResourceTaskProcessor } from "./util";
-import { initialize } from "./database";
-import { createSocketSessionStore } from "./socket-session-store";
-import { EventEmitter } from "events";
 import type { getEnv } from "./env";
-import createGraphQLRouter from "./routes/graphql";
-import createNotesRouter from "./routes/notes";
-import createSessionRecordingsRouter from "./routes/session-recordings";
-import { SessionRecordings } from "./session-recordings";
-import { Sounds } from "./sounds";
+import { IdeaBox } from "./ideas";
+import createTablesRouter from "./routes/tables";
+import { Access, AttemptLimiter } from "./tables/access";
+import { TableRecord, TableRegistry } from "./tables/registry";
+import { Secrets } from "./tables/secrets";
+import { TableSettings } from "./tables/settings";
+import { Tables } from "./tables/tables";
 import { YouTubeAudio } from "./youtube-audio";
-import createSoundsRouter from "./routes/sounds";
-import { NextcloudClient } from "./nextcloud";
-import createOutlineRouter from "./routes/outline";
-import { Outline } from "./outline";
-import { OutlineSpace } from "./outline-space";
-import { createSpaceSource } from "./outline-space-source";
-import { Backups, RestoreSwap } from "./backups";
-import createBackupsRouter from "./routes/backups";
-import type {
-  ErrorRequestHandler,
-  RequestHandler,
-  Request,
-} from "express-serve-static-core";
 
-type RequestWithRole = Request & { role: string | null };
-type ErrorWithStatus = Error & { status: number };
+const TABLE_PATH = "/table-:slug([a-z0-9-]+)";
 
-export const bootstrapServer = async (
-  env: ReturnType<typeof getEnv>,
-  options: {
-    /** Redémarre Navis en remplaçant ses données entre l'arrêt et le départ. */
-    restart: (swap: RestoreSwap) => void;
-  }
-) => {
+export const bootstrapServer = async (env: ReturnType<typeof getEnv>) => {
   fs.mkdirpSync(env.DATA_DIRECTORY);
-
-  const db = await initialize({
-    dataPath: env.DATA_DIRECTORY,
-    databasePath: path.join(env.DATA_DIRECTORY, `db.sqlite`),
+  const secrets = Secrets.load(env.DATA_DIRECTORY);
+  const registry = await TableRegistry.load(env.DATA_DIRECTORY, secrets, {
+    dmPassword: env.DM_PASSWORD,
+    pcPassword: env.PC_PASSWORD,
+    outline: env.OUTLINE,
+    nextcloud: env.NEXTCLOUD,
+  });
+  const access = new Access({
+    registry,
+    secrets,
+    adminPassword: env.ADMIN_PASSWORD,
   });
 
   const app = express();
-  const apiRouter = express.Router();
+  // l'adresse du visiteur, donnée par le proxy ; crue seulement s'il est sur
+  // le même réseau que Navis
+  app.set("trust proxy", ["loopback", "linklocal", "uniquelocal"]);
   const httpServer = http.createServer(app);
   const io = new SocketIOServer(httpServer, {
     path: "/api/socket.io",
   });
 
-  const processTask = createResourceTaskProcessor();
-
-  const maps = new Maps({ processTask, dataDirectory: env.DATA_DIRECTORY });
-  const settings = new Settings({ dataDirectory: env.DATA_DIRECTORY });
-  const fileStorage = new FileStorage({
-    dataDirectory: env.DATA_DIRECTORY,
-    db,
-  });
-
-  const sessionRecordings = new SessionRecordings({
-    dataDirectory: env.DATA_DIRECTORY,
-    processTask,
-    nextcloud: env.NEXTCLOUD ? new NextcloudClient(env.NEXTCLOUD) : null,
-  });
-
-  const sounds = new Sounds({
-    settings,
-    dataDirectory: env.DATA_DIRECTORY,
+  const tables = new Tables({
+    registry,
+    access,
+    secrets,
+    io,
     youTube: new YouTubeAudio({ dataDirectory: env.DATA_DIRECTORY }),
+    baseUrl: env.PUBLIC_URL,
+    isMirrorAllowed: env.OUTLINE_MIROIR,
+    isBackupAutomatic: env.SAUVEGARDE_AUTO,
+  });
+  const { publicRouter, tableRouter, adminRouter } = createTablesRouter({
+    registry,
+    tables,
+    access,
+    settings: new TableSettings({
+      registry,
+      tables,
+      access,
+      secrets,
+      isMirrorAllowed: env.OUTLINE_MIROIR,
+    }),
+    limiter: new AttemptLimiter(),
+    ideas: new IdeaBox({ dataDirectory: env.DATA_DIRECTORY }),
+    dataDirectory: env.DATA_DIRECTORY,
   });
 
   app.use(busboy());
 
   // Not sure if this is needed, Chrome seems to grab the favicon just fine anyway
   // Maybe for cross-browser support
-  app.use(logger("dev"));
+  // un mot de passe ou un jeton passé dans l'adresse n'entre pas au journal
+  logger.token("url", (req) =>
+    (req as express.Request).originalUrl.replace(
+      /([?&](?:authorization|password|s)=)[^&]*/g,
+      "$1…"
+    )
+  );
+  app.use(logger("dev", { skip: () => process.env.NODE_ENV === "test" }));
   app.use(
     favicon(path.resolve(env.PUBLIC_PATH, "images", "icons", "favicon.ico"))
+  );
+
+  // sans mot de passe, ces adresses n'ont à recevoir que peu de choses
+  app.use(
+    ["/api", `${TABLE_PATH}/api/auth`],
+    bodyParser.json({ limit: "1mb" })
   );
 
   // Needed to handle JSON posts, size limit of 50mb
   app.use(bodyParser.json({ limit: "50mb" }));
   app.use(bodyParser.urlencoded({ limit: "50mb", extended: true }));
 
-  const getRole = (password: string) => {
-    let role = null;
-    if (env.PC_PASSWORD) {
-      if (password === env.PC_PASSWORD) {
-        role = "PC";
-      }
-    } else {
-      role = "PC";
-    }
-    if (env.DM_PASSWORD) {
-      if (password === env.DM_PASSWORD) {
-        role = "DM";
-      }
-    } else {
-      role = "DM";
-    }
-    return role;
+  app.use("/api", publicRouter);
+  app.use("/api/admin", adminRouter);
+
+  const notFound: express.RequestHandler = (_, res) => {
+    res.status(404).json({
+      data: null,
+      error: { message: "Introuvable.", code: "ERR_NOT_FOUND" },
+    });
   };
 
-  const authorizationMiddleware: RequestHandler = (req, res, next) => {
-    const authHeader = req.headers.authorization;
-    const authParam = req.query.authorization;
-    let token = null;
-
-    if (typeof authHeader === "string") {
-      token = authHeader.split(" ")[1] ?? null;
-    } else if (typeof authParam === "string") {
-      token = authParam;
-    }
-
-    (req as RequestWithRole).role = getRole(token as string);
+  // Plusieurs MJ partagent cette adresse : ouvert à part, un fichier envoyé par
+  // l'un ne doit rien pouvoir exécuter, ni lire les accès retenus par le
+  // navigateur d'un autre. Sans effet sur les images et les sons affichés.
+  const sealContent: express.RequestHandler = (_, res, next) => {
+    res.setHeader(
+      "Content-Security-Policy",
+      "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'"
+    );
+    res.setHeader("X-Content-Type-Options", "nosniff");
     next();
   };
 
-  const requiresPcRole: RequestHandler = (req, res, next) => {
-    const { role } = req as RequestWithRole;
-    if (role === "DM" || role === "PC") {
-      next();
-      return;
-    }
-
-    res.status(401).json({
-      data: null,
-      error: {
-        message: "Unauthenticated Access",
-        code: "ERR_UNAUTHENTICATED_ACCESS",
-      },
-    });
+  const findTable: express.RequestHandler = (req, res, next) => {
+    const record = registry.findBySlug(req.params.slug.toLowerCase());
+    res.locals.table = record && !record.isArchived ? record : null;
+    next();
   };
 
-  const requiresDmRole: RequestHandler = (req, res, next) => {
-    if ((req as RequestWithRole).role === "DM") {
-      next();
-      return;
-    }
-    res.status(401).json({
-      data: null,
-      error: {
-        message: "Unauthenticated Access",
-        code: "ERR_UNAUTHENTICATED_ACCESS",
-      },
-    });
-  };
-
-  const roleMiddleware = {
-    dm: requiresDmRole,
-    pc: requiresPcRole,
-  };
-
-  app.use(authorizationMiddleware);
-
-  const emitter = new EventEmitter();
-  sounds.onChange = (resource) => emitter.emit("invalidate", resource);
-  maps.bubbles.onChange = (mapId) => emitter.emit("invalidate", `Map:${mapId}`);
-  maps.onHeroesSynced = (mapId) => emitter.emit("invalidate", `Map:${mapId}`);
-
-  apiRouter.get("/auth", (req, res) => {
-    return res.status(200).json({
-      data: {
-        role: (req as RequestWithRole).role,
-      },
-    });
-  });
-
-  // la carte entière, secrets du MJ compris : les joueurs passent par GraphQL
-  apiRouter.get("/active-map", requiresDmRole, (req, res) => {
-    let activeMap = null;
-    const activeMapId = settings.get("currentMapId");
-    if (activeMapId) {
-      activeMap = maps.get(activeMapId);
-    }
-
-    res.status(200).json({
-      error: null,
-      data: {
-        activeMap,
-      },
-    });
-  });
-
-  apiRouter.post("/active-map", requiresDmRole, (req, res) => {
-    const mapId = req.body.mapId;
-    if (mapId === undefined) {
-      res.status(404).json({
+  // les services de la table demandée, et d'elle seule
+  app.use(TABLE_PATH, findTable, (req, res, next) => {
+    if (!/^\/(?:api|files)(?:\/|$)/.test(req.path)) return next();
+    const record = res.locals.table as TableRecord | null;
+    if (record === null) return notFound(req, res, next);
+    const serve: express.RequestHandler = (req, res, next) => {
+      const table = tables.getOpen(record.id);
+      if (table) return table.router(req, res, next);
+      res.status(503).json({
+        data: null,
         error: {
-          message: "Missing param 'mapId' in body.",
-          code: "ERR_MISSING_MAP_ID",
+          message: "Cette table redémarre. Réessayez dans un instant.",
+          code: "ERR_TABLE_CLOSED",
         },
       });
-      return;
-    }
-
-    const previousMapId = settings.get("currentMapId");
-    settings.set("currentMapId", mapId);
-    sounds.followMap(mapId, previousMapId);
-    emitter.emit("invalidate", "Query.activeMap");
-
-    res.json({
-      error: null,
-      data: {
-        activeMapId: mapId,
-      },
-    });
+    };
+    const forTable = express.Router();
+    forTable.use(sealContent);
+    forTable.use("/api", tableRouter);
+    forTable.use(serve);
+    forTable(req, res, () => notFound(req, res, next));
   });
 
-  const { router: mapsRouter } = createMapRouter({
-    roleMiddleware,
-    maps,
-    settings,
-    sounds,
-    emitter,
-  });
-  const { router: fileRouter } = createFilesRouter({
-    roleMiddleware,
-    fileStorage,
-  });
-
-  const { router: sessionRecordingsRouter } = createSessionRecordingsRouter({
-    roleMiddleware,
-    sessionRecordings,
-  });
-
-  const outline = new Outline(env.OUTLINE);
-  const outlineSpace = new OutlineSpace({
-    outline,
-    isAutomatic: env.OUTLINE_MIROIR,
-    dataDirectory: env.DATA_DIRECTORY,
-    getSource: createSpaceSource({
-      db,
-      maps,
-      fileStoragePath: path.join(env.DATA_DIRECTORY, "files"),
-    }),
-  });
-  outlineSpace.startAutomatic();
-  const { router: outlineRouter } = createOutlineRouter({
-    roleMiddleware,
-    outline,
-    outlineSpace,
+  // Portraits enregistrés avec leur ancienne adresse complète : l'empreinte
+  // dans leur nom ne désigne que des images de la première table.
+  app.get("/files/token-image/:name", sealContent, (req, res, next) => {
+    const { name } = req.params;
+    if (!/^[0-9a-f]{64}\.[a-z0-9]{1,10}$/i.test(name)) return next();
+    res.sendFile(
+      path.join(
+        registry.getDirectory(registry.getDefault()),
+        "files",
+        "token-image",
+        name
+      ),
+      { maxAge: "1y" },
+      (err) => {
+        if (err && !res.headersSent) next();
+      }
+    );
   });
 
-  const backups = new Backups({
-    db,
-    dataDirectory: env.DATA_DIRECTORY,
-    nextcloud: env.NEXTCLOUD ? new NextcloudClient(env.NEXTCLOUD) : null,
-    isAutomatic: env.SAUVEGARDE_AUTO,
-  });
-  backups.startAutomatic();
-  const { router: backupsRouter } = createBackupsRouter({
-    roleMiddleware,
-    backups,
-    restart: options.restart,
-  });
-
-  const socketSessionStore = createSocketSessionStore();
-
-  const { router: graphqlRouter, socketIOGraphQLServer } = createGraphQLRouter({
-    socketServer: io,
-    socketSessionStore,
-    roleMiddleware,
-    db,
-    fileStoragePath: path.join(env.DATA_DIRECTORY, "files"),
-    publicUrl: env.PUBLIC_URL,
-    maps,
-    settings,
-    sessionRecordings,
-    sounds,
-    emitter,
-  });
-  const notesImportRouter = createNotesRouter({ db, roleMiddleware });
-
-  apiRouter.use(mapsRouter);
-  // apiRouter.use(notesRouter);
-  apiRouter.use(fileRouter);
-  apiRouter.use(sessionRecordingsRouter);
-  apiRouter.use(createSoundsRouter({ roleMiddleware, sounds, emitter }).router);
-  apiRouter.use(outlineRouter);
-  apiRouter.use(backupsRouter);
-  app.use(graphqlRouter);
-  apiRouter.use(notesImportRouter);
-
-  app.use("/api", apiRouter);
+  // --- Pages ---------------------------------------------------------------
 
   const indexHtml = path.join(env.PUBLIC_PATH, "index.html");
   // Relu quand le fichier change : sinon, après un `npm run build`, un serveur
@@ -316,22 +186,47 @@ export const bootstrapServer = async (
     return indexHtmlCache.content;
   };
 
-  app.get("/", (_, res) => {
+  /** Garde les réglages passés dans l'adresse, comme `?map_only`. */
+  const redirectTo =
+    (getPath: (req: express.Request) => string): express.RequestHandler =>
+    (req, res) => {
+      const at = req.originalUrl.indexOf("?");
+      const search = at === -1 ? "" : req.originalUrl.slice(at);
+      res.redirect(env.PUBLIC_URL + getPath(req) + search);
+    };
+  const getDefaultPath = () => `/table-${registry.getDefault().slug}`;
+
+  app.get("/", (req, res, next) => {
+    // le projecteur et les liens d'avant les tables mènent à la première
+    if ("map_only" in req.query || "password" in req.query) {
+      return redirectTo(getDefaultPath)(req, res, next);
+    }
     res.send(getIndexHtmlContent());
   });
-
-  app.get("/mj", (_, res) => {
+  app.get(
+    ["/mj", "/dm"],
+    redirectTo(() => `${getDefaultPath()}/mj`)
+  );
+  app.get("/admin", (_, res) => {
     res.send(getIndexHtmlContent());
   });
-
-  // Deprecated route for backwards compatibility
-  app.get("/dm", (_, res) => {
-    res.redirect("/mj");
-  });
-
-  app.get("/mj", (_, res) => {
-    res.send(getIndexHtmlContent());
-  });
+  app.get(
+    [TABLE_PATH, `${TABLE_PATH}/:screen(mj)`],
+    findTable,
+    (req, res, next) => {
+      const record = res.locals.table as TableRecord | null;
+      if (record !== null && record.slug !== req.params.slug) {
+        return redirectTo(
+          () =>
+            `/table-${record.slug}${
+              req.params.screen ? `/${req.params.screen}` : ""
+            }`
+        )(req, res, next);
+      }
+      // la page elle-même explique que cette table n'existe pas
+      res.status(record === null ? 404 : 200).send(getIndexHtmlContent());
+    }
+  );
 
   // Consider all URLs under /public/ as static files, and return them raw.
   app.use(
@@ -340,89 +235,33 @@ export const bootstrapServer = async (
     })
   );
 
-  // catch 404 and forward to error handler
-  app.use((req, res, next) => {
-    const err = new Error("Not Found");
-    (err as ErrorWithStatus).status = 404;
-    next(err);
-  });
+  app.use(notFound);
 
-  // error handlers
-
-  // development error handler
-  // will print stacktrace
-  if (app.get("env") === "development") {
-    app.use(((err, _, res) => {
-      res.status(err.status || 500);
-      res.render("error", {
-        message: err.message,
-        error: err,
-      });
-    }) as ErrorRequestHandler);
-  }
-
-  // production error handler
-  // no stacktraces leaked to user
-  app.use(((err, req, res) => {
-    console.log(err);
-    res.status(err.status || 500);
-    res.render("error", {
-      message: err.message,
-      error: {},
+  // aucun détail interne au visiteur
+  app.use(((err, _, res, next) => {
+    if (res.headersSent) return next(err);
+    const status = Number(err.status) || 500;
+    if (status >= 500) console.error(err);
+    res.status(status).json({
+      data: null,
+      error: { message: "La demande a échoué.", code: "ERR_UNEXPECTED" },
     });
-  }) as ErrorRequestHandler);
-
-  const authenticatedSockets = new Set();
+  }) as express.ErrorRequestHandler);
 
   io.on("connection", (socket) => {
     console.log(`WS client ${socket.handshake.address} ${socket.id} connected`);
-
-    socketSessionStore.set(socket, {
-      id: socket.id,
-      role: "unauthenticated",
-    });
-
-    socket.on("authenticate", ({ password, desiredRole }) => {
-      socketIOGraphQLServer.disposeSocket(socket);
-      socket.removeAllListeners();
-
-      const role = getRole(password);
-      if (role === null) {
-        console.log(
-          `WS ${socket.handshake.address} ${socket.id} client authenticate failed`
-        );
-        return;
-      }
-
-      console.log(
-        `WS client ${socket.handshake.address} ${socket.id} authenticate ${role}`
-      );
-
-      authenticatedSockets.add(socket);
-      socketSessionStore.set(socket, {
-        id: socket.id,
-        role: role === "DM" ? desiredRole : "user",
-      });
-
-      socketIOGraphQLServer.registerSocket(socket);
-
-      socket.emit("authenticated");
-    });
-
-    socket.once("disconnect", function () {
-      authenticatedSockets.delete(socket);
-    });
+    socket.on("authenticate", (message) =>
+      tables.authenticate(socket, message)
+    );
   });
 
-  /** Libère la base et les minuteries, pour repartir sur d'autres données. */
+  await tables.openAll();
+
+  /** Libère les bases et les minuteries. */
   const close = async () => {
-    await outlineSpace.stop();
-    backups.stop();
-    sounds.close();
+    await tables.closeAll();
     await new Promise<void>((resolve) => io.close(() => resolve()));
-    // des requêtes préparées peuvent retenir la base : plus rien n'y écrit
-    await db.close().catch((err) => console.error("Fermeture :", err.message));
   };
 
-  return { app, httpServer, io, close };
+  return { app, httpServer, io, registry, tables, close };
 };

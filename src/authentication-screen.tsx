@@ -1,5 +1,6 @@
 import * as React from "react";
 import styled from "@emotion/styled/macro";
+import { ApiError } from "./api";
 import {
   CompassGate,
   FieldLabel,
@@ -8,6 +9,9 @@ import {
 } from "./brand/compass-gate";
 import * as Button from "./button";
 import { ds } from "./design-system";
+import { buildTableUrl, buildUrl } from "./public-url";
+import { getCurrentTable } from "./table";
+import { AccessScreen, logIn } from "./table-access";
 
 const Form = styled.form`
   max-width: 380px;
@@ -19,6 +23,14 @@ const Form = styled.form`
   }
 `;
 
+const Subtitle = styled.p`
+  max-width: 52ch;
+  margin: -12px 0 28px;
+  font-size: 16px;
+  line-height: 1.5;
+  color: ${ds.colors.textSecondary};
+`;
+
 const ErrorMessage = styled.p`
   margin: 10px 0 0;
   font-size: 14px;
@@ -26,65 +38,76 @@ const ErrorMessage = styled.p`
   color: #f87171;
 `;
 
+/** Pour le gestionnaire de mots de passe : un compte par table et par rôle. */
+const AccountName = styled.input`
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+`;
+
 const COPY = {
   DM: {
-    title: "Écran du MJ",
     label: "Mot de passe du MJ",
     question: "Vous êtes joueur ?",
     link: "Aller à l'écran des joueurs",
-    href: "/",
+    path: "",
   },
   PC: {
-    title: "Entrer à la table",
     label: "Mot de passe des joueurs",
     question: "Vous êtes le MJ ?",
     link: "Ouvrir l'écran du MJ",
-    href: "/mj",
+    path: "/mj",
   },
 };
 
 export const AuthenticationScreen: React.FC<{
-  onAuthenticate: (password: string) => void;
-  requiredRole: "DM" | "PC";
-  fetch: typeof fetch;
-}> = ({ onAuthenticate, requiredRole = "DM", fetch }) => {
+  screen: AccessScreen;
+  onAuthenticate: (token: string) => void;
+}> = ({ screen, onAuthenticate }) => {
   const [password, setPassword] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [isLoading, setIsLoading] = React.useState(false);
-  const copy = COPY[requiredRole];
+  const copy = COPY[screen];
+  const table = getCurrentTable();
+  const name = table?.name ?? "Navis";
 
   return (
     <CompassGate
-      title={copy.title}
+      title={name}
       // l'aiguille s'affole tant que le mot de passe n'est pas corrigé
       needle={isLoading ? "search" : error ? "lost" : "drift"}
     >
+      <Subtitle>
+        {screen === "DM"
+          ? "Écran du MJ"
+          : table?.gameMaster
+          ? `Table menée par ${table.gameMaster}`
+          : "Entrer à la table"}
+      </Subtitle>
       <Form
         onSubmit={async (ev) => {
           ev.preventDefault();
           setError(null);
           setIsLoading(true);
           try {
-            const result = await fetch("/auth", {
-              headers: {
-                Authorization: `Bearer ${password}`,
-              },
-            }).then((res) => res.json());
-            if (
-              result.data.role === requiredRole ||
-              result.data.role === "DM"
-            ) {
-              // cet écran disparaît : plus rien à mettre à jour ici
-              onAuthenticate(password);
-              return;
-            }
-            setError("Ce n'est pas le bon mot de passe. Réessayez.");
-          } catch {
-            setError("Impossible de se connecter. Vérifiez votre réseau.");
+            // cet écran disparaît : plus rien à mettre à jour ici
+            onAuthenticate(await logIn(screen, password));
+          } catch (err) {
+            setError((err as ApiError).message);
+            setIsLoading(false);
           }
-          setIsLoading(false);
         }}
       >
+        <AccountName
+          type="text"
+          autoComplete="username"
+          value={screen === "DM" ? `${name} (MJ)` : name}
+          readOnly
+          tabIndex={-1}
+          aria-hidden="true"
+        />
         <FieldLabel htmlFor="password">{copy.label}</FieldLabel>
         <TextField
           id="password"
@@ -105,11 +128,13 @@ export const AuthenticationScreen: React.FC<{
           </ErrorMessage>
         ) : null}
         <Button.Primary big type="submit" disabled={isLoading}>
-          {isLoading ? "Connexion…" : "Se connecter"}
+          {isLoading ? "Connexion…" : "Entrer"}
         </Button.Primary>
       </Form>
       <Footnote>
-        {copy.question} <a href={copy.href}>{copy.link}</a>
+        {copy.question} <a href={buildTableUrl(copy.path)}>{copy.link}</a>
+        <br />
+        Une autre partie ? <a href={buildUrl("/")}>Voir toutes les tables</a>
       </Footnote>
     </CompassGate>
   );

@@ -21,6 +21,7 @@ import { SplashShareImage, SplashShareText } from "./splash-share-image";
 import { usePersistedState } from "./hooks/use-persisted-state";
 import { ds } from "./design-system";
 import { floatingSurface } from "./ui";
+import { getTableSlug } from "./public-url";
 
 const useShowChatState = () =>
   usePersistedState<"show" | "hidden">("chat.state", {
@@ -369,12 +370,14 @@ export const useViewerRole = (): AuthenticatedRole =>
 
 export const AuthenticatedAppShell: React.FC<{
   socket: IOSocket;
-  password: string;
+  token: string;
+  /** Le serveur refuse ce jeton : mot de passe changé, ou table fermée. */
+  onRefused: () => void;
   isMapOnly: boolean;
   role: AuthenticatedRole;
   /** Écran à passer avant d'entrer (choix du personnage). */
   renderGate?: RenderGate | null;
-}> = ({ socket, password, isMapOnly, role, renderGate, children }) => {
+}> = ({ socket, token, onRefused, isMapOnly, role, renderGate, children }) => {
   const relayEnvironment = useStaticRef(() => createEnvironment(socket));
   const [connectionMode, setConnectionMode] =
     React.useState<ConnectionMode>("connecting");
@@ -383,7 +386,8 @@ export const AuthenticatedAppShell: React.FC<{
   React.useEffect(() => {
     const authenticate = () => {
       socket.emit("authenticate", {
-        password: password,
+        table: getTableSlug(),
+        token,
         desiredRole: role === "DM" ? "admin" : "user",
       });
     };
@@ -403,9 +407,13 @@ export const AuthenticatedAppShell: React.FC<{
     socket.on("authenticated", onAuthenticated);
     socket.on("disconnect", onDisconnect);
     socket.on("connect_error", onDisconnect);
+    socket.on("unauthorized", onRefused);
 
     if (socket.connected) {
       authenticate();
+    } else if (!socket.active) {
+      // coupée par le serveur (mot de passe changé), elle ne revient pas seule
+      socket.connect();
     }
 
     return () => {
@@ -413,8 +421,9 @@ export const AuthenticatedAppShell: React.FC<{
       socket.off("authenticated", onAuthenticated);
       socket.off("disconnect", onDisconnect);
       socket.off("connect_error", onDisconnect);
+      socket.off("unauthorized", onRefused);
     };
-  }, [socket, password, role]);
+  }, [socket, token, onRefused, role]);
 
   // Écran d'attente seulement avant la toute première connexion : ensuite, une
   // coupure laisse la carte affichée sous un bandeau.

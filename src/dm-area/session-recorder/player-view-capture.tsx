@@ -112,7 +112,7 @@ const PlayerMap = (props: Callbacks): React.ReactElement | null => {
  * partagés avec la table, rien de secret ne doit s'y trouver.
  */
 export const PlayerViewCapture = (
-  props: Callbacks & { password: string }
+  props: Callbacks & { token: string }
 ): React.ReactElement | null => {
   const isDoneRef = React.useRef(false);
   const once =
@@ -145,7 +145,7 @@ export const PlayerViewCapture = (
         pointerEvents: "none",
       }}
     >
-      <PlayerConnection password={props.password}>
+      <PlayerConnection token={props.token}>
         <PlayerMap onCapture={once(props.onCapture)} onError={onError} />
       </PlayerConnection>
     </div>,

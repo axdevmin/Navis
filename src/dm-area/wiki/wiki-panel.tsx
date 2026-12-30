@@ -4,7 +4,7 @@ import * as Icon from "../../feather-icons";
 import { ds } from "../../design-system";
 import { controlBase, isSearchShortcut, Kbd } from "../../ui";
 import { openCommandPalette } from "../command-palette";
-import { buildApiUrl, buildUrl } from "../../public-url";
+import { buildApiUrl } from "../../public-url";
 import { useShareTextAction } from "../../hooks/use-share-text-action";
 import { WikiText } from "../../wiki-text";
 import { FACTION_META } from "../combat/combat-faction";
@@ -201,7 +201,7 @@ const Characters = (props: { board: Board; onOpen: (id: string) => void }) => {
                 >
                   <Avatar style={{ background: color }}>
                     {portrait ? (
-                      <img src={buildUrl(portrait.url)} alt="" />
+                      <img src={portrait.url} alt="" />
                     ) : (
                       character.name.charAt(0)
                     )}

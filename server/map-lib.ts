@@ -179,6 +179,7 @@ export type MapImageUploadRegister = Map<string, MapImageUploadRegisterRecord>;
 type MapImageUploadRegisterDependency = {
   mapImageUploadRegister: MapImageUploadRegister;
   publicUrl: string;
+  getMediaToken: auth.GetMediaToken;
   fileStoragePath: string;
 };
 
@@ -229,9 +230,7 @@ export const createMapImageUploadUrl = (params: {
       return {
         uploadUrl: `${deps.publicUrl}/files/map-image/${key}.${
           params.extension
-        }?authorization=${encodeURIComponent(
-          process.env["DM_PASSWORD"] ?? ""
-        )}`,
+        }?authorization=${deps.getMediaToken("admin")}`,
         id: key,
       };
     })

@@ -5,6 +5,11 @@ téléviseur ou un projecteur. C'est un WebView plein écran qui charge
 `<serveur>/?map_only` : la page est servie par Navis exactement comme dans un
 navigateur, donc l'app suit automatiquement les évolutions du front web.
 
+Avec plusieurs tables, cette adresse mène à la première (La Boussole). Pour en
+afficher une autre, donner son adresse complète comme adresse de serveur, par
+exemple `https://navis.availl.fr/table-marche-du-givre`, avec son mot de passe
+joueurs.
+
 ## Construire l'APK
 
 ```bash
