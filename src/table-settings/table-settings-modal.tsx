@@ -5,6 +5,7 @@ import { ds } from "../design-system";
 import * as Icon from "../feather-icons";
 import { useAccessToken } from "../hooks/use-access-token";
 import { Modal } from "../modal";
+import { getCurrentTable, setCurrentTable } from "../table";
 import { renewAccess } from "../table-access";
 import { controlBase } from "../ui";
 import { Notice, Paragraph } from "./fields";
@@ -43,7 +44,17 @@ export const TableSettingsModal = (props: {
           <TableSettings
             data={data}
             request={request}
-            onChange={setData}
+            onChange={(next) => {
+              setData(next);
+              // le nom de la table et celui du MJ s'affichent un peu partout
+              const { name, gameMaster, description } = next;
+              setCurrentTable({
+                ...getCurrentTable()!,
+                name,
+                gameMaster,
+                description,
+              });
+            }}
             isAdmin={false}
             changeOwnPassword={renewAccess}
           />

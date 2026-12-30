@@ -4,103 +4,69 @@ import { ds } from "../../design-system";
 import { controlBase } from "../../ui";
 import * as Icon from "../../feather-icons";
 import { Range } from "../../range";
-import { videoDuration, videoError } from "../../sound/local-sound";
+import { localSound, videoError } from "../../sound/local-sound";
 import { useVolumeDrag } from "../../sound/volume-slider";
 import { SeekBar } from "./seek-bar";
 import type { useSoundChange } from "./use-sound-change";
 
 type Music = {
-  itemId: string;
-  videoId: string | null;
-  title: string | null;
-  trackTitle: string | null;
   duration: number;
   status: string;
   progress: number;
-  error: string | null;
   isPlaying: boolean;
   position: number;
 };
 
-/** La musique en cours : son titre, où elle en est, et ce qui cloche. */
-export const MusicNow = (props: {
+/** Ce qui empêche d'entendre la musique là où on l'attend ; null : rien. */
+export const useMusicProblem = (
+  music: Music | null,
+  output: string
+): { label: string; text: string; isError: boolean } | null => {
+  const refusal = videoError.use();
+  const { deviceId } = localSound.use();
+  const hasChosenDevice = output === "dm" && deviceId !== "";
+  if (music?.status === "error" && refusal) {
+    return {
+      label: "indisponible",
+      text: `${refusal} Importez plutôt son fichier audio.`,
+      isError: true,
+    };
+  }
+  if (music?.status === "error" && hasChosenDevice) {
+    return {
+      label: "autre sortie",
+      text: "YouTube joue sur la sortie habituelle de ce PC, pas sur celle que vous avez choisie. Pour l'y entendre, importez son fichier audio.",
+      isError: false,
+    };
+  }
+  if (music?.status === "loading" && music.isPlaying && hasChosenDevice) {
+    const progress =
+      music.progress > 0 ? ` ${Math.round(music.progress * 100)} %` : "…";
+    return {
+      label: `préparation${progress}`,
+      text: `Préparation sur le serveur${progress}`,
+      isError: false,
+    };
+  }
+  return null;
+};
+
+/** Où en est la musique, et de quoi s'y déplacer. */
+export const MusicTimeline = (props: {
   music: Music;
-  isPlaylist: boolean;
-  output: string;
   change: ReturnType<typeof useSoundChange>;
-}): React.ReactElement => {
+}): React.ReactElement | null => {
   const { music, change } = props;
   const receivedAt = React.useMemo(() => Date.now(), [music]);
-  // refusé par YouTube, le serveur ignore la durée ; la vidéo, elle, la connaît
-  const seen = videoDuration.use();
-  const refusal = videoError.use();
-  const duration =
-    music.duration || (seen?.videoId === music.videoId ? seen!.seconds : 0);
-  return (
-    <Line>
-      <Text>
-        <strong>{music.trackTitle ?? music.title ?? "Musique"}</strong>
-        {music.status === "error" && props.output === "dm" && refusal ? (
-          <span role="alert">{refusal} Importez plutôt son fichier audio.</span>
-        ) : music.status === "error" && props.output === "dm" ? (
-          // on l'entend : rien d'alarmant, mais le plateau, lui, ne l'aurait pas
-          <Note role="status" title={music.error ?? undefined}>
-            Lue par la vidéo, sur ce PC seulement. Pour l'entendre au plateau,
-            importez son fichier audio.
-          </Note>
-        ) : music.status === "error" ? (
-          <span role="alert">
-            {music.error} En attendant, seul ce PC peut la jouer.{" "}
-            <InlineButton
-              type="button"
-              onClick={() => change({ output: "dm" })}
-            >
-              Passer le son sur ce PC
-            </InlineButton>
-          </span>
-        ) : music.status === "loading" && music.isPlaying ? (
-          <span role="status">
-            Préparation sur le serveur
-            {music.progress > 0
-              ? ` ${Math.round(music.progress * 100)} %`
-              : "…"}
-          </span>
-        ) : music.trackTitle ? (
-          <span>{music.title}</span>
-        ) : null}
-      </Text>
-      {props.isPlaylist ? (
-        <Skips>
-          <IconButton
-            type="button"
-            title="Titre précédent"
-            aria-label="Titre précédent"
-            onClick={() => change({ skip: -1 })}
-          >
-            <Icon.SkipBack boxSize="16px" />
-          </IconButton>
-          <IconButton
-            type="button"
-            title="Titre suivant"
-            aria-label="Titre suivant"
-            onClick={() => change({ skip: 1 })}
-          >
-            <Icon.SkipForward boxSize="16px" />
-          </IconButton>
-        </Skips>
-      ) : null}
-      {duration > 0 ? (
-        <SeekBar
-          key={`${music.itemId} ${music.videoId}`}
-          position={music.position}
-          receivedAt={receivedAt}
-          duration={duration}
-          isRunning={music.isPlaying && music.status !== "loading"}
-          onSeek={(seek) => change({ seek })}
-        />
-      ) : null}
-    </Line>
-  );
+  return music.duration > 0 ? (
+    <SeekBar
+      position={music.position}
+      receivedAt={receivedAt}
+      duration={music.duration}
+      isRunning={music.isPlaying}
+      onSeek={(seek) => change({ seek })}
+    />
+  ) : null;
 };
 
 type Running = {
@@ -154,82 +120,6 @@ const RunningRow = (props: Running) => {
     </li>
   );
 };
-
-const Line = styled.div`
-  display: flex;
-  flex: 1;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px;
-  min-height: 36px;
-`;
-
-const Text = styled.div`
-  flex: 1 1 180px;
-  min-width: 0;
-  margin-right: 6px;
-
-  > * {
-    display: block;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  > strong {
-    color: ${ds.colors.textPrimary};
-    font-weight: 600;
-  }
-
-  > span {
-    color: ${ds.colors.textSecondary};
-    font-size: 12px;
-  }
-
-  > [role="alert"] {
-    color: ${ds.colors.danger};
-    white-space: normal;
-  }
-
-  /* la position dans la musique prend le reste de la ligne */
-  ~ div {
-    flex: 2 1 200px;
-  }
-`;
-
-const Note = styled.span`
-  && {
-    white-space: normal;
-  }
-`;
-
-const InlineButton = styled.button`
-  padding: 0;
-  border: 0;
-  background: none;
-  color: ${ds.colors.accent};
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-
-  &:hover {
-    text-decoration: underline;
-  }
-`;
-
-const Skips = styled.span`
-  display: flex;
-  flex-shrink: 0;
-`;
-
-const IconButton = styled.button`
-  ${controlBase}
-  flex-shrink: 0;
-  justify-content: center;
-  width: 32px;
-  padding: 0;
-`;
 
 const RunningSection = styled.section`
   display: flex;

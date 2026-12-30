@@ -64,6 +64,7 @@ const send = (
     token?: string | null;
     body?: object;
     raw?: string;
+    contentType?: string;
     from?: string;
   } = {}
 ): Promise<Reply> =>
@@ -82,9 +83,11 @@ const send = (
             : {}),
           ...(content
             ? {
-                "Content-Type": options.raw
-                  ? "application/octet-stream"
-                  : "application/json",
+                "Content-Type":
+                  options.contentType ??
+                  (options.raw
+                    ? "application/octet-stream"
+                    : "application/json"),
                 "Content-Length": Buffer.byteLength(content),
               }
             : {}),
@@ -799,6 +802,119 @@ describe("Mots de passe", () => {
   });
 });
 
+describe("Une carte projetée", () => {
+  const ACTIVE = `{ activeMap { id } }`;
+  let token: string;
+  let dm: Socket;
+  let player: Socket;
+  beforeEach(async () => {
+    token = await logIn("boussole", "mj-boussole");
+    dm = (await join("boussole", token))!;
+    player = (await join(
+      "boussole",
+      await logIn("boussole", "joueurs-boussole"),
+      "user"
+    ))!;
+  });
+
+  const sendFog = (id: string, pathname: string, content: string) =>
+    send("POST", `/table-boussole/api/map/${id}/${pathname}`, {
+      token,
+      contentType: "multipart/form-data; boundary=XX",
+      raw: `--XX\r\nContent-Disposition: form-data; name="image"; filename="fog.png"\r\nContent-Type: image/png\r\n\r\n${content}\r\n--XX--\r\n`,
+    });
+  const readFog = (id: string, name: string) =>
+    fs.readFile(path.join(data, "maps", id, name), "utf8");
+  const getActiveId = async (socket: Socket) =>
+    (await query(socket, ACTIVE)).data.activeMap?.id ?? null;
+
+  it("supprimée, elle quitte l'écran des joueurs", async () => {
+    const id = await createMap(dm, "Auberge");
+    await sendFog(id, "send", "brouillard");
+    expect(await getActiveId(player)).toBe(id);
+    const { errors } = await query(
+      dm,
+      `mutation ($input: MapDeleteInput!) {
+        mapDelete(input: $input)
+      }`,
+      { input: { mapId: id } }
+    );
+    expect(errors).toBeUndefined();
+    expect(await getActiveId(player)).toBeNull();
+    // et le reste : un redémarrage ne la cherche plus
+    await stop();
+    await start();
+    const socket = (await join("boussole", token))!;
+    expect(await getActiveId(socket)).toBeNull();
+    expect(await listMaps(socket)).toEqual([]);
+  });
+
+  it("son brouillard, envoyé en retard, ne remplace pas la suivante", async () => {
+    const first = await createMap(dm, "Auberge");
+    const second = await createMap(dm, "Forêt");
+    await sendFog(first, "send", "joueurs");
+    await sendFog(first, "send?onlyIfProjected", "à jour");
+    expect(await readFog(first, "fog.live.png")).toBe("à jour");
+
+    await sendFog(second, "send", "forêt");
+    const { status } = await sendFog(
+      first,
+      "send?onlyIfProjected",
+      "en retard"
+    );
+    expect(status).toBe(200);
+    expect(await getActiveId(player)).toBe(second);
+    // le MJ retrouvera ce brouillard, les joueurs gardent le leur
+    expect(await readFog(first, "fog.progress.png")).toBe("en retard");
+    expect(await readFog(first, "fog.live.png")).toBe("à jour");
+  });
+
+  it("un joueur ne peut pas en rendre une illisible", async () => {
+    const id = await createMap(dm, "Auberge");
+    const added = await query(
+      dm,
+      `mutation ($input: MapTokenAddManyInput!) {
+        mapTokenAddMany(input: $input)
+      }`,
+      {
+        input: {
+          mapId: id,
+          tokens: [
+            {
+              x: 10,
+              y: 20,
+              radius: 25,
+              rotation: 0,
+              color: "red",
+              label: "Élya",
+              isVisibleForPlayers: true,
+              isMovableByPlayers: true,
+              isLocked: false,
+            },
+          ],
+        },
+      }
+    );
+    expect(added.errors).toBeUndefined();
+    const { body } = await send("GET", "/table-boussole/api/map", { token });
+    const [{ id: tokenId }] = body.data.maps[0].tokens;
+    const pc = await logIn("boussole", "joueurs-boussole");
+    const move = (x: unknown) =>
+      send("PATCH", `/table-boussole/api/map/${id}/token/${tokenId}`, {
+        token: pc,
+        body: { x, y: 30 },
+      });
+    for (const x of ["abc", null, { a: 1 }, [1]]) await move(x);
+    const read = await query(player, `{ activeMap { id } }`);
+    expect(read.errors).toBeUndefined();
+    const maps = await send("GET", "/table-boussole/api/map", { token });
+    expect(maps.body.data.maps[0].tokens[0]).toMatchObject({ x: 10, y: 30 });
+    await move(12);
+    const after = await send("GET", "/table-boussole/api/map", { token });
+    expect(after.body.data.maps[0].tokens[0]).toMatchObject({ x: 12, y: 30 });
+  });
+});
+
 describe("Administration", () => {
   it("reste fermée sans le bon mot de passe, ou s'il n'y en a pas", async () => {
     const dm = await logIn("boussole", "mj-boussole");
@@ -854,6 +970,37 @@ describe("Administration", () => {
       },
     });
     expect(status).toBe(409);
+  });
+
+  it("son MJ en règle le nom et l'adresse, mais ne peut pas la fermer", async () => {
+    await createTable();
+    const token = await logIn("marche-du-givre", "mj-givre");
+    const patch = (body: Record<string, unknown>) =>
+      send("PATCH", "/table-marche-du-givre/api/table/settings", {
+        token,
+        body,
+      });
+    const { status, body } = await patch({
+      name: "Le Givre",
+      gameMaster: "Noé",
+      slug: "givre",
+      isArchived: true,
+    });
+    expect(status).toBe(200);
+    expect(body.data).toMatchObject({
+      name: "Le Givre",
+      gameMaster: "Noé",
+      slug: "givre",
+      isArchived: false,
+    });
+    expect((await send("GET", "/table-marche-du-givre/mj")).location).toBe(
+      "/table-givre/mj"
+    );
+    // l'écran resté sur l'ancienne adresse continue d'enregistrer
+    expect((await patch({ description: "Au nord" })).status).toBe(200);
+    // celle d'une autre table reste prise
+    expect((await patch({ slug: "boussole" })).status).toBe(409);
+    expect(await logIn("boussole", "mj-boussole")).toBeTruthy();
   });
 
   it("archiver ferme la table et garde ses données", async () => {
@@ -1035,4 +1182,30 @@ describe("Intégrations", () => {
       "DnD/Givre/Sauvegardes"
     );
   });
+});
+
+test("les écrans savent ce qui est relié, et l'apprennent sans se recharger", async () => {
+  const token = await logInAdmin();
+  const { id, slug } = await createTable();
+  const settings = `/api/admin/tables/${id}`;
+  const player = (await join(slug, await logIn(slug, "joueurs-givre")))!;
+  const operation = "{ tableIntegrations { hasWiki hasCloud } }";
+  const read = async () =>
+    (await query(player, operation)).data.tableIntegrations;
+  expect(await read()).toEqual({ hasWiki: false, hasCloud: false });
+
+  await query(player, `query Live @live ${operation}`);
+  const updated = new Promise((resolve) =>
+    player.once("@graphql/result", resolve)
+  );
+  const { status } = await send("PUT", `${settings}/outline`, {
+    token,
+    body: { url: "https://wiki.test", token: "cle" },
+  });
+  expect(status).toBe(200);
+  expect(JSON.stringify(await updated)).toContain("hasWiki");
+  expect(await read()).toEqual({ hasWiki: true, hasCloud: false });
+
+  await send("DELETE", `${settings}/outline`, { token });
+  expect(await read()).toEqual({ hasWiki: false, hasCloud: false });
 });

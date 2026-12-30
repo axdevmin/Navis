@@ -3,6 +3,8 @@ import styled from "@emotion/styled/macro";
 import { Emblem } from "./brand/emblem";
 import { NeedleState } from "./brand/use-needle";
 import { ds } from "./design-system";
+import { getTableSlug } from "./public-url";
+import { TableExits } from "./table-exits";
 
 /**
  * Centre de l'emblème pendant un chargement, et point d'où s'ouvre la carte.
@@ -58,6 +60,10 @@ export const SplashScreen: React.FC<{
   </Screen>
 );
 
+const LostExits = styled(TableExits)`
+  justify-content: center;
+`;
+
 /** Le serveur ne répond pas, et rien n'est encore affiché. */
 export const ConnectionLostScreen: React.FC<{}> = () => (
   <Screen>
@@ -67,6 +73,7 @@ export const ConnectionLostScreen: React.FC<{}> = () => (
     <Message role="status">
       <strong>Connexion perdue</strong>
       Nouvel essai en cours, la partie reprendra toute seule.
+      {getTableSlug() === null ? null : <LostExits />}
     </Message>
   </Screen>
 );

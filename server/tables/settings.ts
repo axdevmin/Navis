@@ -17,7 +17,8 @@ import type { Tables } from "./tables";
 
 /**
  * L'administrateur règle toutes les tables ; un MJ, la sienne. Lui seul peut
- * viser une adresse interne au serveur ou changer celle de la table.
+ * viser une adresse interne au serveur, ou archiver une table : son MJ n'aurait
+ * plus d'écran d'où la rouvrir.
  */
 export type Editor = "admin" | "dm";
 
@@ -126,11 +127,9 @@ export class TableSettings {
       if (typeof input[key] === "string") patch[key] = input[key] as string;
     }
     if (typeof input.isListed === "boolean") patch.isListed = input.isListed;
-    if (editor === "admin") {
-      if (typeof input.slug === "string") patch.slug = input.slug.trim();
-      if (typeof input.isArchived === "boolean") {
-        patch.isArchived = input.isArchived;
-      }
+    if (typeof input.slug === "string") patch.slug = input.slug.trim();
+    if (editor === "admin" && typeof input.isArchived === "boolean") {
+      patch.isArchived = input.isArchived;
     }
     const wasArchived = registry.get(id).isArchived;
     const record = registry.update(id, patch);

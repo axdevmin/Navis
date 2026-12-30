@@ -28,7 +28,7 @@ export const useMessageAddMutation = () => {
         onCompleted: (result) => {
           if (result.chatMessageCreate.error) {
             showToast({
-              title: `Error while evaluating template`,
+              title: "Le message n'est pas parti",
               description: (
                 <CodeBlock
                   overflowX="scroll"

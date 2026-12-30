@@ -7,10 +7,11 @@ import {
   Footnote,
   TextField,
 } from "../brand/compass-gate";
-import { Wordmark } from "../brand/wordmark";
 import * as Button from "../button";
 import { ds } from "../design-system";
 import * as Icon from "../feather-icons";
+import { ofGameMaster, toGameMaster } from "../game-master";
+import { useHash } from "../hooks/use-hash";
 import { buildUrl } from "../public-url";
 import { ConnectionLostScreen, SplashScreen } from "../splash-screen";
 import { Notice, NoticeTone, Paragraph } from "../table-settings/fields";
@@ -23,7 +24,20 @@ import type {
 import { controlBase } from "../ui";
 import { ArchiveTable } from "./archive-table";
 import { CreatedTable, CreateTable } from "./create-table";
+import { GameMasterAdmin } from "./game-master-admin";
 import { IdeasEditor } from "./ideas-editor";
+import {
+  AdminTopBar,
+  focusRing,
+  Heading,
+  HeaderLink,
+  LoginError,
+  LoginForm,
+  Main,
+  NARROW,
+  Page,
+  TableHeader,
+} from "./layout";
 
 const TOKEN_KEY = "navis.adminToken";
 const RETRY_MS = 2500;
@@ -73,23 +87,35 @@ export const AdminPage = (): React.ReactElement => {
     };
   }, [token]);
 
+  const tableId = useHash().slice(1);
+  // une table : son MJ y entre aussi, avec le sien
+  const orGameMaster = (page: React.ReactElement, canBeAdmin: boolean) => (
+    <GameMasterAdmin
+      key={tableId}
+      tableId={tableId}
+      onAdmin={canBeAdmin ? changeToken : null}
+      fallback={page}
+    />
+  );
+
   switch (access) {
     case "loading":
       return <SplashScreen text="Ouverture de l'administration" />;
     case "lost":
       return <ConnectionLostScreen />;
     case "disabled":
-      return (
+      return orGameMaster(
         <CompassGate title="Administration fermée" needle="lost">
           <Footnote style={{ marginTop: 0, fontSize: 16, maxWidth: "52ch" }}>
             Ce serveur n'a pas de mot de passe administrateur. Ajoutez la
             variable <strong>ADMIN_PASSWORD</strong> à sa configuration, puis
             redémarrez Navis. <a href={buildUrl("/")}>Revenir à l'accueil</a>
           </Footnote>
-        </CompassGate>
+        </CompassGate>,
+        false
       );
     case "refused":
-      return <AdminLogin onLogIn={changeToken} />;
+      return orGameMaster(<AdminLogin onLogIn={changeToken} />, true);
     case "open":
       return (
         <Dashboard
@@ -155,28 +181,15 @@ const AdminLogin = (props: { onLogIn: (token: string) => void }) => {
           {isLoading ? "Connexion…" : "Entrer"}
         </Button.Primary>
       </LoginForm>
-      <Footnote>
+      <Footnote style={{ maxWidth: 380 }}>
+        Vous êtes MJ d'une table ? Ses réglages s'ouvrent aussi depuis le menu
+        de son écran du MJ, avec votre mot de passe.
+        <br />
         <a href={buildUrl("/")}>Revenir à l'accueil</a>
       </Footnote>
     </CompassGate>
   );
 };
-
-const LoginForm = styled.form`
-  max-width: 380px;
-
-  button {
-    width: 100%;
-    margin-top: 16px;
-  }
-`;
-
-const LoginError = styled.p`
-  margin: 10px 0 0;
-  font-size: 14px;
-  line-height: 1.5;
-  color: #f87171;
-`;
 
 // --- Tableau de bord -------------------------------------------------------
 
@@ -209,7 +222,9 @@ const getStatus = (
   };
 };
 
-type View = { type: "table"; id: string } | { type: "new" } | { type: "ideas" };
+/** Les autres vues ont pour adresse l'identifiant d'une table. */
+const NEW_HASH = "#nouvelle";
+const IDEAS_HASH = "#idees";
 
 const Dashboard = (props: {
   token: string;
@@ -219,7 +234,7 @@ const Dashboard = (props: {
   const { token, onRefused } = props;
   const [overview, setOverview] = React.useState<Overview | null>(null);
   const [error, setError] = React.useState<string | null>(null);
-  const [view, setView] = React.useState<View | null>(null);
+  const hash = useHash();
   const [created, setCreated] = React.useState<CreatedTable | null>(null);
 
   const request = React.useCallback(
@@ -275,14 +290,12 @@ const Dashboard = (props: {
     );
   }
 
-  const table =
-    view?.type === "table"
-      ? overview.tables.find(({ id }) => id === view.id) ?? null
-      : null;
+  const table = overview.tables.find(({ id }) => hash === `#${id}`) ?? null;
+  const hasView = table !== null || hash === NEW_HASH || hash === IDEAS_HASH;
   const active = overview.tables.filter(({ isArchived }) => !isArchived);
   const archived = overview.tables.filter(({ isArchived }) => isArchived);
-  const open = (next: View | null) => {
-    setView(next);
+  const open = (next: string) => {
+    window.location.hash = next;
     setCreated(null);
   };
 
@@ -293,10 +306,15 @@ const Dashboard = (props: {
         <Entry
           type="button"
           aria-current={table?.id === entry.id ? "page" : undefined}
-          onClick={() => open({ type: "table", id: entry.id })}
+          onClick={() => open(entry.id)}
         >
           <strong>{entry.name}</strong>
-          <Status data-tone={status.tone}>{status.text}</Status>
+          <EntryDetails>
+            <Status data-tone={status.tone}>{status.text}</Status>
+            {entry.gameMaster ? (
+              <span>Menée par {entry.gameMaster}</span>
+            ) : null}
+          </EntryDetails>
         </Entry>
       </li>
     );
@@ -304,31 +322,22 @@ const Dashboard = (props: {
 
   return (
     <Page>
-      <TopBar>
-        <a href={buildUrl("/")} aria-label="Accueil de Navis">
-          <Wordmark height={26} />
-        </a>
-        <TopTitle>Administration</TopTitle>
-        <TopButton type="button" onClick={props.onLogOut}>
-          <Icon.LogOut boxSize="16px" />
-          Se déconnecter
-        </TopButton>
-      </TopBar>
-      <Columns data-has-view={view !== null}>
+      <AdminTopBar title="Administration" onLogOut={props.onLogOut} />
+      <Columns data-has-view={hasView}>
         <Side aria-label="Tables">
           <Entries>{active.map(renderEntry)}</Entries>
           <SideButton
             type="button"
-            aria-current={view?.type === "new" ? "page" : undefined}
-            onClick={() => open({ type: "new" })}
+            aria-current={hash === NEW_HASH ? "page" : undefined}
+            onClick={() => open(NEW_HASH)}
           >
             <Icon.Plus boxSize="16px" />
             Nouvelle table
           </SideButton>
           <SideButton
             type="button"
-            aria-current={view?.type === "ideas" ? "page" : undefined}
-            onClick={() => open({ type: "ideas" })}
+            aria-current={hash === IDEAS_HASH ? "page" : undefined}
+            onClick={() => open(IDEAS_HASH)}
           >
             <Icon.Lightbulb boxSize="16px" />
             Boîte à idées
@@ -344,8 +353,8 @@ const Dashboard = (props: {
           ) : null}
         </Side>
         <Main>
-          {view !== null ? (
-            <BackButton type="button" onClick={() => open(null)}>
+          {hasView ? (
+            <BackButton type="button" onClick={() => open("")}>
               <Icon.ChevronLeft boxSize="16px" />
               Toutes les tables
             </BackButton>
@@ -363,18 +372,18 @@ const Dashboard = (props: {
               request={request}
               onChange={updateTable}
             />
-          ) : view?.type === "new" ? (
+          ) : hash === NEW_HASH ? (
             <Padded>
               <CreateTable
                 request={request}
                 onCreated={async (next) => {
                   await refresh();
                   setCreated(next);
-                  setView({ type: "table", id: next.id });
+                  window.location.hash = next.id;
                 }}
               />
             </Padded>
-          ) : view?.type === "ideas" ? (
+          ) : hash === IDEAS_HASH ? (
             <Padded>
               <IdeasEditor request={request} />
             </Padded>
@@ -413,13 +422,18 @@ const TableView = (props: {
         <Heading>{table.name}</Heading>
         {table.isArchived ? null : (
           <HeaderLink href={buildUrl(`/table-${table.slug}/mj`)}>
-            <Icon.ExternalLink boxSize="14px" />
-            Écran du MJ
+            <Icon.Crown boxSize="14px" />
+            Écran {ofGameMaster(table.gameMaster)}
           </HeaderLink>
         )}
       </TableHeader>
       <Padded data-is-tight>
-        {props.created ? <CreatedNotice created={props.created} /> : null}
+        {props.created ? (
+          <CreatedNotice
+            created={props.created}
+            gameMaster={table.gameMaster}
+          />
+        ) : null}
         {table.status === "failed" && !table.isArchived ? (
           <Notice tone="danger">
             Cette table ne s'ouvre pas ; les autres ne sont pas touchées. Le
@@ -469,61 +483,18 @@ const TableView = (props: {
 };
 
 /** Seule occasion de relire le mot de passe du MJ. */
-const CreatedNotice = ({ created }: { created: CreatedTable }) => (
+const CreatedNotice = (props: {
+  created: CreatedTable;
+  gameMaster: string;
+}) => (
   <Notice tone="success">
-    <strong>La table est ouverte.</strong> Donnez son adresse au MJ, avec son
-    mot de passe : <strong>{created.dmPassword}</strong>
+    <strong>La table est ouverte.</strong> Donnez son adresse{" "}
+    {toGameMaster(props.gameMaster)}, avec son mot de passe :{" "}
+    <strong>{props.created.dmPassword}</strong>
     <br />
     Notez-le maintenant, il ne sera plus affiché.
   </Notice>
 );
-
-const NARROW = "@media (max-width: 760px)";
-
-const Page = styled.div`
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  background: ${ds.colors.bg};
-  color: ${ds.colors.textPrimary};
-  font-family: ${ds.font.sans};
-`;
-
-const TopBar = styled.header`
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 16px;
-  min-height: 56px;
-  padding: 0 16px 0 20px;
-  border-bottom: 1px solid ${ds.colors.border};
-  background: ${ds.colors.surface};
-
-  > a {
-    display: flex;
-    color: inherit;
-  }
-`;
-
-const TopTitle = styled.h1`
-  margin: 0 auto 0 0;
-  font-size: 14px;
-  font-weight: 500;
-  color: ${ds.colors.textSecondary};
-`;
-
-const focusRing = `
-  &:focus-visible {
-    outline: 2px solid ${ds.colors.accent};
-    outline-offset: -2px;
-  }
-`;
-
-const TopButton = styled.button`
-  ${controlBase}
-  ${focusRing}
-`;
 
 const Columns = styled.div`
   flex: 1;
@@ -592,11 +563,17 @@ const Entry = styled.button`
   }
 `;
 
-const Status = styled.span`
+const EntryDetails = styled.span`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
   font-size: 12.5px;
   line-height: 1.45;
   color: ${ds.colors.textMuted};
+  overflow-wrap: anywhere;
+`;
 
+const Status = styled.span`
   &[data-tone="success"] {
     color: ${ds.colors.success};
   }
@@ -636,19 +613,6 @@ const Free = styled.p`
   color: ${ds.colors.textMuted};
 `;
 
-const Main = styled.main`
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-
-  /* une ligne de réglage trop longue ne se lit plus */
-  [role="tabpanel"] > *,
-  [role="tabpanel"] > form > * {
-    max-width: 720px;
-  }
-`;
-
 const BackButton = styled.button`
   ${controlBase}
   display: none;
@@ -678,32 +642,4 @@ const Hello = styled.div`
   margin: auto;
   max-width: 440px;
   padding: 24px;
-`;
-
-const Heading = styled.h2`
-  margin: 0 0 10px;
-  font-size: 20px;
-  font-weight: 600;
-  line-height: 1.3;
-  letter-spacing: -0.01em;
-  text-wrap: balance;
-  overflow-wrap: anywhere;
-`;
-
-const TableHeader = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 16px;
-  padding: 18px 20px 12px;
-
-  > h2 {
-    margin: 0;
-  }
-`;
-
-const HeaderLink = styled.a`
-  ${controlBase}
-  text-decoration: none;
-  ${focusRing}
 `;

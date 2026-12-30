@@ -2,6 +2,7 @@ import * as React from "react";
 import graphql from "babel-plugin-relay/macro";
 import styled from "@emotion/styled/macro";
 import { keyframes } from "@emotion/react";
+import { useMutation } from "relay-hooks";
 import { ds } from "../design-system";
 import { controlBase, floatingSurface } from "../ui";
 import * as Icon from "../feather-icons";
@@ -12,22 +13,10 @@ import type { TimeOfDay, WeatherType } from "../weather-types";
 import { AMBIENCE_VOLUME } from "../../server/sound-moods";
 import { Levels, SoundEngine } from "./sound-engine";
 import { YouTubePlayer } from "./youtube-player";
-import {
-  isWeatherQuiet,
-  localSound,
-  videoDuration,
-  videoError,
-} from "./local-sound";
-import {
-  isVideoOpen,
-  keepOnScreen,
-  Place,
-  VIDEO_BAR_HEIGHT,
-  VIDEO_HEIGHT,
-  VIDEO_WIDTH,
-  videoPlace,
-} from "./video-window";
+import { isWeatherQuiet, localSound, videoError } from "./local-sound";
+import { useVideoPlace, VIDEO_HEIGHT, VIDEO_WIDTH } from "./video-window";
 import { getWeatherLayers, HeardWeather } from "./weather-sound";
+import { soundOutput_DurationMutation } from "./__generated__/soundOutput_DurationMutation.graphql";
 import { soundOutput_Query } from "./__generated__/soundOutput_Query.graphql";
 import { soundOutput_MapFragment$key } from "./__generated__/soundOutput_MapFragment.graphql";
 
@@ -50,6 +39,7 @@ const SoundQuery = graphql`
         title
         trackTitle
         status
+        duration
         isLooping
         isPlaying
         position
@@ -83,6 +73,12 @@ const MapFragment = graphql`
   }
 `;
 
+const DurationMutation = graphql`
+  mutation soundOutput_DurationMutation($input: SoundTrackDurationSetInput!) {
+    soundTrackDurationSet(input: $input)
+  }
+`;
+
 export type SoundScreen = "dm" | "board" | "player";
 
 /** Cet écran est-il de ceux que le MJ a choisis ? */
@@ -96,9 +92,9 @@ const getFileUrl = (id: string) => buildApiUrl(`/sounds/${id}`);
 
 /**
  * Fait sortir le son de cet écran, s'il en est chargé. Rien ne s'affiche, sauf
- * la demande d'un clic quand le navigateur retient le son. La musique de
- * YouTube arrive du serveur Navis, comme un fichier ; seul le MJ peut voir la
- * vidéo, quand il la demande.
+ * la demande d'un clic quand le navigateur retient le son. Une musique de
+ * YouTube arrive du serveur Navis, comme un fichier, s'il l'a déjà ; sinon la
+ * vidéo la joue ici, sans se montrer. Seul le MJ peut la regarder.
  */
 export const SoundOutput = (props: {
   screen: SoundScreen;
@@ -111,6 +107,8 @@ export const SoundOutput = (props: {
   const [youTube, setYouTube] = React.useState<YouTubePlayer | null>(null);
   const [isEngineBlocked, setIsEngineBlocked] = React.useState(false);
   const [isVideoBlocked, setIsVideoBlocked] = React.useState(false);
+  /** La musique que la vidéo a commencé à faire entendre ici. */
+  const [startedKey, setStartedKey] = React.useState<string | null>(null);
 
   const state = data?.soundState ?? null;
   const isActive = state !== null && isHeardOn(state.output, props.screen);
@@ -252,12 +250,17 @@ export const SoundOutput = (props: {
     ? `${music.itemId}:${music.videoId}:${state?.musicRevision}`
     : "";
   const status = music?.status;
-  /** Le serveur n'a pas la piste : chez le MJ, la vidéo donne le son. */
+  // la vidéo ne sort que par défaut : à l'enceinte choisie, on laisse au
+  // serveur le temps d'avoir la piste
+  const isTrackAwaited = status === "loading" && local.deviceId !== "";
+  /** Le serveur n'a pas la piste, ou pas encore : la vidéo donne le son. */
   const isVideoHeard =
-    props.screen === "dm" &&
     isActive &&
     music?.videoId != null &&
-    status === "error";
+    !isTrackAwaited &&
+    // arrivée en cours de route, la piste attend le prochain titre : la vidéo
+    // va jusqu'au bout, sans coupure
+    (status !== "ready" || startedKey === musicKey);
   // la position ne compte qu'au départ. Elle date de la dernière réponse : un
   // écran dont on remet le son bien plus tard doit rattraper ce temps
   const receivedAt = React.useMemo(() => Date.now(), [state?.music]);
@@ -270,7 +273,7 @@ export const SoundOutput = (props: {
       (current?.position ?? 0) +
       (isPlaying ? (Date.now() - receivedAt) / 1000 : 0);
     engineRef.current?.setMusic(
-      current && status === "ready"
+      current && status === "ready" && !isVideoHeard
         ? {
             key: musicKey,
             id: current.videoId
@@ -282,7 +285,7 @@ export const SoundOutput = (props: {
           }
         : null
     );
-    if (current?.videoId && status !== "loading") {
+    if (current?.videoId) {
       youTube?.setMusic({
         key: musicKey,
         videoId: current.videoId,
@@ -291,24 +294,45 @@ export const SoundOutput = (props: {
         isLooping: current.isLooping,
       });
     }
-  }, [musicKey, isPlaying, status, youTube, isActive]);
+  }, [musicKey, isPlaying, status, isVideoHeard, youTube, isActive]);
 
   const videoVolume = isVideoHeard ? levels.master * levels.music : null;
   React.useEffect(() => {
     youTube?.setVolume(videoVolume);
   }, [youTube, videoVolume]);
 
-  // le plateau et les joueurs n'ont jamais de lecteur YouTube
-  const isOpen = isVideoOpen.use();
-  const isVideoShown =
-    props.screen === "dm" &&
-    music?.videoId != null &&
-    status !== "loading" &&
-    (isOpen || isVideoHeard);
+  const isVideoHeardRef = React.useRef(isVideoHeard);
+  isVideoHeardRef.current = isVideoHeard;
+  const onVideoPlaying = React.useCallback((key: string) => {
+    if (isVideoHeardRef.current) setStartedKey(key);
+  }, []);
   const setPlayer = React.useCallback((player: YouTubePlayer | null) => {
-    if (!player) setIsVideoBlocked(false);
+    if (!player) {
+      setIsVideoBlocked(false);
+      setStartedKey(null);
+    }
     setYouTube(player);
   }, []);
+
+  const place = useVideoPlace();
+  const isVideoSeen = props.screen === "dm" && place !== null;
+  const isDurationUnknown = props.screen === "dm" && music?.duration === 0;
+  const isVideoNeeded =
+    music?.videoId != null &&
+    (isVideoHeard || isVideoSeen || isDurationUnknown);
+  const [saveDuration] =
+    useMutation<soundOutput_DurationMutation>(DurationMutation);
+  const isDurationUnknownRef = React.useRef(isDurationUnknown);
+  isDurationUnknownRef.current = isDurationUnknown;
+  const onVideoDuration = React.useCallback(
+    (videoId: string, duration: number) => {
+      if (!isDurationUnknownRef.current) return;
+      saveDuration({ variables: { input: { videoId, duration } } }).catch(
+        console.error
+      );
+    },
+    [saveDuration]
+  );
 
   const isWaiting =
     isActive &&
@@ -323,12 +347,13 @@ export const SoundOutput = (props: {
 
   return (
     <>
-      {isVideoShown ? (
-        <YouTubeWindow
-          title={music?.trackTitle || music?.title || "Vidéo YouTube"}
-          isOpen={isOpen}
+      {isVideoNeeded ? (
+        <YouTubeVideo
+          place={isVideoSeen ? place : null}
           onPlayer={setPlayer}
           onBlocked={setIsVideoBlocked}
+          onPlaying={onVideoPlaying}
+          onDuration={onVideoDuration}
         />
       ) : null}
       {isWaiting ? (
@@ -341,84 +366,26 @@ export const SoundOutput = (props: {
   );
 };
 
-/** Suit la barre de la fenêtre ; la place n'est retenue qu'une fois lâchée. */
-const useWindowDrag = (frameRef: React.RefObject<HTMLElement>) => {
-  const [dragged, setDragged] = React.useState<Place | null>(null);
-  const gripRef = React.useRef<Place | null>(null);
-  const stop = () => {
-    gripRef.current = null;
-    setDragged(null);
-  };
-  return {
-    dragged,
-    handlers: {
-      onPointerDown: (ev: React.PointerEvent<HTMLElement>) => {
-        const frame = frameRef.current?.getBoundingClientRect();
-        if (!frame || ev.button !== 0) return;
-        gripRef.current = {
-          left: ev.clientX - frame.left,
-          top: ev.clientY - frame.top,
-        };
-        // sinon la vidéo avalerait la souris dès qu'elle passe dessus
-        ev.currentTarget.setPointerCapture(ev.pointerId);
-      },
-      onPointerMove: (ev: React.PointerEvent) => {
-        const grip = gripRef.current;
-        if (!grip) return;
-        setDragged({
-          left: ev.clientX - grip.left,
-          top: ev.clientY - grip.top,
-        });
-      },
-      onPointerUp: () => {
-        // un simple clic ne la déplace pas
-        const frame = frameRef.current?.getBoundingClientRect();
-        if (dragged && frame) {
-          videoPlace.set({ left: frame.left, top: frame.top });
-        }
-        stop();
-      },
-      onPointerCancel: stop,
-    },
-  };
-};
-
-const useScreenSize = () => {
-  const read = () => ({
-    width: window.innerWidth,
-    height: window.innerHeight,
-  });
-  const [size, setSize] = React.useState(read);
-  React.useEffect(() => {
-    const listener = () => setSize(read());
-    window.addEventListener("resize", listener);
-    return () => window.removeEventListener("resize", listener);
-  }, []);
-  return size;
-};
-
 /**
- * La vidéo, dans une fenêtre à déplacer. Cachée, elle reste en place sans se
- * voir : c'est elle qui donne le son quand le serveur n'a pas la piste.
+ * La vidéo, au-dessus du bouton qui la montre. Sans place, elle reste là sans
+ * se voir : c'est peut-être elle qui donne le son.
  */
-const YouTubeWindow = (props: {
-  title: string;
-  isOpen: boolean;
+const YouTubeVideo = (props: {
+  place: { left: number; bottom: number } | null;
   onPlayer: (player: YouTubePlayer | null) => void;
   onBlocked: (isBlocked: boolean) => void;
+  onPlaying: (key: string) => void;
+  onDuration: (videoId: string, seconds: number) => void;
 }): React.ReactElement => {
-  const { title, isOpen, onPlayer, onBlocked } = props;
-  const frameRef = React.useRef<HTMLDivElement>(null);
-  const place = videoPlace.use();
-  const { dragged, handlers } = useWindowDrag(frameRef);
-  const screen = useScreenSize();
+  const { place, onPlayer, onBlocked, onPlaying, onDuration } = props;
   const hostRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
     if (!hostRef.current) return;
     const player = new YouTubePlayer(hostRef.current, {
       onError: videoError.set,
       onBlocked,
-      onDuration: (videoId, seconds) => videoDuration.set({ videoId, seconds }),
+      onPlaying,
+      onDuration,
     });
     onPlayer(player);
     return () => {
@@ -426,60 +393,44 @@ const YouTubeWindow = (props: {
       player.destroy();
       videoError.set(null);
     };
-  }, [onPlayer, onBlocked]);
+  }, [onPlayer, onBlocked, onPlaying, onDuration]);
 
-  const wanted = dragged ?? place;
   return (
     <VideoFrame
-      ref={frameRef}
-      data-testid="youtube-window"
-      aria-hidden={!isOpen}
-      style={{
-        ...(wanted
-          ? {
-              ...keepOnScreen(wanted, VIDEO_BAR_HEIGHT + VIDEO_HEIGHT, screen),
-              bottom: "auto",
-            }
-          : null),
-        visibility: isOpen ? "visible" : "hidden",
-      }}
-    >
-      <VideoBar>
-        <VideoGrip title={`${title} (glisser pour déplacer)`} {...handlers}>
-          <Icon.Move boxSize="14px" />
-          <span>{title}</span>
-        </VideoGrip>
-        <VideoClose
-          type="button"
-          aria-label="Cacher la vidéo"
-          title="Cacher la vidéo, sans couper le son"
-          onClick={() => isVideoOpen.set(false)}
-        >
-          <Icon.X boxSize="16px" />
-        </VideoClose>
-      </VideoBar>
-      <VideoHost ref={hostRef} />
-    </VideoFrame>
+      ref={hostRef}
+      id="sound-video"
+      data-testid="youtube-video"
+      data-is-open={place !== null}
+      aria-hidden={place === null}
+      style={place ?? undefined}
+    />
   );
 };
 
+const unfold = keyframes`
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+`;
+
 const VideoFrame = styled.div`
   position: fixed;
-  /* à droite de la barre d'outils, au-dessus du son et de « Annuler » */
-  bottom: 112px;
-  left: 96px;
+  bottom: 0;
+  left: 0;
   z-index: ${ds.zIndex.aside + 3};
-  display: flex;
-  flex-direction: column;
   width: ${VIDEO_WIDTH}px;
+  height: ${VIDEO_HEIGHT}px;
   overflow: hidden;
   border-radius: ${ds.radii.md};
   background: #000;
   box-shadow: ${ds.shadows.md};
-`;
+  visibility: hidden;
 
-const VideoHost = styled.div`
-  height: ${VIDEO_HEIGHT}px;
+  &[data-is-open="true"] {
+    visibility: visible;
+    animation: ${unfold} 0.16s ease-out;
+  }
 
   iframe {
     display: block;
@@ -487,55 +438,6 @@ const VideoHost = styled.div`
     height: 100%;
     border: 0;
   }
-`;
-
-const VideoBar = styled.div`
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  height: ${VIDEO_BAR_HEIGHT}px;
-  padding-right: 2px;
-  background: ${ds.colors.surfaceHover};
-`;
-
-const VideoGrip = styled.div`
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  height: 100%;
-  padding-left: 10px;
-  color: ${ds.colors.textPrimary};
-  font-family: ${ds.font.sans};
-  font-size: 12px;
-  font-weight: 500;
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-
-  &:active {
-    cursor: grabbing;
-  }
-
-  > svg {
-    flex-shrink: 0;
-    color: ${ds.colors.textSecondary};
-  }
-
-  > span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-`;
-
-const VideoClose = styled.button`
-  ${controlBase}
-  flex-shrink: 0;
-  justify-content: center;
-  width: 32px;
-  padding: 0;
 `;
 
 const appear = keyframes`

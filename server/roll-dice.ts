@@ -233,7 +233,33 @@ const rollRules: DiceRule<RollToken>[] = [
   rollRuleKeepHighestN,
 ];
 
-const { roll } = createDiceRoller(withPlugins(...rollRules));
+const { roll, tokenize } = createDiceRoller(withPlugins(...rollRules));
+
+/** Au-delà, l'écran qui doit les montrer se fige. */
+export const MAX_DICE = 500;
+const MAX_SIDES = 1e6;
+
+/** Les dés qu'un même message peut encore lancer. */
+export type DiceBudget = { left: number };
+export const createDiceBudget = (): DiceBudget => ({ left: MAX_DICE });
+
+export class TooManyDiceError extends Error {
+  constructor() {
+    super(`Un message peut lancer ${MAX_DICE} dés au plus.`);
+    this.name = "TooManyDiceError";
+  }
+}
+
+type Tokens = ReturnType<typeof tokenize>;
+
+const getDice = (tokens: Tokens): Array<{ dice: number; sides: number }> =>
+  tokens.flatMap((token) => {
+    if (token.type !== "DiceRoll" || token.detailType === "_Constant") {
+      return [];
+    }
+    const { count, numDice, numSides } = token.detail;
+    return [{ dice: count ?? numDice, sides: numSides }];
+  });
 
 export type DiceRollDetail =
   | {
@@ -370,13 +396,25 @@ const formatRoll = (result: RollInformation, id: string): DiceRollResult => {
   });
 };
 
-// We map the result to our own representation
-export const tryRoll = (input: string) => {
+/**
+ * Lance les dés. `null` si ce n'est pas un jet, ou s'il n'a pas de résultat
+ * (« 1/0 ») : le texte reste alors tel qu'il a été écrit.
+ */
+export const tryRoll = (input: string, budget = createDiceBudget()) => {
   try {
+    const dice = getDice(tokenize(input));
+    // comptés avant d'être lancés ; un nombre seul compte aussi, il s'affiche
+    budget.left -= Math.max(
+      1,
+      dice.reduce((total, roll) => total + roll.dice, 0)
+    );
+    if (budget.left < 0) throw new TooManyDiceError();
+    if (dice.some(({ sides }) => sides > MAX_SIDES)) return null;
     const result = roll(input);
+    if (!Number.isFinite(result.result)) return null;
     return (id: string) => formatRoll(result, id);
   } catch (err) {
-    // TODO: Better error handling :/
+    if (err instanceof TooManyDiceError) throw err;
     return null;
   }
 };

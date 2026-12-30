@@ -42,7 +42,6 @@ export default ({ roleMiddleware, sessionRecordings }: Dependencies) => {
   router.get(
     "/session-recordings",
     handle(() => ({
-      canPublish: sessionRecordings.canPublish,
       recordings: sessionRecordings.list(),
     }))
   );

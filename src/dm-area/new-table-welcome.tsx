@@ -16,9 +16,9 @@ export const NewTableWelcome = (): React.ReactElement => {
     <Container>
       <Title>{getCurrentTable()?.name ?? "Votre table"}</Title>
       <Text>
-        Ajoutez une carte, ou choisissez-en une dans la liste, pour ouvrir
-        l'écran du MJ. Les mots de passe, le wiki et le Nextcloud de la table
-        sont dans ses réglages.
+        Ajoutez une carte, ou choisissez-en une dans la liste, pour commencer.
+        Les mots de passe, le wiki et le Nextcloud de la table sont dans ses
+        réglages.
       </Text>
       <Button.Secondary type="button" onClick={() => setIsSettingsOpen(true)}>
         <Icon.Settings boxSize="16px" />

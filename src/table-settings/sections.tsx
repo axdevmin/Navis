@@ -2,6 +2,7 @@ import * as React from "react";
 import styled from "@emotion/styled/macro";
 import * as Button from "../button";
 import { ds } from "../design-system";
+import { nameGameMaster, ofGameMaster } from "../game-master";
 import { formatLastPlayed } from "../home/format-last-played";
 import { buildTableUrl } from "../public-url";
 import {
@@ -120,14 +121,13 @@ export const DetailsSection = ({
   data,
   request,
   onChange,
-  isAdmin,
 }: SectionProps): React.ReactElement => {
   const { draft, set, isChanged } = useDraft({
     name: data.name,
     gameMaster: data.gameMaster,
     description: data.description,
     isListed: data.isListed,
-    ...(isAdmin ? { slug: data.slug } : {}),
+    slug: data.slug,
   });
   const { task, message, run } = useTask();
   return (
@@ -150,7 +150,8 @@ export const DetailsSection = ({
           required
         />
         <TextInput
-          label="Maître du jeu"
+          label="Nom du MJ"
+          hint="Affiché à l'accueil, et partout où Navis parle du MJ."
           value={draft.gameMaster}
           onChange={set("gameMaster")}
           maxLength={60}
@@ -163,19 +164,17 @@ export const DetailsSection = ({
           maxLength={200}
           rows={2}
         />
-        {isAdmin ? (
-          <TextInput
-            label="Adresse"
-            prefix={`${window.location.host}/table-`}
-            hint="Les liens déjà partagés continueront de marcher."
-            value={draft.slug ?? ""}
-            onChange={(value) => set("slug")(value.toLowerCase())}
-            maxLength={40}
-            autoCapitalize="off"
-            spellCheck={false}
-            required
-          />
-        ) : null}
+        <TextInput
+          label="Adresse"
+          prefix={`${window.location.host}/table-`}
+          hint="Les liens déjà partagés continueront de marcher."
+          value={draft.slug}
+          onChange={(value) => set("slug")(value.toLowerCase())}
+          maxLength={40}
+          autoCapitalize="off"
+          spellCheck={false}
+          required
+        />
         <Checkbox
           label="Affichée à l'accueil de Navis"
           hint="Décochée, la table reste ouverte à qui connaît son adresse."
@@ -275,7 +274,10 @@ export const AccessSection = ({
       <SectionTitle>Adresses à partager</SectionTitle>
       <CopyList>
         <CopyRow label="Joueurs" value={toAddress("", data.slug)} />
-        <CopyRow label="Maître du jeu" value={toAddress("/mj", data.slug)} />
+        <CopyRow
+          label={data.gameMaster ? nameGameMaster(data.gameMaster) : "MJ"}
+          value={toAddress("/mj", data.slug)}
+        />
         <CopyRow
           label="Plateau projeté"
           value={toAddress("?map_only", data.slug)}
@@ -304,7 +306,7 @@ export const AccessSection = ({
         save={save("pc")}
       />
 
-      <SectionTitle>Mot de passe du MJ</SectionTitle>
+      <SectionTitle>Mot de passe {ofGameMaster(data.gameMaster)}</SectionTitle>
       {data.hasDmPassword ? (
         <Paragraph>
           Il n'est affiché nulle part, pas même à l'administrateur. S'il est
@@ -354,6 +356,16 @@ export const OutlineSection = ({
         ev.preventDefault();
         run("save", async () => {
           onChange(await request("/outline", { method: "PUT", body: draft }));
+          try {
+            await request("/outline/test", { method: "POST", body: draft });
+          } catch (error) {
+            return {
+              tone: "warning",
+              text: `Enregistré, mais la connexion ne marche pas : ${
+                (error as Error).message
+              }`,
+            };
+          }
           return { tone: "success", text: "Enregistré. Le wiki est relié." };
         });
       }}
@@ -487,6 +499,16 @@ export const NextcloudSection = ({
         ev.preventDefault();
         run("save", async () => {
           onChange(await request("/nextcloud", { method: "PUT", body: draft }));
+          try {
+            await request("/nextcloud/test", { method: "POST", body: draft });
+          } catch (error) {
+            return {
+              tone: "warning",
+              text: `Enregistré, mais la connexion ne marche pas : ${
+                (error as Error).message
+              }`,
+            };
+          }
           return { tone: "success", text: "Enregistré. Nextcloud est relié." };
         });
       }}

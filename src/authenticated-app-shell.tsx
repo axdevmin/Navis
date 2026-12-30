@@ -134,7 +134,7 @@ const AuthenticatedAppShellRenderer: React.FC<{
     setDiceRollNotesState((state) => (state === "show" ? "hidden" : "show"));
   }, []);
 
-  const [isLoggedIn, logIn] = useLogInMutation();
+  const [isLoggedIn, logIn] = useLogInMutation(isDM);
   const [boardConnect] =
     useMutation<authenticatedAppShell_BoardConnectMutation>(
       BoardConnectMutation

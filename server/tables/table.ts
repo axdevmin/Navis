@@ -16,7 +16,6 @@ import createBackupsRouter from "../routes/backups";
 import createFilesRouter from "../routes/files";
 import createGraphQLRouter from "../routes/graphql";
 import createMapRouter from "../routes/map";
-import createNotesRouter from "../routes/notes";
 import createOutlineRouter from "../routes/outline";
 import createSessionRecordingsRouter from "../routes/session-recordings";
 import createSoundsRouter from "../routes/sounds";
@@ -294,6 +293,14 @@ export class Table {
       settings,
       sessionRecordings,
       sounds,
+      integrations: {
+        get hasWiki() {
+          return outline.isConfigured;
+        },
+        get hasCloud() {
+          return sessionRecordings.canPublish;
+        },
+      },
       emitter,
     });
 
@@ -345,7 +352,6 @@ export class Table {
       createBackupsRouter({ roleMiddleware, backups, restart: deps.restore })
         .router
     );
-    api.use(createNotesRouter({ db, roleMiddleware }));
 
     outlineSpace.startAutomatic();
     backups.startAutomatic();
@@ -372,6 +378,7 @@ export class Table {
           cloudDirectory: record.nextcloud?.backupsDirectory ?? "",
           cloudKey: getCloudKey(),
         });
+        emitter.emit("invalidate", "Query.tableIntegrations");
       },
       getUserCounts: () => ({
         players: getPlayers(),

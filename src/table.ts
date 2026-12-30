@@ -20,6 +20,12 @@ export const getCurrentTable = () => current;
 
 const getKey = (table: TableInfo, name: string) => `table.${table.id}.${name}`;
 
+/** L'accès de MJ que cet appareil a gardé pour cette table ; vide sinon. */
+export const getGameMasterToken = (table: TableInfo) =>
+  window.localStorage.getItem(getKey(table, "dmToken")) ?? "";
+export const setGameMasterToken = (table: TableInfo, token: string) =>
+  window.localStorage.setItem(getKey(table, "dmToken"), token);
+
 /**
  * Nom sous lequel l'appareil retient ce qui n'a de sens qu'à cette table : son
  * accès, le personnage joué, la dernière carte ouverte. Les réglages de

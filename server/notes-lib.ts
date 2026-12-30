@@ -2,15 +2,14 @@ import * as RTE from "fp-ts/lib/ReaderTaskEither";
 import * as E from "fp-ts/lib/Either";
 import { flow, pipe } from "fp-ts/lib/function";
 import { randomUUID } from "crypto";
-import sanitizeHtml from "sanitize-html";
 import showdown from "showdown";
 import type { PubSub } from "@graphql-yoga/subscription";
 import { map, filter } from "@graphql-yoga/subscription";
 import * as db from "./notes-db";
-import * as noteImport from "./note-import";
 import type { SocketSessionRecord } from "./socket-session-store";
 import { invalidateResources } from "./live-query-store";
 import * as auth from "./auth";
+import { htmlToText } from "./html-to-text";
 
 export type NoteModelType = db.NoteModelType;
 export const decodeNote = db.decodeNote;
@@ -24,14 +23,7 @@ const sanitizeNoteContent = (content: string) => {
   const converter = new showdown.Converter({
     tables: true,
   });
-  const sanitizedContent = sanitizeHtml(
-    converter.makeHtml(contentLines.join("\n")),
-    {
-      allowedTags: [],
-    }
-  );
-
-  return sanitizedContent;
+  return htmlToText(converter.makeHtml(contentLines.join("\n")));
 };
 
 const applyNoteVisibility = (note: db.NoteModelType) => {
@@ -327,18 +319,6 @@ export const findPublicNotes = (query: string) =>
     RTE.chainW(() => RTE.ask<auth.SessionDependency>()),
     RTE.chainW((d) => db.searchNotes(query, d.session.role === "user"))
   );
-
-export const importNote = flow(
-  noteImport.parseNoteData,
-  RTE.fromEither,
-  RTE.chainW((d) =>
-    db.updateOrInsertNote({
-      ...d,
-      access: "public",
-      isEntryPoint: d.isEntryPoint,
-    })
-  )
-);
 
 interface NotesChangedAccessPayload {
   type: "NOTE_CHANGE_ACCESS";

@@ -64,7 +64,8 @@ export const CreateTable = (props: {
         autoFocus
       />
       <TextInput
-        label="Maître du jeu"
+        label="Nom du MJ"
+        hint="Affiché à l'accueil, et partout où Navis parle du MJ."
         value={draft.gameMaster}
         onChange={set("gameMaster")}
         maxLength={60}

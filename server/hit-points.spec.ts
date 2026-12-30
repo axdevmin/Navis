@@ -318,3 +318,32 @@ test("quatre gobelins engagés, puis posés : chacun retrouve le sien", async ()
     [1, 2, 3, 4].map((i) => Array(2).fill(`Gobelin ${i}`))
   );
 });
+
+test("un token supprimé puis rendu garde ses PV, ses états et sa vision", async () => {
+  const map = await createMap();
+  const details = {
+    label: "Orc",
+    x: 12,
+    y: 34,
+    hp: 4,
+    hpMax: 15,
+    showHpToPlayers: true,
+    isAlive: true,
+    conditions: ["poisoned"],
+    lightType: "torch",
+    lightRadius: 6,
+    visionRadius: 3,
+    visionMemory: false,
+  };
+  const { tokens } = await maps.addTokens(map.id, [details]);
+  expect(tokens[0]).toMatchObject(details);
+  expect(
+    (await maps.addTokens(map.id, [{ label: "Neuf" }])).tokens[0]
+  ).toMatchObject({
+    conditions: [],
+    visionRadius: 0,
+    visionMemory: true,
+    showHpToPlayers: false,
+    ...NO_HIT_POINTS,
+  });
+});

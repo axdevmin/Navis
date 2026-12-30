@@ -1,4 +1,5 @@
 import { getTurnName, groupTurns } from "../combat-groups";
+import { startWithGameMaster } from "../game-master";
 
 /** Même règle que le serveur : « Élya » et « elya » sont un seul personnage. */
 export const normalizeCharacterName = (name: string): string =>
@@ -40,7 +41,8 @@ export const getTurnMessage = (
   const mine = indexOf(myId);
   if (mine === -1) return null;
   // un participant caché joue : on ne sait pas où l'on en est
-  if (currentId === null) return "Le MJ joue";
+  if (currentId === null)
+    return `${startWithGameMaster({ withRole: true })} joue`;
   const current = indexOf(currentId);
   if (current === -1) return null;
   const distance = (mine - current + order.length) % order.length;

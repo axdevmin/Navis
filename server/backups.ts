@@ -6,6 +6,7 @@ import * as sqlite from "sqlite";
 import * as tar from "tar";
 import type { NextcloudClient } from "./nextcloud";
 import { readCollectionId, SPACE_STATE } from "./outline-space";
+import { toJson, writeFileSafelySync } from "./write-file";
 
 export type BackupKind =
   | "auto"
@@ -214,7 +215,7 @@ export class Backups {
     }
     if (previous === key) return;
     if (previous !== null) this.setSent([]);
-    fs.writeJsonSync(file, { key });
+    writeFileSafelySync(file, toJson({ key }));
   }
 
   configure(deps: {
@@ -267,7 +268,10 @@ export class Backups {
   }
 
   private setSent(names: string[]) {
-    fs.writeJsonSync(path.join(this.directory, "envoyees.json"), names);
+    writeFileSafelySync(
+      path.join(this.directory, "envoyees.json"),
+      toJson(names)
+    );
   }
 
   list(): Backup[] {

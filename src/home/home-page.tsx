@@ -5,10 +5,12 @@ import { CompassGate } from "../brand/compass-gate";
 import { UPRIGHT } from "../brand/compass-stage";
 import { usePointingNeedle } from "../brand/use-pointing-needle";
 import { ds } from "../design-system";
+import { ofGameMaster } from "../game-master";
 import * as Icon from "../feather-icons";
-import { buildTableUrl, buildUrl } from "../public-url";
+import { useHash } from "../hooks/use-hash";
+import { buildAdminUrl, buildTableUrl, buildUrl } from "../public-url";
 import { ConnectionLostScreen, SplashScreen } from "../splash-screen";
-import { getLastTableId, TableInfo } from "../table";
+import { getGameMasterToken, getLastTableId, TableInfo } from "../table";
 import { controlBase } from "../ui";
 import { formatLastPlayed } from "./format-last-played";
 import { IdeaBox } from "./idea-box";
@@ -20,17 +22,6 @@ const REFRESH_MS = 30_000;
 const MAX_BESIDE_ROSE = 3;
 
 const IDEAS_HASH = "#idees";
-
-/** La vue suit l'adresse : le bouton « retour » du téléphone y répond. */
-const useHash = () => {
-  const [hash, setHash] = React.useState(window.location.hash);
-  React.useEffect(() => {
-    const onChange = () => setHash(window.location.hash);
-    window.addEventListener("hashchange", onChange);
-    return () => window.removeEventListener("hashchange", onChange);
-  }, []);
-  return hash;
-};
 
 const useTables = () => {
   const [tables, setTables] = React.useState<TableInfo[] | null>(null);
@@ -135,13 +126,27 @@ export const HomePage = (): React.ReactElement => {
                   </Details>
                   {table.id === lastTableId ? <Resume>Reprendre</Resume> : null}
                 </TableLink>
-                <GameMasterLink
-                  href={buildTableUrl("/mj", table.slug)}
-                  aria-label={`${table.name}, écran du MJ`}
-                  title="Écran du MJ"
-                >
-                  MJ
-                </GameMasterLink>
+                <RowActions>
+                  <LeadLink
+                    href={buildTableUrl("/mj", table.slug)}
+                    aria-label={`Mener ${table.name}`}
+                    title={`Mener la partie : l'écran ${ofGameMaster(
+                      table.gameMaster
+                    )}`}
+                    // cet appareil est celui de son MJ
+                    data-is-mine={getGameMasterToken(table) !== ""}
+                  >
+                    <Icon.Crown boxSize="16px" />
+                    Mener
+                  </LeadLink>
+                  <RowLink
+                    href={buildAdminUrl(table.id)}
+                    aria-label={`Administrer ${table.name}`}
+                    title="Administrer la table"
+                  >
+                    <Icon.Settings boxSize="16px" />
+                  </RowLink>
+                </RowActions>
               </Row>
             ))}
           </List>
@@ -274,13 +279,18 @@ const Resume = styled.span`
   color: ${ds.colors.accent};
 `;
 
-const GameMasterLink = styled.a`
-  ${controlBase}
+const RowActions = styled.div`
+  display: flex;
   flex-shrink: 0;
+  gap: 6px;
+  margin-right: 12px;
+`;
+
+const RowLink = styled.a`
+  ${controlBase}
   justify-content: center;
   min-width: 44px;
   height: 40px;
-  margin-right: 12px;
   background: ${ds.colors.surfaceHover};
   text-decoration: none;
   ${focusRing}
@@ -288,6 +298,33 @@ const GameMasterLink = styled.a`
   &:hover {
     background: ${ds.colors.surfaceActive};
     color: ${ds.colors.textPrimary};
+  }
+`;
+
+/** Pour celui qui mène : discret, sauf sur son propre appareil. */
+const LeadLink = styled(RowLink)`
+  gap: 7px;
+  padding: 0 14px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px ${ds.colors.borderStrong};
+
+  > svg {
+    color: ${ds.colors.accent};
+  }
+
+  &[data-is-mine="true"] {
+    box-shadow: inset 0 0 0 1px ${ds.colors.accentBorder};
+    color: ${ds.colors.accent};
+  }
+
+  &:hover {
+    background: ${ds.colors.accent};
+    box-shadow: none;
+    color: ${ds.colors.onAccent};
+
+    > svg {
+      color: inherit;
+    }
   }
 `;
 

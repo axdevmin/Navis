@@ -17,7 +17,7 @@ export type AudioStatus =
   | {
       type: "error";
       message: string;
-      /** Cette vidéo seule est en cause : une playlist peut passer à la suivante. */
+      /** Illisible partout, pas seulement ici : une playlist passe à la suivante. */
       isTrackFault: boolean;
     };
 
@@ -113,8 +113,7 @@ export const explainFailure = (stderr: string): YouTubeAudioError => {
   }
   if (has(/requested format is not available/i)) {
     return new YouTubeAudioError(
-      "Cette vidéo est trop longue pour être diffusée par le serveur.",
-      true
+      "Cette vidéo est trop longue pour être gardée sur le serveur."
     );
   }
   return new YouTubeAudioError(
@@ -331,8 +330,7 @@ export class YouTubeAudio {
       // écartée par le filtre, yt-dlp ne le tient pas pour une erreur
       if (!name) {
         throw new YouTubeAudioError(
-          "Une diffusion en direct ne peut pas passer par le serveur.",
-          true
+          "Une diffusion en direct ne peut pas être gardée sur le serveur."
         );
       }
       await fs.move(

@@ -55,11 +55,13 @@ export const SeekBar = (props: {
 
 const Container = styled.div`
   display: flex;
-  flex: 1;
+  /* le titre, à côté, peut se couper ; le curseur doit rester maniable */
+  flex: 1 0 140px;
   align-items: center;
   gap: 8px;
   min-width: 0;
-  padding-left: 6px;
+  max-width: 420px;
+  padding: 0 6px;
   color: ${ds.colors.textSecondary};
   font-size: 12px;
   font-variant-numeric: tabular-nums;

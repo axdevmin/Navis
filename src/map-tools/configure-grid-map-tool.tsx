@@ -3,6 +3,7 @@ import { usePinchWheelZoom } from "./drag-pan-zoom-map-tool";
 import type { MapTool } from "./map-tool";
 import { ThreeLine } from "../three-line";
 import { Rectangle } from "./area-select-map-tool";
+import { getGridLines } from "../grid-lines";
 
 export type ConfigureMapToolState = {
   offsetY: number;
@@ -137,6 +138,9 @@ export const ConfigureGridMapTool: MapTool = {
   },
 };
 
+/** Chaque trait est un objet de la scène : au-delà, l'écran ralentit. */
+const MAX_LINES = 400;
+
 const CompleteGrid = (props: {
   position: [number, number, number];
   columnHeight: number;
@@ -147,82 +151,35 @@ const CompleteGrid = (props: {
   };
 }): React.ReactElement => {
   return React.useMemo(() => {
-    const elements: React.ReactElement[] = [];
-    let currentY = props.position[1] - props.columnHeight;
-
-    const lineWidth = 0.1;
-    const gridColor = "red";
-    let i = 0;
-
-    do {
-      i++;
-      elements.push(
-        <ThreeLine
-          key={String(i)}
-          points={[
-            [(-1 * props.dimensions.width) / 2, currentY, 0],
-            [props.dimensions.width / 2, currentY, 0],
-          ]}
-          lineWidth={lineWidth}
-          color={gridColor}
-        />
-      );
-      currentY = currentY - props.columnHeight;
-    } while (currentY > (-1 * props.dimensions.height) / 2);
-
-    currentY = props.position[1] - props.columnHeight;
-
-    do {
-      i++;
-      elements.push(
-        <ThreeLine
-          key={String(i)}
-          points={[
-            [(-1 * props.dimensions.width) / 2, currentY, 0],
-            [props.dimensions.width / 2, currentY, 0],
-          ]}
-          lineWidth={lineWidth}
-          color={gridColor}
-        />
-      );
-      currentY = currentY + props.columnHeight;
-    } while (currentY < props.dimensions.height / 2);
-
-    let currentX = props.position[0] - props.columnWidth;
-    do {
-      i++;
-      elements.push(
-        <ThreeLine
-          key={String(i)}
-          points={[
-            [currentX, (-1 * props.dimensions.height) / 2, 0],
-            [currentX, props.dimensions.height / 2, 0],
-          ]}
-          lineWidth={lineWidth}
-          color={gridColor}
-        />
-      );
-      currentX = currentX - props.columnWidth;
-    } while (currentX > (-1 * props.dimensions.width) / 2);
-
-    currentX = props.position[0] - props.columnWidth;
-
-    do {
-      i++;
-      elements.push(
-        <ThreeLine
-          key={String(i)}
-          points={[
-            [currentX, (-1 * props.dimensions.height) / 2, 0],
-            [currentX, props.dimensions.height / 2, 0],
-          ]}
-          lineWidth={lineWidth}
-          color={gridColor}
-        />
-      );
-      currentX = currentX + props.columnWidth;
-    } while (currentX < props.dimensions.width / 2);
-
-    return <>{elements}</>;
+    const { width, height } = props.dimensions;
+    const toLine = (key: string, points: Array<[number, number, number]>) => (
+      <ThreeLine key={key} points={points} lineWidth={0.1} color="red" />
+    );
+    return (
+      <>
+        {getGridLines(
+          props.position[1] + height / 2,
+          props.columnHeight,
+          height,
+          MAX_LINES
+        ).map((line, index) =>
+          toLine(`y${index}`, [
+            [-width / 2, line - height / 2, 0],
+            [width / 2, line - height / 2, 0],
+          ])
+        )}
+        {getGridLines(
+          props.position[0] + width / 2,
+          props.columnWidth,
+          width,
+          MAX_LINES
+        ).map((line, index) =>
+          toLine(`x${index}`, [
+            [line - width / 2, -height / 2, 0],
+            [line - width / 2, height / 2, 0],
+          ])
+        )}
+      </>
+    );
   }, [props.columnWidth, props.columnHeight, props.dimensions, props.position]);
 };

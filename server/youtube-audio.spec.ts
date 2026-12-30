@@ -89,7 +89,8 @@ test("yt-dlp absent, ou direct écarté : le MJ sait pourquoi", async () => {
   await done;
   expect(live.getStatus(FIRST)).toMatchObject({
     message: expect.stringContaining("direct"),
-    isTrackFault: true,
+    // la vidéo, elle, se lit : la playlist n'a pas à passer à la suivante
+    isTrackFault: false,
   });
 });
 

@@ -52,6 +52,6 @@ export type SectionProps = {
   data: TableSettingsData;
   request: SettingsRequest;
   onChange: (data: TableSettingsData) => void;
-  /** L'administrateur peut aussi changer l'adresse et archiver. */
+  /** L'administrateur peut aussi archiver, et viser une adresse interne. */
   isAdmin: boolean;
 };

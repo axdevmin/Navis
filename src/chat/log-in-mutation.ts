@@ -3,6 +3,8 @@ import graphql from "babel-plugin-relay/macro";
 import { useMutation } from "relay-hooks";
 import { logInMutation } from "./__generated__/logInMutation.graphql";
 import { useGetIsMounted } from "../hooks/use-get-is-mounted";
+import { nameGameMaster } from "../game-master";
+import { getCurrentTable } from "../table";
 import * as userSession from "./user-session";
 
 const LogInMutationDocument = graphql`
@@ -22,16 +24,23 @@ const LogInMutationDocument = graphql`
  * In The future we can use a password/secret instead of the id/login for authentication.
  * The session is stored in the local storage.
  */
-export const useLogInMutation = (): [boolean, () => Promise<void>] => {
+export const useLogInMutation = (
+  isGameMaster: boolean
+): [boolean, () => Promise<void>] => {
   const [mutation] = useMutation<logInMutation>(LogInMutationDocument);
   const [isLoggedIn, setIsLoggedIn] = React.useState(false);
   const getIsMounted = useGetIsMounted();
 
   const logIn = React.useCallback(() => {
-    const input = userSession.getUser() ?? {
+    const saved = userSession.getUser() ?? {
       id: userSession.createUserId(),
       name: "MJ",
     };
+    // le MJ prend le nom que donnent les réglages de sa table
+    const input =
+      isGameMaster && getCurrentTable()?.gameMaster
+        ? { ...saved, name: nameGameMaster() }
+        : saved;
 
     return new Promise<void>((resolve, reject) => {
       mutation({
@@ -48,7 +57,7 @@ export const useLogInMutation = (): [boolean, () => Promise<void>] => {
         },
       });
     });
-  }, [mutation]);
+  }, [mutation, isGameMaster]);
 
   return [isLoggedIn, logIn];
 };

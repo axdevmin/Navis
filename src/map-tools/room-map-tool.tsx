@@ -4,7 +4,8 @@ import { usePinchWheelZoom } from "./drag-pan-zoom-map-tool";
 import { PointerDrag, usePointerDrag } from "./use-pointer-drag";
 import { Rectangle } from "./area-select-map-tool";
 import { ThreeLine } from "../three-line";
-import { isPointInRoom, MapRoom, roomVertices } from "../map-rooms";
+import type { MapRoom } from "../map-rooms";
+import { isPointInRoom, roomVertices } from "../room-geometry";
 import { getRectangleCorners } from "./room-rectangle";
 
 type Point = [number, number];

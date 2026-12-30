@@ -5,8 +5,12 @@ import { Footnote } from "../brand/compass-gate";
 import { LOW, Stage, UPRIGHT } from "../brand/compass-stage";
 import { Emblem } from "../brand/emblem";
 import { buildTableUrl } from "../public-url";
+import * as Button from "../button";
 import { ds } from "../design-system";
+import * as Icon from "../feather-icons";
+import { nameGameMaster } from "../game-master";
 import { EMBLEM_SIZE, EMBLEM_TOP } from "../splash-screen";
+import { TableExits } from "../table-exits";
 import { enterFullscreen, ViewMode } from "./view-mode";
 
 /** La rose, réduite pour laisser la place aux choix de part et d'autre. */
@@ -252,19 +256,35 @@ const Choice = styled.button`
   }
 `;
 
-const Remark = styled(Footnote)`
+const Bottom = styled.div`
   position: absolute;
   left: 24px;
   right: 24px;
-  bottom: clamp(12px, 5vh, 48px);
-  margin: 0;
-  text-align: center;
+  bottom: clamp(8px, 3vh, 32px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
 
   ${UPRIGHT} {
     position: static;
+    align-items: flex-start;
     margin-top: 20px;
-    text-align: left;
   }
+`;
+
+const Remark = styled(Footnote)`
+  margin: 0;
+`;
+
+const Exits = styled(TableExits)`
+  margin-top: 6px;
+`;
+
+const Lead = styled(Button.Primary.withComponent("a"))`
+  gap: 8px;
+  padding: 0 20px;
+  font-size: 15px;
+  text-decoration: none;
 `;
 
 const drawing = {
@@ -367,6 +387,9 @@ const shadeToward = (side: Side) =>
  */
 export const WelcomeScreen = (props: {
   onChoose: (mode: ViewMode) => void;
+  onLogout: () => void;
+  /** Entré avec le mot de passe du MJ : son écran est à un clic. */
+  isGameMaster: boolean;
 }): React.ReactElement => {
   const [side, setSide] = React.useState<Side | null>(null);
   const [hasLooked, setHasLooked] = React.useState(false);
@@ -422,10 +445,20 @@ export const WelcomeScreen = (props: {
             </Choice>
           ))}
         </Choices>
-        <Remark>
-          Cet appareil s'en souviendra. Vous êtes le MJ ?{" "}
-          <a href={buildTableUrl("/mj")}>Ouvrir l'écran du MJ</a>
-        </Remark>
+        <Bottom>
+          {props.isGameMaster ? (
+            <Lead big href={buildTableUrl("/mj")}>
+              <Icon.Crown boxSize="18px" />
+              Mener la partie
+            </Lead>
+          ) : (
+            <Remark>
+              Cet appareil s'en souviendra. Vous êtes {nameGameMaster()} ?{" "}
+              <a href={buildTableUrl("/mj")}>Mener la partie</a>
+            </Remark>
+          )}
+          <Exits onLogout={props.onLogout} />
+        </Bottom>
       </Content>
     </Stage>
   );

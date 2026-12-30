@@ -1,7 +1,8 @@
 import * as React from "react";
 import { ApiError, requestApi } from "./api";
 import { usePersistedState } from "./hooks/use-persisted-state";
-import { getCurrentTable, getTableKey } from "./table";
+import { ofGameMaster } from "./game-master";
+import { getCurrentTable, getTableKey, setGameMasterToken } from "./table";
 
 export type AccessScreen = "DM" | "PC";
 type Role = "DM" | "PC" | null;
@@ -32,8 +33,13 @@ const readLegacyPassword = (screen: AccessScreen): string | null => {
 const forgetLegacyPassword = (screen: AccessScreen) =>
   window.localStorage.removeItem(LEGACY_PASSWORDS[screen]);
 
+export type Pass = { token: string; role: Role };
+
 /** Échange un mot de passe contre un jeton, seul retenu par l'appareil. */
-export const logIn = async (screen: AccessScreen, password: string) => {
+export const logIn = async (
+  screen: AccessScreen,
+  password: string
+): Promise<Pass> => {
   const { role, token } = await requestApi<{ role: Role; token: string }>(
     "/auth",
     { method: "POST", body: { password } }
@@ -42,14 +48,16 @@ export const logIn = async (screen: AccessScreen, password: string) => {
     throw new ApiError(
       401,
       "ERR_PLAYER_PASSWORD",
-      "C'est le mot de passe des joueurs. Il faut ici celui du MJ."
+      `C'est le mot de passe des joueurs. Il faut ici celui ${ofGameMaster()}.`
     );
   }
-  return token;
+  // entré par l'écran des joueurs, le MJ n'aura pas à le redire pour le sien
+  if (role === "DM") setGameMasterToken(getCurrentTable()!, token);
+  return { token, role };
 };
 
 let renewal: Promise<unknown> = Promise.resolve();
-let applyRenewal: ((token: string) => void) | null = null;
+let applyRenewal: ((pass: Pass) => void) | null = null;
 
 /**
  * Le MJ change son propre mot de passe : le serveur coupe tous les écrans de
@@ -60,7 +68,7 @@ export const renewAccess = <T extends { token?: string }>(
 ): Promise<T> => {
   renewal = request.then(
     ({ token }) => {
-      if (token) applyRenewal?.(token);
+      if (token) applyRenewal?.({ token, role: "DM" });
     },
     () => undefined
   );
@@ -71,7 +79,9 @@ export type TableAccess = {
   /** `lost` : le serveur ne répond pas, un nouvel essai suit. */
   status: "loading" | "lost" | "refused" | "open";
   token: string;
-  enter: (token: string) => void;
+  /** Entré avec le mot de passe du MJ, même sur l'écran des joueurs. */
+  isGameMaster: boolean;
+  enter: (pass: Pass) => void;
   leave: () => void;
   /** `refused` parce que le mot de passe a changé, et non sur demande. */
   isExpired: boolean;
@@ -98,12 +108,14 @@ export const useTableAccess = (
   const [status, setStatus] = React.useState<TableAccess["status"]>("loading");
 
   const [isExpired, setIsExpired] = React.useState(false);
+  const [isGameMaster, setIsGameMaster] = React.useState(false);
 
   const latestToken = React.useRef(token);
   const enter = React.useCallback(
-    (next: string) => {
-      latestToken.current = next;
-      setToken(next);
+    (next: Pass) => {
+      latestToken.current = next.token;
+      setToken(next.token);
+      setIsGameMaster(next.role === "DM");
       setStatus("open");
       setIsExpired(false);
     },
@@ -114,7 +126,7 @@ export const useTableAccess = (
     let isCurrent = true;
     let timeout: ReturnType<typeof setTimeout>;
 
-    const check = async (): Promise<string | null> => {
+    const check = async (): Promise<Pass | null> => {
       const legacyPassword = token === "" ? readLegacyPassword(screen) : null;
       for (const password of [linkPassword, legacyPassword]) {
         if (!password) continue;
@@ -131,7 +143,7 @@ export const useTableAccess = (
         }
       }
       const { role } = await requestApi<{ role: Role }>("/auth", { token });
-      return canEnter(screen, role) ? token : null;
+      return canEnter(screen, role) ? { token, role } : null;
     };
 
     const run = () =>
@@ -169,6 +181,13 @@ export const useTableAccess = (
     setStatus("refused");
   }, [setToken]);
   const leave = React.useCallback(() => {
+    // entré avec le même mot de passe sur l'autre écran : l'appareil l'oublie
+    // aussi, sinon l'écran du MJ resterait ouvert à qui le reprend
+    for (const name of ["dmToken", "pcToken"].map(getTableKey)) {
+      if (window.localStorage.getItem(name) === latestToken.current) {
+        window.localStorage.removeItem(name);
+      }
+    }
     setIsExpired(false);
     forget();
   }, [forget]);
@@ -217,5 +236,5 @@ export const useTableAccess = (
     return false;
   }, [screen, forget]);
 
-  return { status, token, enter, leave, isExpired, onRefused };
+  return { status, token, isGameMaster, enter, leave, isExpired, onRefused };
 };

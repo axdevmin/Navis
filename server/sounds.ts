@@ -71,8 +71,6 @@ export type SoundState = {
     /** Gardé à part : actualiser la playlist peut le retirer pendant qu'il joue. */
     track?: Track | null;
     isPlaying: boolean;
-    /** Le serveur récupère encore la piste : le temps ne court pas. */
-    isWaiting: boolean;
     /** Secondes déjà jouées à `since`. */
     position: number;
     since: number;
@@ -282,7 +280,7 @@ export class Sounds {
   getPosition(): number {
     const { music } = this.getState();
     if (!music) return 0;
-    return music.isPlaying && !music.isWaiting
+    return music.isPlaying
       ? music.position + (this.now() - music.since) / 1000
       : music.position;
   }
@@ -376,8 +374,6 @@ export class Sounds {
       trackId,
       track,
       isPlaying: true,
-      isWaiting:
-        trackId !== null && this.youTube.getStatus(trackId).type !== "ready",
       position: 0,
       since: this.now(),
     };
@@ -388,14 +384,10 @@ export class Sounds {
     const { music } = this.getState();
     if (music?.trackId && music.isPlaying) {
       this.youTube.prepare(music.trackId, true);
-      if (!music.isWaiting) this.prepareNext();
+      const next = this.getNeighbour(1);
+      if (next) this.youTube.prepare(next.id);
     }
     this.schedule();
-  }
-
-  private prepareNext() {
-    const next = this.getNeighbour(1);
-    if (next && this.getState().music?.isPlaying) this.youTube.prepare(next.id);
   }
 
   /** Le serveur enchaîne les titres : tous les écrans changent ensemble. */
@@ -403,7 +395,7 @@ export class Sounds {
     this.clearTimer();
     const { music } = this.getState();
     const duration = this.getPlaying()?.track?.duration ?? 0;
-    if (!music?.isPlaying || music.isWaiting || duration <= 0) return;
+    if (!music?.isPlaying || duration <= 0) return;
     if (!this.getNeighbour(1)) return;
     this.timer = setTimeout(
       () => this.tick(),
@@ -417,10 +409,7 @@ export class Sounds {
     const { music } = this.getState();
     const duration = this.getPlaying()?.track?.duration ?? 0;
     const isOver =
-      music?.isPlaying &&
-      !music.isWaiting &&
-      duration > 0 &&
-      this.getPosition() >= duration;
+      music?.isPlaying && duration > 0 && this.getPosition() >= duration;
     if (isOver) this.playNext();
     else this.schedule();
   }
@@ -440,8 +429,7 @@ export class Sounds {
   }
 
   private onTrackChange(id: string) {
-    const state = this.getState();
-    const { music } = state;
+    const { music } = this.getState();
     if (!music || music.trackId !== id) return;
     const status = this.youTube.getStatus(id);
     if (status.type === "error" && status.isTrackFault) {
@@ -459,16 +447,25 @@ export class Sounds {
       }
     }
     if (status.type === "ready") this.skipped = 0;
-    // en erreur aussi : la vidéo du MJ prend alors le relais, chez lui
-    if (music.isWaiting && status.type !== "loading") {
-      this.settings.set("soundState", {
-        ...state,
-        music: { ...music, isWaiting: false, since: this.now() },
-      });
-      this.prepareNext();
-      this.schedule();
-    }
     this.onChange("Query.soundState");
+  }
+
+  /** YouTube l'a refusée au serveur ; le lecteur du MJ, lui, la connaît. */
+  setTrackDuration(videoId: string, duration: number) {
+    const playing = this.getPlaying();
+    if (!playing || playing.track?.id !== videoId) return;
+    if (playing.track.duration > 0 || !(duration > 0)) return;
+    if (!Number.isFinite(duration)) return;
+    const tracks = this.getTracks(playing.item).map((track) =>
+      track.id === videoId ? { ...track, duration } : track
+    );
+    this.settings.set(
+      "sounds",
+      this.list().map((item) =>
+        item.id === playing.item.id ? { ...item, tracks } : item
+      )
+    );
+    this.schedule();
   }
 
   private add(
@@ -776,6 +773,20 @@ export class Sounds {
           }),
     });
     this.onChange("Query.soundState");
+  }
+
+  /** La carte est supprimée : plus rien ne lui est lié. */
+  forgetMap(mapId: string) {
+    this.settings.setMany({
+      mapAmbiences: omit(this.settings.get("mapAmbiences"), mapId),
+      sounds: this.settings
+        .get("sounds")
+        .map((sound) =>
+          sound.mapIds?.includes(mapId)
+            ? { ...sound, mapIds: sound.mapIds.filter((id) => id !== mapId) }
+            : sound
+        ),
+    });
   }
 
   private forget(id: string) {

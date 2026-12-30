@@ -663,8 +663,12 @@ const GraphQLMapTokenAddManyTokenInput = t.inputObjectType({
     imageUrl: t.arg(t.String),
     lightType: t.arg(t.String),
     lightRadius: t.arg(t.Float),
+    visionRadius: t.arg(t.Float),
+    visionMemory: t.arg(t.Boolean),
+    conditions: t.arg(t.ListInput(t.NonNullInput(t.String))),
     hp: t.arg(t.Int),
     hpMax: t.arg(t.Int),
+    showHpToPlayers: t.arg(t.Boolean),
     copies: t.arg(t.Int, "Numbered copies, laid side by side."),
   }),
 });

@@ -1740,3 +1740,23 @@ export const Seal = createIcon({
     boxSize: "30px",
   },
 });
+
+/** Celui qui mène la partie. */
+export const Crown = createIcon({
+  displayName: "Crown",
+  viewBox: "0 0 24 24",
+  path: (
+    <>
+      <path d="M12 4l4 6.5L21.5 6l-2.2 11H4.7L2.5 6 8 10.5z" />
+      <path d="M5 21h14" />
+    </>
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});

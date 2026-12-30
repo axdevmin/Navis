@@ -20,9 +20,15 @@ export class ApiError extends Error {
 /** Appelle l'API et rend `data`, ou lève l'erreur que donne le serveur. */
 export const requestApi = async <T>(
   path: string,
-  options: { method?: string; token?: string | null; body?: unknown } = {}
+  options: {
+    method?: string;
+    token?: string | null;
+    body?: unknown;
+    /** Une autre table que celle affichée. */
+    slug?: string;
+  } = {}
 ): Promise<T> => {
-  const response = await fetch(buildApiUrl(path), {
+  const response = await fetch(buildApiUrl(path, options.slug), {
     method: options.method ?? "GET",
     headers: {
       ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),

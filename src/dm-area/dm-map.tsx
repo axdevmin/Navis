@@ -53,6 +53,7 @@ import {
   AreaSelectContextProvider,
   AreaSelectMapTool,
 } from "../map-tools/area-select-map-tool";
+import { useIntegrations } from "../hooks/use-integrations";
 import { useOnClickOutside } from "../hooks/use-on-click-outside";
 import { useWindowDimensions } from "../hooks/use-window-dimensions";
 import { useAsyncClipboardApi } from "../hooks/use-async-clipboard-api";
@@ -131,15 +132,21 @@ import {
 } from "./dm-dock";
 import { ChatToggleContext } from "../authenticated-app-shell";
 import { MenuItem, MenuSeparator, MoreMenu } from "./more-menu";
+import { goToTables } from "../table-exits";
 import { TableSettingsModal } from "../table-settings/table-settings-modal";
-import { buildUrl } from "../public-url";
 import { SoundBar, SoundSection } from "./sound/sound-bar";
 import { SoundBoundary } from "../sound/sound-boundary";
 import { useSoundChange } from "./sound/use-sound-change";
 import { useSoundCommands } from "./sound/use-sound-commands";
 import { ToggleRow } from "../token-inspector";
 import { PlayersScreen } from "./players-screen";
-import type { SyncMode } from "./players-status";
+import { SYNC_MODE_KEY, SyncMode, syncModeModel } from "./players-status";
+import {
+  findVisionMoves,
+  getVisionPositions,
+  revealVisionMoves,
+  VisionPositions,
+} from "./vision-memory";
 import { Preparation } from "./preparation";
 import { DicePicker, DICE_TYPES, useRollDice } from "../dice-picker";
 import {
@@ -164,12 +171,8 @@ import {
   useEffectsEditor,
 } from "./effect-settings";
 import { RoomMapTool, RoomToolContext } from "../map-tools/room-map-tool";
-import {
-  MapRoom,
-  roomVertices,
-  traceRoomPath,
-  isPointInRoom,
-} from "../map-rooms";
+import { MapRoom } from "../map-rooms";
+import { roomVertices, traceRoomPath, isPointInRoom } from "../room-geometry";
 import { randomHash } from "../utilities/random-hash";
 import { dmMap_MapUpdateRoomsMutation } from "./__generated__/dmMap_MapUpdateRoomsMutation.graphql";
 import type { WeatherType } from "../weather-types";
@@ -184,6 +187,7 @@ import {
 } from "../splash-share-image";
 import { PanelBoundary } from "./panel-boundary";
 import { ErrorBoundary } from "../error-boundary";
+import { MIN_CELL_SIZE } from "../grid-lines";
 import { UpdateTokenContext } from "../update-token-context";
 import { IsDungeonMasterContext } from "../is-dungeon-master-context";
 import { LazyLoadedMapView } from "../lazy-loaded-map-view";
@@ -638,17 +642,18 @@ const LibraryButton = (props: {
   return (
     <Toolbar.Item isOpen={isOpen} ref={ref}>
       <Toolbar.Button
+        title="Ajouter un token"
         aria-expanded={isOpen}
         onClick={() => setIsOpen((value) => !value)}
       >
         <Icon.Plus boxSize="18px" />
-        <Icon.Label>Ajouter</Icon.Label>
+        <Icon.Label>Token</Icon.Label>
       </Toolbar.Button>
       {isOpen ? (
         <Toolbar.Popup>
           <LibraryWindow
             role="dialog"
-            aria-label="Ajouter sur la carte"
+            aria-label="Ajouter un token sur la carte"
             onKeyDown={(ev) => {
               if (ev.key === "Escape") setIsOpen(false);
             }}
@@ -928,12 +933,7 @@ const SessionMenu = (props: {
                 Réglages de la table
               </MenuItem>
               <MenuSeparator />
-              <MenuItem
-                icon={<Icon.Compass />}
-                onClick={choose(() => {
-                  window.location.href = buildUrl("/");
-                })}
-              >
+              <MenuItem icon={<Icon.Compass />} onClick={choose(goToTables)}>
                 Changer de table
               </MenuItem>
               <MenuItem
@@ -1385,11 +1385,6 @@ const DMMapFragment = graphql`
  */
 export type SendLiveMapResult = "success" | "aborted" | "error";
 
-const syncModeModel: PersistedStateModel<SyncMode> = {
-  encode: identity,
-  decode: (value) => (value === "direct" ? "direct" : "manual"),
-};
-
 const FOG_NOT_SAVED_TOAST = "fog-not-saved";
 
 export const DmMap = (props: {
@@ -1399,7 +1394,10 @@ export const DmMap = (props: {
   hideMap: () => void;
   showMapModal: () => void;
   loadMap: (mapId: string) => void;
-  sendLiveMap: (image: HTMLCanvasElement) => Promise<SendLiveMapResult>;
+  sendLiveMap: (
+    image: HTMLCanvasElement,
+    options?: { onlyIfProjected: boolean }
+  ) => Promise<SendLiveMapResult>;
   launched: { mapId: string } | null;
   onLaunched: (mapId: string) => void;
   saveFogProgress: (image: HTMLCanvasElement) => Promise<SendLiveMapResult>;
@@ -1473,7 +1471,7 @@ export const DmMap = (props: {
   });
 
   const [syncMode, setSyncMode] = usePersistedState(
-    "dmSyncMode",
+    SYNC_MODE_KEY,
     syncModeModel
   );
   // le serveur le sait ; ici, on le note sans attendre sa réponse
@@ -1536,7 +1534,9 @@ export const DmMap = (props: {
    */
   const persistFog = async (canvas: HTMLCanvasElement) => {
     if (syncMode === "direct" && isCurrentMapLive) {
-      const result = await props.sendLiveMap(canvas);
+      const result = await props.sendLiveMap(canvas, {
+        onlyIfProjected: true,
+      });
       if (result === "success") {
         setHasUnsentFog(false);
       } else if (result === "error") {
@@ -1660,7 +1660,7 @@ export const DmMap = (props: {
   const visionMapKey = `${map.id}:${map.resetRevision}`;
   const visionStateRef = React.useRef<{
     mapId: string;
-    positions: Map<string, { x: number; y: number; radius: number }>;
+    positions: VisionPositions;
   } | null>(null);
   const visionKey = vision.tokens
     .filter((token) => token.visionRadius > 0 && token.visionMemory)
@@ -1668,96 +1668,25 @@ export const DmMap = (props: {
     .join("|");
   React.useEffect(() => {
     const previous = visionStateRef.current;
-    const positions = new Map<
-      string,
-      { x: number; y: number; radius: number }
-    >();
-    for (const token of vision.tokens) {
-      // les visions sans mémoire sont rendues à l'affichage, pas écrites
-      if (token.visionRadius > 0 && token.visionMemory) {
-        positions.set(token.id, {
-          x: token.x,
-          y: token.y,
-          radius: token.visionRadius,
-        });
-      }
-    }
-    visionStateRef.current = { mapId: visionMapKey, positions };
+    visionStateRef.current = {
+      mapId: visionMapKey,
+      positions: getVisionPositions(vision.tokens),
+    };
     // à l'ouverture d'une carte, on ne révèle rien : seulement les
     // déplacements qui suivent
     if (previous === null || previous.mapId !== visionMapKey) return;
-
-    const moves: Array<{
-      from: { x: number; y: number };
-      to: { x: number; y: number; radius: number };
-      label: string;
-    }> = [];
-    for (const token of vision.tokens) {
-      const current = positions.get(token.id);
-      if (!current) continue;
-      const before = previous.positions.get(token.id);
-      if (
-        before &&
-        before.x === current.x &&
-        before.y === current.y &&
-        before.radius === current.radius
-      ) {
-        continue;
-      }
-      // vision qui vient d'être activée : on révèle sur place
-      moves.push({ from: before ?? current, to: current, label: token.label });
-    }
+    const moves = findVisionMoves(previous.positions, vision.tokens);
     if (moves.length === 0) return;
 
     const context = controlRef.current?.getContext();
     if (!context) return;
     ensureFogBaselineRef.current();
-    const toCanvas = context.helper.coordinates.imageToCanvas;
-    const cellSize = vision.grid?.columnWidth ?? 50;
-    const canvasContext = context.fogCanvas.getContext("2d")!;
-    canvasContext.save();
-    // les pièces fermées sont exclues : la vision n'y entre pas
-    const closedRooms = vision.rooms.filter((room) => room.blocksVision);
-    if (closedRooms.length > 0) {
-      canvasContext.beginPath();
-      canvasContext.rect(
-        0,
-        0,
-        context.fogCanvas.width,
-        context.fogCanvas.height
-      );
-      for (const room of closedRooms) {
-        traceRoomPath(
-          canvasContext,
-          roomVertices(room.points).flatMap((vertex) => toCanvas(vertex))
-        );
-      }
-      canvasContext.clip("evenodd");
-    }
-    canvasContext.globalCompositeOperation = "destination-out";
-    canvasContext.fillStyle = "black";
-    for (const move of moves) {
-      const radius =
-        toCanvas([move.to.radius * cellSize, 0])[0] - toCanvas([0, 0])[0];
-      const [fromX, fromY] = toCanvas([move.from.x, move.from.y]);
-      const [toX, toY] = toCanvas([move.to.x, move.to.y]);
-      // des cercles tous les demi-rayons : le trajet est révélé sans trou
-      const distance = Math.hypot(toX - fromX, toY - fromY);
-      const steps = Math.max(1, Math.ceil(distance / Math.max(1, radius / 2)));
-      for (let step = 0; step <= steps; step++) {
-        const t = step / steps;
-        canvasContext.beginPath();
-        canvasContext.arc(
-          fromX + (toX - fromX) * t,
-          fromY + (toY - fromY) * t,
-          radius,
-          0,
-          Math.PI * 2
-        );
-        canvasContext.fill();
-      }
-    }
-    canvasContext.restore();
+    revealVisionMoves(
+      context.fogCanvas,
+      vision,
+      moves,
+      context.helper.coordinates.imageToCanvas([1, 0])[0]
+    );
     context.fogTexture.needsUpdate = true;
     requestMapRender();
     onFogChangedRef.current(
@@ -2088,6 +2017,7 @@ export const DmMap = (props: {
       ? setDock({ view: null, isTokenShown: false })
       : openDock(view);
   const notebook = useNotebook();
+  const { hasWiki } = useIntegrations();
   const openNotebook = (shelf: typeof notebook.shelf) => {
     notebook.setShelf(shelf);
     openDock("notebook");
@@ -2468,14 +2398,18 @@ export const DmMap = (props: {
       keywords: "texte memo",
       run: () => openNotebook("session"),
     },
-    {
-      id: "wiki",
-      title: "Carnet : wiki",
-      group: "Ouvrir",
-      icon: <Icon.Book boxSize="16px" />,
-      keywords: "outline resume seance projeter texte pnj lieu",
-      run: () => openNotebook("wiki"),
-    },
+    ...(hasWiki
+      ? [
+          {
+            id: "wiki",
+            title: "Carnet : wiki",
+            group: "Ouvrir",
+            icon: <Icon.Book boxSize="16px" />,
+            keywords: "outline resume seance projeter texte pnj lieu",
+            run: () => openNotebook("wiki"),
+          },
+        ]
+      : []),
     {
       id: "grid",
       title: "Régler la grille",
@@ -2496,6 +2430,14 @@ export const DmMap = (props: {
           },
         ]
       : []),
+    {
+      id: "tables",
+      title: "Changer de table",
+      group: "Session",
+      icon: <Icon.Compass boxSize="16px" />,
+      keywords: "accueil tables quitter sortir hub",
+      run: goToTables,
+    },
     {
       id: "logout",
       title: "Se déconnecter",
@@ -2979,7 +2921,9 @@ export const DmMap = (props: {
                     <Toolbar.Button
                       onClick={() => toggleDock("notebook")}
                       aria-expanded={shownDockView === "notebook"}
-                      title="Carnet : notes de la carte et de la séance, wiki et images"
+                      title={`Carnet : notes de la carte et de la séance${
+                        hasWiki ? ", wiki" : ""
+                      } et images`}
                     >
                       <Icon.Book boxSize="18px" />
                       <Icon.Label>Carnet</Icon.Label>
@@ -3403,6 +3347,7 @@ const GridConfigurator = (props: {
   onConfirm: () => void;
 }): React.ReactElement => {
   const map = useFragment(GridConfigurator_MapFragment, props.map);
+  const showError = useErrorToast();
   const [mapUpdateGrid] = useMutation<dmMap_mapUpdateGridMutation>(
     MapUpdateGridMutation
   );
@@ -3412,13 +3357,8 @@ const GridConfigurator = (props: {
 
   const setNumber =
     (key: "offsetX" | "offsetY" | "columnWidth" | "columnHeight") =>
-    (ev: React.ChangeEvent<HTMLInputElement>) => {
-      const value = parseFloat(ev.target.value);
-      setState((state) => ({
-        ...state,
-        [key]: Number.isNaN(value) ? 0 : value,
-      }));
-    };
+    (value: number) =>
+      setState((state) => ({ ...state, [key]: value }));
 
   return (
     <GridPanel onKeyDown={(ev) => ev.stopPropagation()}>
@@ -3433,22 +3373,14 @@ const GridConfigurator = (props: {
           Cliquez sur le coin opposé.
         </GridStep>
       </GridSteps>
-      <GridField>
-        <span>Cases entre les deux clics</span>
-        <GridNumberInput
-          type="number"
-          min={1}
-          step={1}
-          value={state.cellSpan}
-          onChange={(ev) => {
-            const value = parseInt(ev.target.value, 10);
-            setState((state) => ({
-              ...state,
-              cellSpan: Number.isNaN(value) ? 1 : Math.max(1, value),
-            }));
-          }}
-        />
-      </GridField>
+      <GridNumberField
+        label="Cases entre les deux clics"
+        min={1}
+        value={state.cellSpan}
+        onChange={(value) =>
+          setState((state) => ({ ...state, cellSpan: Math.floor(value) }))
+        }
+      />
       <GridHint>
         Plus il y a de cases entre les deux clics, plus le réglage est précis.
         Maintenez <Kbd keys={["Alt"]} /> et glissez pour décaler la grille.
@@ -3463,38 +3395,28 @@ const GridConfigurator = (props: {
       </GridDetailsToggle>
       {showDetails ? (
         <GridDetails>
-          <GridField>
-            <span>Décalage X</span>
-            <GridNumberInput
-              type="number"
-              value={state.offsetX}
-              onChange={setNumber("offsetX")}
-            />
-          </GridField>
-          <GridField>
-            <span>Décalage Y</span>
-            <GridNumberInput
-              type="number"
-              value={state.offsetY}
-              onChange={setNumber("offsetY")}
-            />
-          </GridField>
-          <GridField>
-            <span>Largeur d'une case</span>
-            <GridNumberInput
-              type="number"
-              value={state.columnWidth}
-              onChange={setNumber("columnWidth")}
-            />
-          </GridField>
-          <GridField>
-            <span>Hauteur d'une case</span>
-            <GridNumberInput
-              type="number"
-              value={state.columnHeight}
-              onChange={setNumber("columnHeight")}
-            />
-          </GridField>
+          <GridNumberField
+            label="Décalage X"
+            value={state.offsetX}
+            onChange={setNumber("offsetX")}
+          />
+          <GridNumberField
+            label="Décalage Y"
+            value={state.offsetY}
+            onChange={setNumber("offsetY")}
+          />
+          <GridNumberField
+            label="Largeur d'une case"
+            min={MIN_CELL_SIZE}
+            value={state.columnWidth}
+            onChange={setNumber("columnWidth")}
+          />
+          <GridNumberField
+            label="Hauteur d'une case"
+            min={MIN_CELL_SIZE}
+            value={state.columnHeight}
+            onChange={setNumber("columnHeight")}
+          />
         </GridDetails>
       ) : null}
       <GridActions>
@@ -3520,15 +3442,41 @@ const GridConfigurator = (props: {
                   showGridToPlayers: map.showGridToPlayers,
                 },
               },
-            }).finally(() => {
-              props.onConfirm();
-            });
+            })
+              .then(props.onConfirm)
+              .catch(showError("La grille n'a pas été enregistrée."));
           }}
         >
           Enregistrer la grille
         </Button.Primary>
       </GridActions>
     </GridPanel>
+  );
+};
+
+/** Garde ce que l'on tape ; la grille ne suit que les valeurs possibles. */
+const GridNumberField = (props: {
+  label: string;
+  value: number;
+  min?: number;
+  onChange: (value: number) => void;
+}) => {
+  const [draft, setDraft] = React.useState<string | null>(null);
+  return (
+    <GridField>
+      <span>{props.label}</span>
+      <GridNumberInput
+        type="number"
+        min={props.min}
+        value={draft ?? props.value}
+        onChange={(ev) => {
+          setDraft(ev.target.value);
+          const value = parseFloat(ev.target.value);
+          if (value >= (props.min ?? -Infinity)) props.onChange(value);
+        }}
+        onBlur={() => setDraft(null)}
+      />
+    </GridField>
   );
 };
 

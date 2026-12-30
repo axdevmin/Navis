@@ -23,9 +23,15 @@ import {
 import { defaultFactionForTokenType } from "./dm-area/combat/combat-faction";
 import { mapContextMenuRendererMapTokenRemoveManyMutation } from "./__generated__/mapContextMenuRendererMapTokenRemoveManyMutation.graphql";
 import { mapContextMenuRendererCombatAddParticipantMutation } from "./__generated__/mapContextMenuRendererCombatAddParticipantMutation.graphql";
-import { mapContextMenuRendererMapTokenAddManyMutation } from "./__generated__/mapContextMenuRendererMapTokenAddManyMutation.graphql";
+import {
+  mapContextMenuRendererMapTokenAddManyMutation,
+  MapTokenAddManyTokenInput,
+} from "./__generated__/mapContextMenuRendererMapTokenAddManyMutation.graphql";
 import { mapContextMenuRendererUpdateManyMutation } from "./__generated__/mapContextMenuRendererUpdateManyMutation.graphql";
-import { mapContextMenuRenderer_MapFragment$key } from "./__generated__/mapContextMenuRenderer_MapFragment.graphql";
+import {
+  mapContextMenuRenderer_MapFragment,
+  mapContextMenuRenderer_MapFragment$key,
+} from "./__generated__/mapContextMenuRenderer_MapFragment.graphql";
 
 const MapContextMenuRendererUpdateManyMutation = graphql`
   mutation mapContextMenuRendererUpdateManyMutation(
@@ -98,6 +104,13 @@ const MapFragment = graphql`
       isAlive
       imageUrl
       conditions
+      lightType
+      lightRadius
+      visionRadius
+      visionMemory
+      hp
+      hpMax
+      showHpToPlayers
       tokenImage {
         id
       }
@@ -111,6 +124,43 @@ const MapFragment = graphql`
     }
   }
 `;
+
+type Token = mapContextMenuRenderer_MapFragment["tokens"][number];
+
+/** Le même token, à reposer tel qu'il était. */
+const toSameToken = (token: Token): MapTokenAddManyTokenInput => ({
+  x: token.x,
+  y: token.y,
+  color: token.color,
+  label: token.label,
+  radius: token.radius,
+  rotation: token.rotation,
+  isVisibleForPlayers: token.isVisibleForPlayers,
+  isMovableByPlayers: token.isMovableByPlayers,
+  isLocked: token.isLocked,
+  tokenType: token.tokenType as any,
+  isAlive: token.isAlive,
+  imageUrl: token.imageUrl,
+  tokenImageId: token.tokenImage?.id,
+  conditions: [...token.conditions],
+  lightType: token.lightType,
+  lightRadius: token.lightRadius,
+  visionRadius: token.visionRadius,
+  visionMemory: token.visionMemory,
+  hp: token.hp,
+  hpMax: token.hpMax,
+  showHpToPlayers: token.showHpToPlayers,
+});
+
+/** Un second exemplaire, posé à côté : en pleine forme et sans état. */
+const toCopy = (token: Token): MapTokenAddManyTokenInput => ({
+  ...toSameToken(token),
+  x: token.x + 15,
+  y: token.y + 15,
+  isAlive: true,
+  conditions: [],
+  hp: token.hpMax,
+});
 
 export const ContextMenuRenderer = (props: {
   map: mapContextMenuRenderer_MapFragment$key;
@@ -181,21 +231,7 @@ export const ContextMenuRenderer = (props: {
           variables: {
             input: {
               mapId: map.id,
-              tokens: removed.map((token) => ({
-                x: token.x,
-                y: token.y,
-                color: token.color,
-                label: token.label,
-                radius: token.radius,
-                rotation: token.rotation,
-                isVisibleForPlayers: token.isVisibleForPlayers,
-                isMovableByPlayers: token.isMovableByPlayers,
-                isLocked: token.isLocked,
-                tokenType: token.tokenType as any,
-                isAlive: token.isAlive,
-                imageUrl: token.imageUrl ?? undefined,
-                tokenImageId: token.tokenImage?.id ?? undefined,
-              })),
+              tokens: removed.map(toSameToken),
             },
           },
         });
@@ -224,30 +260,10 @@ export const ContextMenuRenderer = (props: {
     </MenuItemLoose>
   );
 
-  const duplicateToken = (tokenId: string, offsetX = 15, offsetY = 15) => {
-    const token = map.tokens.find((t) => t.id === tokenId);
-    if (!token) return;
+  const duplicateTokens = (tokens: ReadonlyArray<Token>) => {
+    if (tokens.length === 0) return;
     mapTokenAddMany({
-      variables: {
-        input: {
-          mapId: map.id,
-          tokens: [
-            {
-              x: token.x + offsetX,
-              y: token.y + offsetY,
-              color: token.color,
-              label: token.label,
-              radius: token.radius,
-              rotation: token.rotation,
-              isVisibleForPlayers: token.isVisibleForPlayers,
-              isMovableByPlayers: token.isMovableByPlayers,
-              isLocked: token.isLocked,
-              tokenType: token.tokenType as any,
-              imageUrl: token.imageUrl ?? undefined,
-            },
-          ],
-        },
-      },
+      variables: { input: { mapId: map.id, tokens: tokens.map(toCopy) } },
     });
   };
 
@@ -279,29 +295,8 @@ export const ContextMenuRenderer = (props: {
     });
   };
 
-  const duplicateSelection = () => {
-    const tokens = map.tokens.filter((t) => selectedItems.has(t.id));
-    mapTokenAddMany({
-      variables: {
-        input: {
-          mapId: map.id,
-          tokens: tokens.map((token) => ({
-            x: token.x + 15,
-            y: token.y + 15,
-            color: token.color,
-            label: token.label,
-            radius: token.radius,
-            rotation: token.rotation,
-            isVisibleForPlayers: token.isVisibleForPlayers,
-            isMovableByPlayers: token.isMovableByPlayers,
-            isLocked: token.isLocked,
-            tokenType: token.tokenType as any,
-            imageUrl: token.imageUrl ?? undefined,
-          })),
-        },
-      },
-    });
-  };
+  const duplicateSelection = () =>
+    duplicateTokens(map.tokens.filter((t) => selectedItems.has(t.id)));
 
   return (
     <BoxLoose
@@ -384,7 +379,7 @@ export const ContextMenuRenderer = (props: {
                   {mi(
                     "#f2f2f2",
                     "#1c1c1f",
-                    () => duplicateToken(state.target!.id),
+                    () => duplicateTokens(token ? [token] : []),
                     "Dupliquer"
                   )}
                   {hasMultiSelection &&

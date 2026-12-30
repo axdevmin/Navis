@@ -46,7 +46,6 @@ export default ({ roleMiddleware, outline, outlineSpace }: Dependencies) => {
     "/outline/search",
     roleMiddleware.dm,
     handle(async (req) => ({
-      isConfigured: outline.isConfigured,
       address: outline.address,
       results: outline.isConfigured
         ? await outline.search(String(req.query.query ?? ""))

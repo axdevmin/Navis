@@ -17,6 +17,7 @@ import type { Settings } from "../settings";
 import type { SessionRecordings } from "../session-recordings";
 import type { Sounds } from "../sounds";
 import type { GetMediaToken } from "../auth";
+import type { Integrations } from "./modules/integrations";
 
 export type PubSubConfig = MapPubSubConfig &
   UserPubSubConfig &
@@ -44,6 +45,7 @@ export type GraphQLContextType = {
   settings: Settings;
   sessionRecordings: SessionRecordings;
   sounds: Sounds;
+  integrations: Integrations;
 };
 
 /** À part de `index`, que tous les modules importeraient en boucle. */

@@ -9,9 +9,10 @@ import {
 } from "./brand/compass-gate";
 import * as Button from "./button";
 import { ds } from "./design-system";
+import { nameGameMaster, ofGameMaster } from "./game-master";
 import { buildTableUrl, buildUrl } from "./public-url";
 import { getCurrentTable } from "./table";
-import { AccessScreen, logIn } from "./table-access";
+import { AccessScreen, logIn, Pass } from "./table-access";
 
 const Form = styled.form`
   max-width: 380px;
@@ -47,31 +48,31 @@ const AccountName = styled.input`
   pointer-events: none;
 `;
 
-const COPY = {
+const getCopy = () => ({
   DM: {
-    label: "Mot de passe du MJ",
+    label: `Mot de passe ${ofGameMaster()}`,
     question: "Vous êtes joueur ?",
     link: "Aller à l'écran des joueurs",
     path: "",
   },
   PC: {
     label: "Mot de passe des joueurs",
-    question: "Vous êtes le MJ ?",
-    link: "Ouvrir l'écran du MJ",
+    question: `Vous êtes ${nameGameMaster()} ?`,
+    link: "Mener la partie",
     path: "/mj",
   },
-};
+});
 
 export const AuthenticationScreen: React.FC<{
   screen: AccessScreen;
-  onAuthenticate: (token: string) => void;
+  onAuthenticate: (pass: Pass) => void;
   /** Pourquoi on redemande le mot de passe. */
   notice?: string;
 }> = ({ screen, onAuthenticate, notice }) => {
   const [password, setPassword] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [isLoading, setIsLoading] = React.useState(false);
-  const copy = COPY[screen];
+  const copy = getCopy()[screen];
   const table = getCurrentTable();
   const name = table?.name ?? "Navis";
 
@@ -83,7 +84,7 @@ export const AuthenticationScreen: React.FC<{
     >
       <Subtitle>
         {screen === "DM"
-          ? "Écran du MJ"
+          ? `Écran ${ofGameMaster()}`
           : table?.gameMaster
           ? `Table menée par ${table.gameMaster}`
           : "Entrer à la table"}

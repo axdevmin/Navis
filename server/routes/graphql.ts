@@ -26,6 +26,7 @@ import { createMapImageUploadRegister } from "../map-lib";
 import type { Settings } from "../settings";
 import type { SessionRecordings } from "../session-recordings";
 import type { Sounds } from "../sounds";
+import type { Integrations } from "../graphql/modules/integrations";
 import type { GetMediaToken } from "../auth";
 
 type MaybePromise<T> = Promise<T> | T;
@@ -45,6 +46,7 @@ type Dependencies = {
   settings: Settings;
   sessionRecordings: SessionRecordings;
   sounds: Sounds;
+  integrations: Integrations;
   emitter: EventEmitter;
 };
 
@@ -60,6 +62,7 @@ export default ({
   settings,
   sessionRecordings,
   sounds,
+  integrations,
   emitter,
   roleMiddleware,
 }: Dependencies) => {
@@ -169,6 +172,7 @@ export default ({
         settings,
         sessionRecordings,
         sounds,
+        integrations,
       };
 
       return {

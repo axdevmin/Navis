@@ -1,3 +1,5 @@
+import type { PersistedStateModel } from "../hooks/use-persisted-state";
+
 /**
  * Comment le brouillard arrive chez les joueurs :
  *  - "direct" : chaque modification est envoyée aussitôt (si la carte est
@@ -6,6 +8,12 @@
  * Tokens visibles, météo, combat et dés sont toujours en direct.
  */
 export type SyncMode = "direct" | "manual";
+
+export const SYNC_MODE_KEY = "dmSyncMode";
+export const syncModeModel: PersistedStateModel<SyncMode> = {
+  encode: (value) => value,
+  decode: (value) => (value === "direct" ? "direct" : "manual"),
+};
 
 /** Les joueurs voient : cette carte, une autre, ou aucune. */
 export type ShownMap = "this" | "other" | "none";

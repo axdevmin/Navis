@@ -3,6 +3,8 @@ import graphql from "babel-plugin-relay/macro";
 import { useFragment, useMutation } from "relay-hooks";
 import styled from "@emotion/styled/macro";
 import { useToast } from "@chakra-ui/react";
+import { ofGameMaster } from "../game-master";
+import { goToTables } from "../table-exits";
 import { ds } from "../design-system";
 import { controlBase, floatingSurface } from "../ui";
 import { buildTableUrl } from "../public-url";
@@ -592,12 +594,16 @@ export const PlayerHud = (props: {
                 window.location.href = buildTableUrl("/mj");
               })}
             >
-              <Icon.Shield boxSize="16px" />
-              Écran du MJ
+              <Icon.Crown boxSize="16px" />
+              Écran {ofGameMaster()}
+            </MenuItem>
+            <MenuItem role="menuitem" onClick={menuAction(goToTables)}>
+              <Icon.Compass boxSize="16px" />
+              Changer de table
             </MenuItem>
             <MenuItem role="menuitem" onClick={menuAction(props.onLogout)}>
               <Icon.LogOut boxSize="16px" />
-              Quitter la table
+              Se déconnecter
             </MenuItem>
           </Popup>
         ) : null}

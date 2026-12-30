@@ -75,6 +75,9 @@ En développement (npm run dev), ouvrez plutôt http://localhost:4000`);
   console.log(`\n-------------------\n`);
 };
 
+/** Docker attend dix secondes, puis coupe tout : mieux vaut finir avant. */
+const MAX_SHUTDOWN_MS = 8000;
+
 const start = async () => {
   const { httpServer, close, registry } = await bootstrapServer(env);
 
@@ -110,13 +113,22 @@ start().then(
   ({ registry, stop }) => {
     logAddresses(registry);
     const shutdownHandler = once(() => {
-      console.log("Shutting down");
-      stop().catch((err) => {
-        console.error(err);
-        process.exitCode = 1;
-      });
+      console.log("Navis s'arrête…");
+      setTimeout(() => {
+        console.error("Arrêt forcé : une tâche ne se termine pas.");
+        process.exit(1);
+      }, MAX_SHUTDOWN_MS).unref();
+      stop().then(
+        () => process.exit(0),
+        (err) => {
+          console.error(err);
+          process.exit(1);
+        }
+      );
     });
     process.on("SIGINT", shutdownHandler);
+    // `docker stop`, et donc chaque mise en ligne
+    process.on("SIGTERM", shutdownHandler);
   },
   (err) => {
     console.error(err);

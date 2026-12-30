@@ -24,7 +24,8 @@ import { AuthenticatedAppShell } from "../authenticated-app-shell";
 import { AccessTokenProvider } from "../hooks/use-access-token";
 import { usePersistedState } from "../hooks/use-persisted-state";
 import { getTableKey } from "../table";
-import { TableAccess, useTableAccess } from "../table-access";
+import { Pass, TableAccess, useTableAccess } from "../table-access";
+import { TableExits } from "../table-exits";
 import { DmMap, SendLiveMapResult } from "./dm-map";
 import { Socket } from "socket.io-client";
 import { MapTokenEntity } from "../map-typings";
@@ -48,6 +49,7 @@ import { useTokenImageUpload } from "./token-image-upload";
 import { dmAreaTokenAddManyMutation } from "./__generated__/dmAreaTokenAddManyMutation.graphql";
 import { dmArea_MapQuery } from "./__generated__/dmArea_MapQuery.graphql";
 import { ErrorBoundary } from "../error-boundary";
+import { ProjectedVision } from "./projected-vision";
 
 const useLoadedMapId = () =>
   usePersistedState<string | null>(getTableKey("loadedMapId"), {
@@ -186,7 +188,12 @@ const Content = ({
 
   const sendLiveMapTaskRef = React.useRef<null | ISendRequestTask>(null);
   const sendLiveMap = React.useCallback(
-    async (canvas: HTMLCanvasElement): Promise<SendLiveMapResult> => {
+    async (
+      canvas: HTMLCanvasElement,
+      // le brouillard d'une carte que les joueurs ne voient plus ne doit pas
+      // la leur remontrer
+      { onlyIfProjected } = { onlyIfProjected: false }
+    ): Promise<SendLiveMapResult> => {
       const loadedMapId = dmAreaResponse.data?.map?.id;
 
       if (!loadedMapId) {
@@ -208,7 +215,9 @@ const Content = ({
       );
 
       const task = sendRequest({
-        url: buildApiUrl(`/map/${loadedMapId}/send`),
+        url: buildApiUrl(
+          `/map/${loadedMapId}/send${onlyIfProjected ? "?onlyIfProjected" : ""}`
+        ),
         method: "POST",
         body: formData,
         headers: {
@@ -305,10 +314,20 @@ const Content = ({
   );
   const [cropperNode, selectFile] = useTokenImageUpload();
   const relayEnvironment = useRelayEnvironment();
+  const projectedMapId = dmAreaResponse.data?.activeMap?.id ?? null;
 
   return (
     <ErrorBoundary>
       <FetchContext.Provider value={localFetch}>
+        {/* jamais en même temps que la carte ouverte : deux requêtes sur la
+            même carte lui donneraient un instant des tokens incomplets */}
+        {projectedMapId !== null &&
+        dmAreaResponse.data?.map?.id !== projectedMapId &&
+        loadedMapId !== projectedMapId ? (
+          <ErrorBoundary key={projectedMapId} fallback={null}>
+            <ProjectedVision mapId={projectedMapId} />
+          </ErrorBoundary>
+        ) : null}
         {!dmAreaResponse.data && !dmAreaResponse.error ? (
           <SplashScreen />
         ) : !dmAreaResponse.data?.map ? (
@@ -339,6 +358,7 @@ const Content = ({
             }}
             setLoadedMapId={loadMap}
             onLaunched={onLaunched}
+            onLogout={onLogout}
           />
         ) : null}
         {dmAreaResponse.error ? (
@@ -347,6 +367,7 @@ const Content = ({
               Erreur de chargement
             </HeadingLoose>
             <TextLoose>{dmAreaResponse.error.message}</TextLoose>
+            <TableExits onLogout={onLogout} />
           </CenterLoose>
         ) : null}
         {dmAreaResponse.data?.map != null ? (
@@ -625,7 +646,7 @@ const DmAreaRenderer = ({
 
 /** Le mot de passe du MJ a changé pendant que cet écran était ouvert. */
 const ExpiredScreen = (props: {
-  onAuthenticate: (token: string) => void;
+  onAuthenticate: (pass: Pass) => void;
 }): React.ReactElement => {
   const { phase } = useSessionRecorder();
   return (

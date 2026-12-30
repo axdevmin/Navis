@@ -13,13 +13,30 @@ import {
   gatherGroups,
   isSameTurn,
   numberNames,
+  placeByInitiative,
   sortByInitiative,
   tickTimers,
 } from "./combat-turns";
 import { MediaType, getMediaTypeFromExtension } from "./media-types";
 import { toStoredImageUrl } from "./stored-image-url";
+import { replaceFile, toJson, writeFileSafely } from "./write-file";
 
 const isDirectory = (source: string) => fs.lstatSync(source).isDirectory();
+
+const isObject = (value: unknown): value is { [key: string]: unknown } =>
+  typeof value === "object" && value !== null;
+
+/** Au-delà, ce n'est plus un endroit de la carte. */
+const MAX_COORDINATE = 1e6;
+
+/** Une position qui n'est pas un nombre rend la carte illisible pour tous. */
+const sanitizeCoordinate = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value)
+    ? Math.min(MAX_COORDINATE, Math.max(-MAX_COORDINATE, value))
+    : undefined;
+
+const sanitizeNumber = (value: unknown): number | undefined =>
+  typeof value === "number" && Number.isFinite(value) ? value : undefined;
 
 const prepareToken = (token: { [key: string]: unknown }) => {
   if (typeof token.type !== "string") {
@@ -37,9 +54,10 @@ const prepareToken = (token: { [key: string]: unknown }) => {
   if (token.isMovableByPlayers === undefined) {
     token.isMovableByPlayers = true;
   }
-  if (token.rotation === undefined) {
-    token.rotation = 0;
-  }
+  token.x = sanitizeCoordinate(token.x) ?? 0;
+  token.y = sanitizeCoordinate(token.y) ?? 0;
+  token.radius = sanitizeNumber(token.radius) ?? 25;
+  token.rotation = sanitizeNumber(token.rotation) ?? 0;
   if (token.reference === undefined) {
     token.reference = null;
   }
@@ -209,9 +227,13 @@ export type MapTokenEntity = {
   showHpToPlayers: boolean;
 } & HitPoints;
 
-const prepareGrid = (
+/** En dessous, en pixels, la dessiner figerait l'écran de toute la table. */
+const MIN_CELL_SIZE = 2;
+
+/** null : pas de grille, ou une grille impossible à dessiner. */
+export const prepareGrid = (
   grid: null | undefined | { [key: string]: unknown },
-  gridColor: string | null | undefined
+  gridColor?: string | null
 ): MapGridEntity | null => {
   if (!grid) {
     return null;
@@ -222,13 +244,16 @@ const prepareGrid = (
   const _offsetY = grid?.offsetY ?? grid?.y;
   const _columnWidth = grid?.columnWidth ?? grid?.sideLength;
   const _columnHeight = grid?.columnHeight ?? grid?.sideLength;
+  const columnWidth = sanitizeNumber(_columnWidth) ?? 10;
+  const columnHeight = sanitizeNumber(_columnHeight) ?? 10;
+  if (columnWidth < MIN_CELL_SIZE || columnHeight < MIN_CELL_SIZE) return null;
 
   return {
     color: typeof _gridColor === "string" ? _gridColor : "red",
-    offsetX: typeof _offsetX === "number" ? _offsetX : 0,
-    offsetY: typeof _offsetY === "number" ? _offsetY : 0,
-    columnWidth: typeof _columnWidth === "number" ? _columnWidth : 10,
-    columnHeight: typeof _columnHeight === "number" ? _columnHeight : 10,
+    offsetX: sanitizeCoordinate(_offsetX) ?? 0,
+    offsetY: sanitizeCoordinate(_offsetY) ?? 0,
+    columnWidth,
+    columnHeight,
   };
 };
 
@@ -1026,10 +1051,9 @@ export class Maps {
   private async _syncHeroes(names: ReadonlyArray<string>) {
     if (names.length === 0) return;
     await this._processTask("heroes", () =>
-      fs.writeJson(
+      writeFileSafely(
         path.join(this._mapsDirectoryPath, HEROES_FILE),
-        Object.fromEntries(this._heroes),
-        { spaces: 2 }
+        toJson(Object.fromEntries(this._heroes))
       )
     );
     for (const map of [...this._maps]) {
@@ -1099,9 +1123,10 @@ export class Maps {
     } else {
       await fs.remove(fogPath);
     }
-    await fs.writeJson(path.join(folder, PREPARATION_FILE), preparation, {
-      spaces: 2,
-    });
+    await writeFileSafely(
+      path.join(folder, PREPARATION_FILE),
+      toJson(preparation)
+    );
     return { preparedAt: Date.now() };
   }
 
@@ -1179,6 +1204,15 @@ export class Maps {
     return path.join(this._mapsDirectoryPath, mapId);
   }
 
+  private async _copyFile(from: string, to: string) {
+    await fs.copy(from, `${to}.tmp`);
+    await fs.rename(`${to}.tmp`, to);
+  }
+
+  private _getSettingsPath(mapId: string) {
+    return path.join(this._buildMapFolderPath(mapId), "settings.json");
+  }
+
   _loadMaps() {
     const mapDirectories = fs
       .readdirSync(this._mapsDirectoryPath)
@@ -1189,86 +1223,88 @@ export class Maps {
     const maps: Array<MapEntity> = [];
 
     for (const directory of mapDirectories) {
-      let rawMap: LegacyMapEntity | MapEntity;
       try {
-        const rawConfig = fs.readFileSync(
-          path.join(directory, "settings.json"),
-          "utf-8"
-        );
-        rawMap = JSON.parse(rawConfig) as LegacyMapEntity | MapEntity;
+        maps.push(this._loadMap(directory));
       } catch (err) {
-        // A single corrupt or incomplete map folder must not prevent the
-        // server from starting.
+        // une carte abîmée ne doit pas empêcher Navis de démarrer ; son
+        // dossier reste en place
         console.error(
-          `[maps] Skipping invalid map folder '${directory}':`,
+          `[maps] Carte illisible, laissée de côté : ${directory}`,
           err
         );
-        continue;
       }
-      const map: MapEntity = {
-        id: rawMap.id,
-        title: rawMap.title,
-        description:
-          "description" in rawMap ? (rawMap.description as string) ?? "" : "",
-        mapPath: rawMap.mapPath,
-        fogProgressPath: rawMap.fogProgressPath ?? null,
-        fogLivePath: rawMap.fogLivePath ?? null,
-        showGrid: rawMap.showGrid ?? false,
-        showGridToPlayers: rawMap.showGridToPlayers ?? false,
-        grid: prepareGrid(
-          rawMap.grid,
-          "gridColor" in rawMap ? rawMap.gridColor : null
-        ),
-        tokens: "tokens" in rawMap ? rawMap.tokens.map(prepareToken) : [],
-        fogProgressRevision:
-          "fogProgressRevision" in rawMap
-            ? rawMap.fogProgressRevision
-            : randomUUID(),
-        fogLiveRevision:
-          "fogLiveRevision" in rawMap ? rawMap.fogLiveRevision : randomUUID(),
-        isFogSent:
-          "isFogSent" in rawMap && typeof rawMap.isFogSent === "boolean"
-            ? rawMap.isFogSent
-            : isSameFog(
-                directory,
-                rawMap.fogProgressPath ?? null,
-                rawMap.fogLivePath ?? null
-              ),
-        mediaType:
-          "mediaType" in rawMap && rawMap.mediaType
-            ? rawMap.mediaType
-            : "image",
-        weatherSettings:
-          "weatherSettings" in rawMap && rawMap.weatherSettings
-            ? normalizeWeatherSettings(
-                rawMap.weatherSettings as Partial<WeatherSettings>
-              )
-            : normalizeWeatherSettings(null),
-        rooms: prepareRooms("rooms" in rawMap ? rawMap.rooms : null),
-        effects: prepareEffects("effects" in rawMap ? rawMap.effects : null),
-        folder:
-          "folder" in rawMap && typeof rawMap.folder === "string"
-            ? rawMap.folder
-            : null,
-        combat: prepareCombat(
-          "combat" in rawMap
-            ? (rawMap.combat as { [key: string]: unknown })
-            : null
-        ),
-        preparedAt:
-          "preparedAt" in rawMap && typeof rawMap.preparedAt === "number"
-            ? rawMap.preparedAt
-            : null,
-        resetRevision:
-          "resetRevision" in rawMap && typeof rawMap.resetRevision === "number"
-            ? rawMap.resetRevision
-            : 0,
-      };
-
-      maps.push(map);
     }
 
     return maps;
+  }
+
+  private _loadMap(directory: string): MapEntity {
+    const rawMap: LegacyMapEntity | MapEntity = JSON.parse(
+      fs.readFileSync(path.join(directory, "settings.json"), "utf-8")
+    );
+    if (typeof rawMap?.id !== "string" || typeof rawMap.mapPath !== "string") {
+      throw new Error("Ce ne sont pas les réglages d'une carte.");
+    }
+    return {
+      id: rawMap.id,
+      title: rawMap.title,
+      description:
+        "description" in rawMap ? (rawMap.description as string) ?? "" : "",
+      mapPath: rawMap.mapPath,
+      fogProgressPath: rawMap.fogProgressPath ?? null,
+      fogLivePath: rawMap.fogLivePath ?? null,
+      showGrid: rawMap.showGrid ?? false,
+      showGridToPlayers: rawMap.showGridToPlayers ?? false,
+      grid: prepareGrid(
+        rawMap.grid,
+        "gridColor" in rawMap ? rawMap.gridColor : null
+      ),
+      tokens:
+        "tokens" in rawMap && Array.isArray(rawMap.tokens)
+          ? rawMap.tokens.filter(isObject).map(prepareToken)
+          : [],
+      fogProgressRevision:
+        "fogProgressRevision" in rawMap
+          ? rawMap.fogProgressRevision
+          : randomUUID(),
+      fogLiveRevision:
+        "fogLiveRevision" in rawMap ? rawMap.fogLiveRevision : randomUUID(),
+      isFogSent:
+        "isFogSent" in rawMap && typeof rawMap.isFogSent === "boolean"
+          ? rawMap.isFogSent
+          : isSameFog(
+              directory,
+              rawMap.fogProgressPath ?? null,
+              rawMap.fogLivePath ?? null
+            ),
+      mediaType:
+        "mediaType" in rawMap && rawMap.mediaType ? rawMap.mediaType : "image",
+      weatherSettings:
+        "weatherSettings" in rawMap && rawMap.weatherSettings
+          ? normalizeWeatherSettings(
+              rawMap.weatherSettings as Partial<WeatherSettings>
+            )
+          : normalizeWeatherSettings(null),
+      rooms: prepareRooms("rooms" in rawMap ? rawMap.rooms : null),
+      effects: prepareEffects("effects" in rawMap ? rawMap.effects : null),
+      folder:
+        "folder" in rawMap && typeof rawMap.folder === "string"
+          ? rawMap.folder
+          : null,
+      combat: prepareCombat(
+        "combat" in rawMap
+          ? (rawMap.combat as { [key: string]: unknown })
+          : null
+      ),
+      preparedAt:
+        "preparedAt" in rawMap && typeof rawMap.preparedAt === "number"
+          ? rawMap.preparedAt
+          : null,
+      resetRevision:
+        "resetRevision" in rawMap && typeof rawMap.resetRevision === "number"
+          ? rawMap.resetRevision
+          : 0,
+    };
   }
 
   getBasePath(map: { id: string }) {
@@ -1327,10 +1363,7 @@ export class Maps {
       };
 
       await fs.move(filePath, path.join(this._buildMapFolderPath(id), mapPath));
-      await fs.writeFile(
-        path.join(this._mapsDirectoryPath, id, "settings.json"),
-        JSON.stringify(map, undefined, 2)
-      );
+      await writeFileSafely(this._getSettingsPath(id), toJson(map));
 
       this._maps.push(map);
 
@@ -1374,10 +1407,7 @@ export class Maps {
         resetRevision: 0,
       };
 
-      await fs.writeFile(
-        path.join(this._mapsDirectoryPath, id, "settings.json"),
-        JSON.stringify(map, undefined, 2)
-      );
+      await writeFileSafely(this._getSettingsPath(id), toJson(map));
 
       this._maps.push(map);
       return map;
@@ -1387,10 +1417,7 @@ export class Maps {
   async _updateMapSettings(map: MapEntity, data: Partial<MapEntity>) {
     Object.assign(map, data);
 
-    await fs.writeFile(
-      path.join(this._buildMapFolderPath(map.id), "settings.json"),
-      JSON.stringify(map, undefined, 2)
-    );
+    await writeFileSafely(this._getSettingsPath(map.id), toJson(map));
 
     return map;
   }
@@ -1412,24 +1439,16 @@ export class Maps {
         throw new Error(`Map with id "${id}" not found.`);
       }
 
-      const mapFolderPath = this._buildMapFolderPath(map.id);
-
-      if (map.fogProgressPath) {
-        await fs.remove(path.join(mapFolderPath, map.fogProgressPath));
-      }
-
-      const newMapData = {
-        fogProgressPath: "fog.progress.png",
+      const fogProgressPath = "fog.progress.png";
+      await replaceFile(
+        filePath,
+        path.join(this._buildMapFolderPath(map.id), fogProgressPath)
+      );
+      return await this._updateMapSettings(map, {
+        fogProgressPath,
         fogProgressRevision: randomUUID(),
         isFogSent: false,
-      };
-
-      const fileDestination = path.join(
-        mapFolderPath,
-        newMapData.fogProgressPath
-      );
-      await fs.move(filePath, fileDestination);
-      return await this._updateMapSettings(map, newMapData);
+      });
     });
   }
 
@@ -1452,7 +1471,7 @@ export class Maps {
         });
         return await this._keepPreparation(map, isFirstTime);
       }
-      await fs.copy(path.join(folder, map.fogProgressPath), livePath);
+      await this._copyFile(path.join(folder, map.fogProgressPath), livePath);
       await this._updateMapSettings(map, {
         fogLivePath: "fog.live.png",
         fogLiveRevision: randomUUID(),
@@ -1477,28 +1496,13 @@ export class Maps {
         isFogSent: true,
       };
 
-      if (map.fogProgressPath) {
-        await fs.remove(
-          path.join(this._buildMapFolderPath(map.id), map.fogProgressPath)
-        );
-      }
-      if (map.fogLivePath) {
-        await fs.remove(
-          path.join(this._buildMapFolderPath(map.id), map.fogLivePath)
-        );
-      }
-
-      const livePath = path.join(
-        this._mapsDirectoryPath,
-        id,
-        newMapData.fogLivePath
+      const folder = this._buildMapFolderPath(map.id);
+      const progressPath = path.join(folder, newMapData.fogProgressPath);
+      await replaceFile(filePath, progressPath);
+      await this._copyFile(
+        progressPath,
+        path.join(folder, newMapData.fogLivePath)
       );
-      // prettier-ignore
-      const progressPath = path.join(this._buildMapFolderPath(map.id), newMapData.fogProgressPath);
-
-      await fs.copyFile(filePath, livePath);
-      await fs.move(filePath, progressPath);
-
       await this._updateMapSettings(map, newMapData);
 
       return await this._keepPreparation(map, isFirstTime);
@@ -1517,18 +1521,12 @@ export class Maps {
       if (!map) {
         throw new Error(`Map with id "${id}" not found.`);
       }
-      // The old media file lives inside the map folder ("mapPath" is
-      // relative to it). For "video-url" maps "mapPath" is an external URL:
-      // there is nothing to delete on disk.
-      if (map.mapPath && map.mediaType !== "video-url") {
-        await fs.remove(
-          path.join(this._buildMapFolderPath(map.id), map.mapPath)
-        );
-      }
+      const folder = this._buildMapFolderPath(map.id);
+      // une carte YouTube n'a pas de fichier : `mapPath` est son adresse
+      const previous = map.mediaType === "video-url" ? null : map.mapPath;
 
       const fileName = `map${fileExtension ? `.${fileExtension}` : ``}`;
-      const destination = path.join(this._buildMapFolderPath(map.id), fileName);
-      await fs.move(filePath, destination, { overwrite: true });
+      await replaceFile(filePath, path.join(folder, fileName));
 
       const mediaType = fileExtension
         ? getMediaTypeFromExtension(fileExtension) ?? "image"
@@ -1538,6 +1536,9 @@ export class Maps {
         mapPath: fileName,
         mediaType,
       });
+      if (previous && previous !== fileName) {
+        await fs.remove(path.join(folder, previous));
+      }
       return result;
     });
   }
@@ -1561,8 +1562,12 @@ export class Maps {
       imageUrl?: string | null;
       lightType?: string | null;
       lightRadius?: number | null;
+      visionRadius?: number | null;
+      visionMemory?: boolean | null;
+      conditions?: ReadonlyArray<string> | null;
       hp?: number | null;
       hpMax?: number | null;
+      showHpToPlayers?: boolean | null;
       /** Autant d'exemplaires numérotés, posés côte à côte. */
       copies?: number | null;
     }>
@@ -1615,13 +1620,13 @@ export class Maps {
             tokenType: props.tokenType ?? "marker",
             isAlive: props.isAlive ?? true,
             imageUrl: props.imageUrl ? toStoredImageUrl(props.imageUrl) : null,
-            conditions: [],
+            conditions: sanitizeConditions(props.conditions) ?? [],
             lightType: sanitizeLightType(props.lightType),
             lightRadius: sanitizeLightRadius(props.lightRadius) ?? 4,
-            visionRadius: 0,
-            visionMemory: true,
+            visionRadius: sanitizeVisionRadius(props.visionRadius) ?? 0,
+            visionMemory: props.visionMemory ?? true,
             ...applyHitPoints(NO_HIT_POINTS, props),
-            showHpToPlayers: false,
+            showHpToPlayers: props.showHpToPlayers ?? false,
           };
 
           newTokens.push(token);
@@ -1755,15 +1760,9 @@ export class Maps {
         if (description !== undefined) {
           token.description = description;
         }
-        if (x !== undefined) {
-          token.x = x;
-        }
-        if (y !== undefined) {
-          token.y = y;
-        }
-        if (radius !== undefined) {
-          token.radius = radius;
-        }
+        token.x = sanitizeCoordinate(x) ?? token.x;
+        token.y = sanitizeCoordinate(y) ?? token.y;
+        token.radius = sanitizeNumber(radius) ?? token.radius;
         if (color !== undefined) {
           token.color = color;
         }
@@ -1789,9 +1788,7 @@ export class Maps {
         if (tokenImageId !== undefined) {
           token.tokenImageId = tokenImageId;
         }
-        if (rotation !== undefined) {
-          token.rotation = rotation;
-        }
+        token.rotation = sanitizeNumber(rotation) ?? token.rotation;
         if (tokenType !== undefined) {
           token.tokenType = tokenType;
         }
@@ -2147,13 +2144,14 @@ export class Maps {
       return await this._updateMapSettings(map, {
         combat: startIfReady({
           ...map.combat,
-          participants: sortByInitiative(
+          participants: placeByInitiative(
             map.combat.participants.map((participant) =>
               participant.id === participantId &&
               participant.isInitiativePending
                 ? { ...participant, initiative, isInitiativePending: false }
                 : participant
-            )
+            ),
+            participantId
           ),
         }),
       });
@@ -2543,9 +2541,14 @@ export class Maps {
           showHpToPlayers,
         };
       });
-      // une initiative saisie (dés lancés sur la table) replace dans l'ordre
-      if (patch.initiative !== undefined) {
-        participants = sortByInitiative(participants);
+      // une initiative saisie (dés lancés sur la table) replace dans l'ordre ;
+      // la même, retapée, ne change rien
+      if (
+        patch.initiative !== undefined &&
+        (target.isInitiativePending ||
+          Math.round(patch.initiative) !== target.initiative)
+      ) {
+        participants = placeByInitiative(participants, participantId);
       }
       if (patch.leaveGroup) participants = gatherGroups(participants);
 

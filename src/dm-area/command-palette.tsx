@@ -11,6 +11,7 @@ import { ErrorBoundary } from "../error-boundary";
 import { getFactionMeta } from "./combat/combat-faction";
 import { useSelectToken } from "../shared-token-state";
 import { useErrorToast } from "../hooks/use-error-toast";
+import { useIntegrations } from "../hooks/use-integrations";
 import { useSplashShareImageAction } from "../hooks/use-splash-share-image-action";
 import { FetchContext } from "./fetch-context";
 import { getLibraryTokenType } from "./library/library-character-drag-type";
@@ -235,8 +236,11 @@ const Palette = (props: Props): React.ReactElement => {
     { needle: remoteQuery },
     { skip: !hasRemoteQuery }
   );
+  const { hasWiki } = useIntegrations();
   const wiki = useWiki<WikiSearch>(
-    hasRemoteQuery ? `/search?query=${encodeURIComponent(remoteQuery)}` : null,
+    hasRemoteQuery && hasWiki
+      ? `/search?query=${encodeURIComponent(remoteQuery)}`
+      : null,
     { isValid: isWikiSearch }
   );
   const images = useImageSearch(hasRemoteQuery ? remoteQuery : null);
@@ -422,7 +426,7 @@ const Palette = (props: Props): React.ReactElement => {
     trimmedQuery !== remoteQuery ||
     (hasRemoteQuery &&
       ((!mapsResponse.data && !mapsResponse.error) ||
-        wiki.status === "loading"));
+        (hasWiki && wiki.status === "loading")));
 
   let lastGroup: string | null = null;
 

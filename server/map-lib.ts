@@ -12,7 +12,7 @@ import type {
   WeatherSettings,
   MapRoom,
 } from "./maps";
-import { isPlayedBy, normalizeWeatherSettings } from "./maps";
+import { isPlayedBy, normalizeWeatherSettings, prepareGrid } from "./maps";
 import type { UserRecord } from "./user";
 import { MapEffect, prepareEffects } from "./map-effects";
 import { listMapFolders, selectMaps, toMapFolder } from "./map-folders";
@@ -20,7 +20,10 @@ import * as auth from "./auth";
 import type { Settings } from "./settings";
 import { onMapProjected } from "./sessions";
 import type { Sounds } from "./sounds";
-import { invalidateResourcesRT } from "./live-query-store";
+import {
+  invalidateResourcesRT,
+  LiveQueryStoreDependency,
+} from "./live-query-store";
 import { assignInitiative, rollForCombat, rollInitiative } from "./combat-lib";
 import {
   MediaType,
@@ -109,8 +112,12 @@ export const addManyMapToken = (params: {
     tokenImageId?: null | string;
     lightType?: string | null;
     lightRadius?: number | null;
+    visionRadius?: number | null;
+    visionMemory?: boolean | null;
+    conditions?: ReadonlyArray<string> | null;
     hp?: number | null;
     hpMax?: number | null;
+    showHpToPlayers?: boolean | null;
     copies?: number | null;
   }>;
 }) =>
@@ -338,9 +345,32 @@ export const mapCreateFromUrl = (params: {
 export const mapDelete = (params: { mapId: string }) =>
   pipe(
     auth.requireAdmin(),
-    RT.chainW(() => RT.ask<MapsDependency>()),
-    RT.chain((deps) => () => () => deps.maps.deleteMap(params.mapId)),
-    RT.chainW(() => invalidateResourcesRT(["Query.mapFolders"]))
+    RT.chainW(() =>
+      RT.ask<
+        MapsDependency &
+          SettingsDependency &
+          SoundsDependency &
+          LiveQueryStoreDependency
+      >()
+    ),
+    RT.chainW((deps) => () => async () => {
+      const { settings } = deps;
+      // d'abord retirée des écrans : ils n'en demanderont plus les images
+      if (settings.get("currentMapId") === params.mapId) {
+        settings.set("currentMapId", null);
+        deps.sounds.followMap(null, params.mapId);
+        await deps.liveQueryStore.invalidate("Query.activeMap");
+      }
+      await deps.maps.deleteMap(params.mapId);
+      deps.sounds.forgetMap(params.mapId);
+      settings.set(
+        "sessionSceneIds",
+        settings.get("sessionSceneIds").filter((id) => id !== params.mapId)
+      );
+    }),
+    RT.chainW(() =>
+      invalidateResourcesRT(["Query.mapFolders", "Query.sessionScenes"])
+    )
   );
 
 export type MapUpdateTitleResult = {
@@ -435,7 +465,7 @@ export const mapUpdateGrid = (params: {
     RT.chain(
       (deps) => () => () =>
         deps.maps.updateMapSettings(params.mapId, {
-          grid: params.grid ? params.grid : null,
+          grid: prepareGrid(params.grid),
           showGrid: params.showGrid,
           showGridToPlayers: params.showGridToPlayers,
         })
@@ -467,17 +497,6 @@ export const getMapById = (params: { mapId: string }) =>
     auth.requireAdmin(),
     RT.chainW(() => RT.ask<MapsDependency>()),
     RT.chain((deps) => () => async () => deps.maps.get(params.mapId))
-  );
-
-export const setActiveMap = (params: { activeMapId: string }) =>
-  pipe(
-    auth.requireAdmin(),
-    RT.chainW(() => RT.ask<SettingsDependency>()),
-    RT.chain(
-      (deps) => () => async () =>
-        deps.settings.set("currentMapId", params.activeMapId)
-    ),
-    RT.map(() => true)
   );
 
 export type MapUpdateRoomsResult = {

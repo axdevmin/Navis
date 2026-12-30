@@ -317,6 +317,7 @@ const PlayerMap = (props: {
           map={currentMap.data?.activeMap ?? null}
           controlRef={controlRef}
           onLeave={props.onLeave}
+          onLogout={props.onLogout}
         />
       ) : (
         <PlayerHud
@@ -364,6 +365,7 @@ const AuthenticatedContent: React.FC<{
                 submitLabel="Rejoindre la table"
                 cancelLabel="Retour"
                 onCancel={() => props.onLeave?.()}
+                onLogout={props.onLogout}
                 onJoin={(answer) => {
                   const id =
                     userSession.getUser()?.id ?? userSession.createUserId();
@@ -429,9 +431,16 @@ export const PlayerArea: React.FC<{
     return <AuthenticationScreen screen="PC" onAuthenticate={access.enter} />;
   }
 
+  const logOut = () => {
+    setViewMode(null);
+    leave();
+  };
+
   if (viewMode === null) {
     return (
       <WelcomeScreen
+        isGameMaster={access.isGameMaster}
+        onLogout={logOut}
         onChoose={(nextMode) => {
           setHasJustChosen(true);
           setViewMode(nextMode);
@@ -453,10 +462,7 @@ export const PlayerArea: React.FC<{
         (hasJustChosen || userSession.getUser() === null)
       }
       onLeave={props.isMapOnly ? null : () => setViewMode(null)}
-      onLogout={() => {
-        setViewMode(null);
-        leave();
-      }}
+      onLogout={logOut}
     />
   );
 };

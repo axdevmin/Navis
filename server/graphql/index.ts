@@ -10,6 +10,7 @@ import * as TokenImageModule from "./modules/token-image";
 import * as MapModule from "./modules/map";
 import * as SessionModule from "./modules/session";
 import * as SoundModule from "./modules/sound";
+import * as IntegrationsModule from "./modules/integrations";
 import * as LibraryCharacterModule from "./modules/library-character";
 import { pipe } from "fp-ts/lib/function";
 import * as E from "fp-ts/lib/Either";
@@ -55,6 +56,7 @@ const Query = t.queryType({
     ...MapModule.queryFields,
     ...SessionModule.queryFields,
     ...SoundModule.queryFields,
+    ...IntegrationsModule.queryFields,
     ...LibraryCharacterModule.queryFields,
     nodeField,
   ],

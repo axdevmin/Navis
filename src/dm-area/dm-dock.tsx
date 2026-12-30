@@ -12,6 +12,7 @@ import { ImageShelf } from "./library/image-shelf";
 import { CombatTracker } from "./combat/combat-tracker";
 import { MapNotesPanel } from "./map-notes";
 import { SessionNotes } from "./session/session-notes";
+import { useIntegrations } from "../hooks/use-integrations";
 import { usePersistedState } from "../hooks/use-persisted-state";
 import { PanelBoundary } from "./panel-boundary";
 import { TokenPanel } from "./token-panel";
@@ -275,11 +276,16 @@ const Notebook = (props: {
   getDropPoint: () => [number, number];
   close: () => void;
 }) => {
-  const { shelf, setShelf, wiki } = props.notebook;
+  const { setShelf, wiki } = props.notebook;
+  const { hasWiki } = useIntegrations();
+  const shelves = SHELVES.filter(({ id }) => id !== "wiki" || hasWiki);
+  // le wiki a pu être retiré pendant qu'on le lisait
+  const shelf =
+    shelves.find(({ id }) => id === props.notebook.shelf)?.id ?? "map";
   return (
     <NotebookContainer>
       <Shelves role="radiogroup" aria-label="Pages du carnet">
-        {SHELVES.map(({ id, label }) => (
+        {shelves.map(({ id, label }) => (
           <ShelfButton
             key={id}
             type="button"

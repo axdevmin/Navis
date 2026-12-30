@@ -238,6 +238,21 @@ module.exports = ({ roleMiddleware, maps, settings, sounds, emitter }) => {
       if (writeStream === null) return;
 
       const proceed = () => {
+        // Le brouillard suit la carte projetée. Si le MJ en a projeté une autre
+        // pendant l'envoi, la remontrer aux joueurs serait une surprise.
+        if (
+          req.query.onlyIfProjected !== undefined &&
+          settings.get("currentMapId") !== req.params.id
+        ) {
+          maps
+            .updateFogProgressImage(req.params.id, tmpFile)
+            .then((map) => {
+              emitter.emit("invalidate", `Map:${map.id}`);
+              res.json({ error: null, data: mapMap(map) });
+            })
+            .catch(handleUnexpectedError(res));
+          return;
+        }
         maps
           .updateFogLiveImage(req.params.id, tmpFile)
           .then(async (map) => {

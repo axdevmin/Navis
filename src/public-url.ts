@@ -37,8 +37,12 @@ export const buildUrl = (path: string) => `${getUrlPrefix()}${path}`;
 export const buildTableUrl = (path = "", slug = getTableSlug()) =>
   buildUrl(slug === null ? path || "/" : `/table-${slug}${path}`);
 
+/** L'administration, ouverte sur cette table. */
+export const buildAdminUrl = (tableId: string) => buildUrl(`/admin#${tableId}`);
+
 /** L'API de la table affichée, ou celle de l'accueil et de l'administration. */
-export const buildApiUrl = (path: string) => buildTableUrl(`/api${path}`);
+export const buildApiUrl = (path: string, slug = getTableSlug()) =>
+  buildTableUrl(`/api${path}`, slug);
 
 /** Une seule adresse pour toutes : la table est donnée en s'identifiant. */
 export const getSocketPath = () => buildUrl("/api/socket.io");
