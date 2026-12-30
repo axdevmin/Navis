@@ -13,6 +13,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -39,6 +40,7 @@ public class MainActivity extends Activity {
     private Runnable pendingRetry;
     private long retryDelay = RETRY_DELAY_MS;
     private boolean pageLoaded;
+    private boolean loadFailed;
     private String loadedUrl = "";
     private long lastBackPress;
 
@@ -87,6 +89,10 @@ public class MainActivity extends Activity {
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public void onPageFinished(WebView view, String url) {
+                // Also called for the error page of a load that just failed.
+                if (loadFailed) {
+                    return;
+                }
                 pageLoaded = true;
                 retryDelay = RETRY_DELAY_MS;
                 hideStatus();
@@ -107,6 +113,16 @@ public class MainActivity extends Activity {
             public void onReceivedError(
                     WebView view, int errorCode, String description, String failingUrl) {
                 if (failingUrl != null && failingUrl.equals(loadedUrl)) {
+                    onLoadFailed();
+                }
+            }
+
+            @Override
+            public void onReceivedHttpError(
+                    WebView view, WebResourceRequest request, WebResourceResponse response) {
+                // The proxy answers 502 while Navis restarts. Other errors, such
+                // as an unknown table, come with a page worth reading.
+                if (request.isForMainFrame() && response.getStatusCode() >= 500) {
                     onLoadFailed();
                 }
             }
@@ -140,16 +156,19 @@ public class MainActivity extends Activity {
         cancelRetry();
         loadedUrl = url;
         pageLoaded = false;
-        showStatus(getString(R.string.status_connecting), url);
+        loadFailed = false;
+        // Never the full URL: it carries the player password.
+        showStatus(getString(R.string.status_connecting), prefs.getServerUrl());
         webView.loadUrl(url);
     }
 
     private void onLoadFailed() {
         pageLoaded = false;
+        loadFailed = true;
         boolean offline = !isNetworkAvailable();
         showStatus(
                 getString(offline ? R.string.status_offline : R.string.status_unreachable),
-                getString(R.string.status_retry_hint, loadedUrl));
+                getString(R.string.status_retry_hint, prefs.getServerUrl()));
         scheduleRetry();
     }
 
@@ -161,6 +180,7 @@ public class MainActivity extends Activity {
                 pendingRetry = null;
                 // Backing off avoids hammering a server that is still booting.
                 retryDelay = Math.min(retryDelay * 2, RETRY_DELAY_MAX_MS);
+                loadFailed = false;
                 webView.loadUrl(loadedUrl);
             }
         };

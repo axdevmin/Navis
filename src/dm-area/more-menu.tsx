@@ -7,9 +7,13 @@ import { useOnClickOutside } from "../hooks/use-on-click-outside";
 
 const MARGIN = 12;
 
+type TriggerProps = React.ComponentPropsWithoutRef<"button">;
+
 /** Bouton « … » : les actions utiles, mais pas à chaque minute. */
 export const MoreMenu = (props: {
   label: string;
+  /** Un autre bouton que « … » ; le menu s'aligne alors sur sa gauche. */
+  renderTrigger?: (triggerProps: TriggerProps) => React.ReactElement;
   /** Appelé quand le menu se ferme, pour revenir à sa première page. */
   onClose?: () => void;
   children: (close: () => void) => React.ReactNode;
@@ -23,6 +27,7 @@ export const MoreMenu = (props: {
     props.onClose?.();
   };
   useOnClickOutside(containerRef, close);
+  const isStart = props.renderTrigger !== undefined;
 
   // il s'ouvre au-dessus du bouton, ou se décale, plutôt que de sortir de
   // l'écran ; son contenu peut changer de taille en route
@@ -39,23 +44,34 @@ export const MoreMenu = (props: {
       const isAbove = anchor.bottom + 8 + list.offsetHeight > floor;
       list.style.top = isAbove ? "auto" : "calc(100% + 8px)";
       list.style.bottom = isAbove ? "calc(100% + 8px)" : "auto";
-      const left = anchor.right - list.offsetWidth;
+      const left = isStart ? anchor.left : anchor.right - list.offsetWidth;
       // sur un écran étroit, le rail peut le couvrir : mieux vaut lui que le bord
       const start = Math.min(
         (rail || 0) + MARGIN,
         window.innerWidth - list.offsetWidth - MARGIN
       );
-      list.style.right = `${Math.min(0, left - start)}px`;
+      const right = Math.max(left, start) + list.offsetWidth;
+      list.style.right = `${anchor.right - right}px`;
     };
     place();
     const observer = new ResizeObserver(place);
     observer.observe(list);
     return () => observer.disconnect();
-  }, [isOpen]);
+  }, [isOpen, isStart]);
+
+  const triggerProps: TriggerProps = {
+    type: "button",
+    title: props.label,
+    "aria-label": props.label,
+    "aria-haspopup": "menu",
+    "aria-expanded": isOpen,
+    onClick: () => (isOpen ? close() : setIsOpen(true)),
+  };
 
   return (
     <Container
       ref={containerRef}
+      canShrink={isStart}
       onKeyDown={(ev) => {
         if (!isOpen) return;
         if (ev.key === "Escape") {
@@ -82,16 +98,13 @@ export const MoreMenu = (props: {
         ].focus();
       }}
     >
-      <Trigger
-        type="button"
-        title={props.label}
-        aria-label={props.label}
-        aria-haspopup="menu"
-        aria-expanded={isOpen}
-        onClick={() => (isOpen ? close() : setIsOpen(true))}
-      >
-        <Icon.MoreHorizontal boxSize="18px" />
-      </Trigger>
+      {props.renderTrigger ? (
+        props.renderTrigger(triggerProps)
+      ) : (
+        <Trigger {...triggerProps}>
+          <Icon.MoreHorizontal boxSize="18px" />
+        </Trigger>
+      )}
       {isOpen ? <List ref={listRef}>{props.children(close)}</List> : null}
     </Container>
   );
@@ -131,10 +144,11 @@ export const MenuSeparator = styled.div`
   background: ${ds.colors.border};
 `;
 
-const Container = styled.div`
+const Container = styled.div<{ canShrink: boolean }>`
   position: relative;
   display: flex;
-  flex-shrink: 0;
+  flex-shrink: ${(p) => (p.canShrink ? 1 : 0)};
+  min-width: ${(p) => (p.canShrink ? "0" : "auto")};
 `;
 
 const Trigger = styled.button`

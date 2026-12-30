@@ -41,8 +41,14 @@ const ScenesQuery = graphql`
       grid {
         columnWidth
       }
+      # au complet : la carte ouverte derrière dessine les mêmes pièces
       rooms {
         id
+        name
+        points
+        hasWeather
+        hasLight
+        blocksVision
       }
       tokens {
         id

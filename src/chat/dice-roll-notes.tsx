@@ -6,6 +6,7 @@ import debounce from "lodash/debounce";
 import { useStaticRef } from "../hooks/use-static-ref";
 import { DraggableWindow, SetWidthHandler } from "../draggable-window";
 import { usePersistedState } from "../hooks/use-persisted-state";
+import { getTableKey } from "../table";
 import { ds } from "../design-system";
 
 /** Largeur en lecture seule, et en édition (texte + aperçu côte à côte). */
@@ -117,7 +118,7 @@ Un modèle met en forme le résultat d'une macro et se réutilise avec des varia
 `;
 
 const usePersitedDiceNotesValue = () =>
-  usePersistedState<string>("peristedDiceNotes", {
+  usePersistedState<string>(getTableKey("peristedDiceNotes"), {
     encode: (value) => JSON.stringify(value),
     decode: (value) => {
       try {

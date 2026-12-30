@@ -1,7 +1,7 @@
 import * as React from "react";
 import { io } from "socket.io-client";
 import { RelayEnvironmentProvider } from "relay-hooks";
-import { buildApiUrl, getPublicHost } from "../public-url";
+import { getPublicHost, getSocketPath, getTableSlug } from "../public-url";
 import { createEnvironment } from "../relay-environment";
 import { IsDungeonMasterContext } from "../is-dungeon-master-context";
 
@@ -13,7 +13,7 @@ import { IsDungeonMasterContext } from "../is-dungeon-master-context";
  * elle n'est donc comptée ni parmi les joueurs ni parmi les plateaux.
  */
 export const PlayerConnection = (props: {
-  password: string;
+  token: string;
   children: React.ReactNode;
 }): React.ReactElement | null => {
   const [environment, setEnvironment] = React.useState<ReturnType<
@@ -22,13 +22,14 @@ export const PlayerConnection = (props: {
 
   React.useEffect(() => {
     const socket = io(getPublicHost(), {
-      path: buildApiUrl("/socket.io"),
+      path: getSocketPath(),
       forceNew: true,
     });
     const nextEnvironment = createEnvironment(socket);
     socket.on("connect", () => {
       socket.emit("authenticate", {
-        password: props.password,
+        table: getTableSlug(),
+        token: props.token,
         desiredRole: "user",
       });
     });
@@ -36,7 +37,7 @@ export const PlayerConnection = (props: {
     return () => {
       socket.close();
     };
-  }, [props.password]);
+  }, [props.token]);
 
   if (!environment) return null;
   return (

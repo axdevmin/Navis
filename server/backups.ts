@@ -5,6 +5,8 @@ import * as sqlite3 from "sqlite3";
 import * as sqlite from "sqlite";
 import * as tar from "tar";
 import type { NextcloudClient } from "./nextcloud";
+import { readCollectionId, SPACE_STATE } from "./outline-space";
+import { toJson, writeFileSafelySync } from "./write-file";
 
 export type BackupKind =
   | "auto"
@@ -35,13 +37,12 @@ export class BackupError extends Error {
 const DATA_ENTRIES = ["maps", "files", "settings.json", "db.sqlite"];
 /** Journaux de SQLite : ceux de l'ancienne base ne vont pas avec la nouvelle. */
 const DATABASE_LOGS = ["db.sqlite-wal", "db.sqlite-shm", "db.sqlite-journal"];
-const SPACE_STATE = "outline-space.json";
 const MANIFEST = "navis-sauvegarde.json";
 const ALLOWED_ENTRIES = [...DATA_ENTRIES, SPACE_STATE, MANIFEST];
 
 const ASIDE = ".avant-restauration";
 const TRASH = ".a-supprimer";
-const CLOUD_DIRECTORY = "Sauvegardes/Navis";
+const DEFAULT_CLOUD_DIRECTORY = "Sauvegardes/Navis";
 
 const KEPT_AUTOMATIC = 10;
 const KEPT_SAFETY = 3;
@@ -73,10 +74,16 @@ const toName = (date: Date, kind: BackupKind) =>
 export class RestoreSwap {
   private dataDirectory: string;
   private staged: string;
+  private isSpaceTaken: (collectionId: string) => boolean;
 
-  constructor(dataDirectory: string, staged: string) {
+  constructor(
+    dataDirectory: string,
+    staged: string,
+    isSpaceTaken: (collectionId: string) => boolean
+  ) {
     this.dataDirectory = dataDirectory;
     this.staged = staged;
+    this.isSpaceTaken = isSpaceTaken;
   }
 
   async apply() {
@@ -95,12 +102,15 @@ export class RestoreSwap {
       }
     }
     // l'espace Outline a continué de vivre : on ne reprend son suivi que sur
-    // un serveur neuf, qui sinon en créerait un second
+    // un serveur neuf, qui sinon en créerait un second. Jamais celui d'une
+    // autre table : les deux réécriraient les mêmes pages
     const spaceState = path.join(this.dataDirectory, SPACE_STATE);
     const restoredState = path.join(this.staged, SPACE_STATE);
+    const collectionId = readCollectionId(this.staged);
     if (
       !(await fs.pathExists(spaceState)) &&
-      (await fs.pathExists(restoredState))
+      collectionId !== null &&
+      !this.isSpaceTaken(collectionId)
     ) {
       await fs.rename(restoredState, spaceState);
     }
@@ -151,6 +161,8 @@ export class Backups {
   private dataDirectory: string;
   private directory: string;
   private nextcloud: NextcloudClient | null;
+  private cloudDirectory: string;
+  private isSpaceTaken: (collectionId: string) => boolean;
   private isAutomatic: boolean;
   private timer: ReturnType<typeof setInterval> | null = null;
   private queue: Promise<unknown> = Promise.resolve();
@@ -164,13 +176,19 @@ export class Backups {
     db: sqlite.Database;
     dataDirectory: string;
     nextcloud: NextcloudClient | null;
+    cloudDirectory?: string;
+    /** Désigne ce Nextcloud et son dossier ; `null` : pas relié. */
+    cloudKey?: string | null;
     isAutomatic: boolean;
+    isSpaceTaken?: (collectionId: string) => boolean;
   }) {
     this.db = deps.db;
     this.dataDirectory = deps.dataDirectory;
     this.directory = path.join(deps.dataDirectory, "backups");
     this.nextcloud = deps.nextcloud;
+    this.cloudDirectory = deps.cloudDirectory ?? DEFAULT_CLOUD_DIRECTORY;
     this.isAutomatic = deps.isAutomatic;
+    this.isSpaceTaken = deps.isSpaceTaken ?? (() => false);
     fs.mkdirpSync(this.directory);
     // restes d'un arrêt en cours de route
     for (const entry of fs.readdirSync(this.directory)) {
@@ -178,6 +196,37 @@ export class Backups {
         fs.removeSync(path.join(this.directory, entry));
     }
     fs.removeSync(path.join(this.dataDirectory, TRASH));
+    this.followCloud(deps.cloudKey ?? null);
+  }
+
+  /**
+   * Un autre Nextcloud n'a aucune des copies déjà envoyées : on les oublie,
+   * pour ne pas annoncer une copie qui n'y est pas. Délié puis relié au même,
+   * il les a encore.
+   */
+  private followCloud(key: string | null) {
+    if (key === null) return;
+    const file = path.join(this.directory, "nextcloud.json");
+    let previous: string | null = null;
+    try {
+      previous = fs.readJsonSync(file).key;
+    } catch {
+      // jamais noté : la liste vient du Nextcloud déjà relié
+    }
+    if (previous === key) return;
+    if (previous !== null) this.setSent([]);
+    writeFileSafelySync(file, toJson({ key }));
+  }
+
+  configure(deps: {
+    nextcloud: NextcloudClient | null;
+    cloudDirectory: string;
+    cloudKey: string | null;
+  }) {
+    this.nextcloud = deps.nextcloud;
+    this.cloudDirectory = deps.cloudDirectory;
+    this.cloudError = null;
+    this.followCloud(deps.cloudKey);
   }
 
   startAutomatic() {
@@ -219,7 +268,10 @@ export class Backups {
   }
 
   private setSent(names: string[]) {
-    fs.writeJsonSync(path.join(this.directory, "envoyees.json"), names);
+    writeFileSafelySync(
+      path.join(this.directory, "envoyees.json"),
+      toJson(names)
+    );
   }
 
   list(): Backup[] {
@@ -247,6 +299,7 @@ export class Backups {
       bootId: this.bootId,
       isAutomatic: this.isAutomatic,
       hasCloud: this.nextcloud !== null,
+      cloudDirectory: this.cloudDirectory,
       cloudError: this.cloudError,
       isBusy: this.isBusy,
       backups: this.list(),
@@ -356,7 +409,7 @@ export class Backups {
       .slice(kept)) {
       if (backup.isInCloud && this.nextcloud) {
         try {
-          await this.nextcloud.remove(`${CLOUD_DIRECTORY}/${backup.name}`);
+          await this.nextcloud.remove(`${this.cloudDirectory}/${backup.name}`);
         } catch (err) {
           console.error("Sauvegarde Nextcloud :", err);
         }
@@ -377,9 +430,9 @@ export class Backups {
   private async sendToCloud(name: string) {
     if (this.nextcloud === null) return;
     try {
-      await this.nextcloud.ensureDirectory(CLOUD_DIRECTORY);
+      await this.nextcloud.ensureDirectory(this.cloudDirectory);
       await this.nextcloud.putFile(
-        `${CLOUD_DIRECTORY}/${name}`,
+        `${this.cloudDirectory}/${name}`,
         this.getPath(name)
       );
       this.setSent([...this.getSent(), name]);
@@ -415,7 +468,7 @@ export class Backups {
         await fs.remove(staged);
         throw err;
       }
-      return new RestoreSwap(this.dataDirectory, staged);
+      return new RestoreSwap(this.dataDirectory, staged, this.isSpaceTaken);
     });
   }
 

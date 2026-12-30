@@ -2,7 +2,7 @@ import * as RT from "fp-ts/lib/ReaderTask";
 import * as E from "fp-ts/lib/Either";
 import { pipe } from "fp-ts/lib/function";
 import * as lib from "../../library-character-lib";
-import { t } from "..";
+import { t } from "../factory";
 import { decodeImageId, GraphQLTokenImageType } from "./token-image";
 import { getTokenImageById } from "../../token-image-lib";
 

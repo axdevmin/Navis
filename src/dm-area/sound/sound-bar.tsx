@@ -8,8 +8,8 @@ import { useLiveQuery } from "../../hooks/use-live-query";
 import { useOnClickOutside } from "../../hooks/use-on-click-outside";
 import { BUILTIN_AMBIENCES } from "../../sound/builtin-sounds";
 import { describeNowPlaying, useNowPlaying } from "../../sound/now-playing";
-import { isWeatherQuiet, videoError } from "../../sound/local-sound";
-import { isVideoOpen } from "../../sound/video-window";
+import { isWeatherQuiet } from "../../sound/local-sound";
+import { isVideoOpen, videoButton } from "../../sound/video-window";
 import { OutputDevice } from "../../sound/output-device";
 import { VolumeSlider } from "../../sound/volume-slider";
 import { ToggleRow } from "../../token-inspector";
@@ -17,7 +17,7 @@ import { AMBIENCE_VOLUME, isMoodPlaying } from "../../../server/sound-moods";
 import { useEffectRuns } from "./effect-progress";
 import { KeepMood, SoundMoods, TitleButton } from "./sound-moods";
 import { MusicLibrary } from "./sound-library";
-import { MusicNow, RunningSounds } from "./sound-now";
+import { MusicTimeline, RunningSounds, useMusicProblem } from "./sound-now";
 import { SoundPads } from "./sound-pads";
 import { Hint, Scroller, Segment, Segments } from "./sound-ui";
 import { useSoundChange } from "./use-sound-change";
@@ -73,7 +73,6 @@ const Query = graphql`
         duration
         status
         progress
-        error
         isPlaying
         position
       }
@@ -118,6 +117,23 @@ const SECTIONS = [
 ] as const;
 export type SoundSection = typeof SECTIONS[number]["id"];
 
+const SHEET_ID = "sound-sheet";
+
+/**
+ * À appeler avant de fermer le volet pour un clic ailleurs : valide le nom que
+ * l'on modifiait, et répond `false` si une saisie à moitié faite serait perdue
+ * (un lien à ajouter, une ambiance à nommer).
+ */
+export const canLeaveSoundSheet = (): boolean => {
+  const sheet = document.getElementById(SHEET_ID);
+  const { activeElement } = document;
+  if (activeElement instanceof HTMLElement && sheet?.contains(activeElement)) {
+    activeElement.blur();
+  }
+  const fields = sheet?.querySelectorAll<HTMLInputElement>("form input") ?? [];
+  return Array.from(fields).every(({ value }) => value.trim() === "");
+};
+
 /** En dessous, « En cours » ne tient plus à côté des sons. */
 const MIN_SIDE_BY_SIDE = 760;
 
@@ -135,7 +151,10 @@ export const SoundBar = (props: {
   const change = useSoundChange();
   const playing = useNowPlaying("dm");
   const isQuiet = isWeatherQuiet.use();
-  const hasVideoFailed = videoError.use() !== null;
+  const musicProblem = useMusicProblem(
+    data?.soundState.music ?? null,
+    data?.soundState.output ?? "dm"
+  );
   // suivis même volet fermé : rouvert, il montre ceux qui jouent encore
   const effectRuns = useEffectRuns(data?.soundState.effects);
   const { mapId, section, setSection } = props;
@@ -152,11 +171,11 @@ export const SoundBar = (props: {
     observerRef.current = new ResizeObserver(() => {
       const width = bar.clientWidth;
       setRoom(
-        width < 660
+        width < 860
           ? "least"
-          : width < 820
+          : width < 960
           ? "less"
-          : width < 1040
+          : width < 1100
           ? "snug"
           : "full"
       );
@@ -198,8 +217,6 @@ export const SoundBar = (props: {
   const mood = (data.soundMoods ?? []).find((it) => isMoodPlaying(it, heard));
   const isPlaylist =
     (library.find(({ id }) => id === music?.itemId)?.tracks.length ?? 0) > 1;
-  const isVideoHeard =
-    music?.videoId != null && music.status === "error" && state.output === "dm";
 
   const ofChannel = (name: "music" | "weather") => ({
     volume: mixer.find((channel) => channel.name === name)?.volume ?? 1,
@@ -256,12 +273,8 @@ export const SoundBar = (props: {
   );
   const problem =
     isMuted && text !== ""
-      ? "son coupé"
-      : music?.status === "loading" && music.isPlaying
-      ? "préparation…"
-      : music?.status === "error" && (!isVideoHeard || hasVideoFailed)
-      ? "indisponible"
-      : null;
+      ? { label: "son coupé", isError: true }
+      : musicProblem;
 
   return (
     <div
@@ -276,7 +289,7 @@ export const SoundBar = (props: {
     >
       {section ? (
         <Sheet
-          id="sound-sheet"
+          id={SHEET_ID}
           aria-label={SECTIONS.find(({ id }) => id === section)!.label}
           ref={measureSheet}
           data-is-tall={section !== "music"}
@@ -316,13 +329,13 @@ export const SoundBar = (props: {
               </>
             ) : section === "music" ? (
               <>
-                {music ? (
-                  <MusicNow
-                    music={music}
-                    isPlaylist={isPlaylist}
-                    output={state.output}
-                    change={change}
-                  />
+                {musicProblem ? (
+                  <Problem
+                    role={musicProblem.isError ? "alert" : "status"}
+                    data-is-error={musicProblem.isError}
+                  >
+                    {musicProblem.text}
+                  </Problem>
                 ) : null}
                 <Scroller key="music">
                   <div>
@@ -373,7 +386,7 @@ export const SoundBar = (props: {
               key={id}
               type="button"
               aria-expanded={section === id}
-              aria-controls="sound-sheet"
+              aria-controls={SHEET_ID}
               title={label}
               onClick={() => setSection(section === id ? null : id)}
             >
@@ -383,6 +396,16 @@ export const SoundBar = (props: {
           ))}
         </Sections>
         <Now>
+          {isPlaylist ? (
+            <SquareButton
+              type="button"
+              title="Titre précédent"
+              aria-label="Revenir au titre précédent"
+              onClick={() => change({ skip: -1 })}
+            >
+              <Icon.SkipBack boxSize="16px" />
+            </SquareButton>
+          ) : null}
           {music ? (
             <PlayButton
               type="button"
@@ -412,6 +435,7 @@ export const SoundBar = (props: {
           <NowText
             type="button"
             title={text || "Choisir une ambiance"}
+            data-is-beside-timeline={music !== null && music.duration > 0}
             data-testid="sound-now"
             onClick={() =>
               setSection(section === nowSection ? null : nowSection)
@@ -420,14 +444,17 @@ export const SoundBar = (props: {
             {mood ? <strong>{mood.name}</strong> : null}
             <span>{text || "Rien ne joue"}</span>
             {problem ? (
-              <small data-error={isMuted || music?.status === "error"}>
-                {problem}
-              </small>
+              <small data-error={problem.isError}>{problem.label}</small>
             ) : null}
           </NowText>
-          {music?.videoId && music.status !== "loading" ? (
-            <VideoButton />
+          {music ? (
+            <MusicTimeline
+              key={`${music.itemId} ${music.videoId}`}
+              music={music}
+              change={change}
+            />
           ) : null}
+          {music?.videoId ? <VideoButton /> : null}
         </Now>
         <Output state={state} change={change} />
         {mixer.length > 0 ? (
@@ -438,16 +465,18 @@ export const SoundBar = (props: {
   );
 };
 
-/** Montre la vidéo YouTube, cachée le reste du temps : la musique suffit. */
+/** Déplie la vidéo YouTube au-dessus de lui ; repliée, la musique continue. */
 const VideoButton = () => {
   const isOpen = isVideoOpen.use();
-  const label = isOpen ? "Cacher la vidéo" : "Voir la vidéo";
+  const label = isOpen ? "Replier la vidéo" : "Voir la vidéo";
   return (
     <VideoToggle
+      ref={videoButton.set}
       type="button"
       title={label}
       aria-label={label}
-      aria-pressed={isOpen}
+      aria-expanded={isOpen}
+      aria-controls="sound-video"
       onClick={() => isVideoOpen.set(!isOpen)}
     >
       <Icon.Video boxSize="16px" />
@@ -684,7 +713,10 @@ const SquareButton = styled.button`
 `;
 
 const VideoToggle = styled(SquareButton)`
-  &[aria-pressed="true"] {
+  /* au bout : sa place, et celle de la vidéo, ne dépendent pas du titre */
+  margin-left: auto;
+
+  &[aria-expanded="true"] {
     background: ${ds.colors.selected};
     color: ${ds.colors.textPrimary};
   }
@@ -698,9 +730,26 @@ const PlayButton = styled(SquareButton)`
   }
 `;
 
+const Problem = styled.p`
+  margin: 0;
+  color: ${ds.colors.textSecondary};
+  font-size: 12px;
+  line-height: 1.5;
+
+  &[data-is-error="true"] {
+    color: ${ds.colors.danger};
+  }
+`;
+
 const NowText = styled.button`
   ${controlBase}
-  flex-shrink: 1;
+  flex: 0 1 auto;
+
+  /* il se coupe avant le curseur, qui doit rester facile à viser */
+  &[data-is-beside-timeline="true"] {
+    max-width: max(230px, 35%);
+  }
+
   gap: 8px;
   min-width: 0;
   height: 36px;
@@ -768,7 +817,7 @@ const OutputName = styled.span`
 `;
 
 const Master = styled.div`
-  width: 200px;
+  width: 170px;
 
   /* la flèche fait corps avec l'icône */
   > div {

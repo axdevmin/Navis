@@ -9,6 +9,15 @@ export const getEnv = (env: NodeJS.ProcessEnv) => {
   const HOST = env.HOST ?? "0.0.0.0";
   const PC_PASSWORD = env.PC_PASSWORD ?? null;
   const DM_PASSWORD = env.DM_PASSWORD ?? null;
+  // Page /admin, où se gèrent toutes les tables ; fermée sans mot de passe.
+  const ADMIN_PASSWORD = env.ADMIN_PASSWORD || null;
+  // Derrière un proxy, l'adresse d'un visiteur vient d'un en-tête que chacun
+  // peut écrire : on ne le croit que s'il vient d'ici. Des adresses, ou
+  // « uniquelocal » pour tout réseau privé.
+  const PROXY_DE_CONFIANCE = (env.PROXY_DE_CONFIANCE ?? "")
+    .split(",")
+    .map((address) => address.trim())
+    .filter((address) => address !== "");
   const DATA_DIRECTORY = env.DATA_DIRECTORY ?? getDefaultDataDirectory();
 
   // Publication des séances enregistrées. Mêmes noms que le service audio-prep
@@ -43,6 +52,8 @@ export const getEnv = (env: NodeJS.ProcessEnv) => {
     HOST,
     PC_PASSWORD,
     DM_PASSWORD,
+    ADMIN_PASSWORD,
+    PROXY_DE_CONFIANCE,
     NEXTCLOUD,
     OUTLINE,
     OUTLINE_MIROIR,

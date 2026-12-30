@@ -225,7 +225,7 @@ const TokenImageList = (props: {
               />
               <InputLoose
                 variant="flushed"
-                placeholder="Filter"
+                placeholder="Filtrer"
                 value={props.titleFilter}
                 onChange={(ev: React.ChangeEvent<HTMLInputElement>) => {
                   props.setTitleFilter(ev.target.value);

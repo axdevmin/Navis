@@ -4,10 +4,15 @@ import { useFragment, useMutation } from "relay-hooks";
 import styled from "@emotion/styled/macro";
 import { Toolbar } from "../toolbar";
 import type { TimeOfDay, WeatherType } from "../weather-types";
-import { weatherControls_MapFragment$key } from "./__generated__/weatherControls_MapFragment.graphql";
+import {
+  weatherControls_MapFragment,
+  weatherControls_MapFragment$key,
+} from "./__generated__/weatherControls_MapFragment.graphql";
 import { weatherControls_mapUpdateWeatherMutation } from "./__generated__/weatherControls_mapUpdateWeatherMutation.graphql";
 import { ds } from "../design-system";
 import * as Icon from "../feather-icons";
+import { useErrorToast } from "../hooks/use-error-toast";
+import { useOptimisticValue } from "../hooks/use-optimistic-value";
 import { Range } from "../range";
 import { ToggleRow } from "../token-inspector";
 import { WeatherSoundToggle } from "./sound/weather-sound-toggle";
@@ -259,6 +264,20 @@ const percent = (value: number) => `${Math.round(value * 100)}%`;
 const degrees = (value: number) => `${Math.round(value)}°`;
 const clamp01 = (value: number) => Math.max(0, Math.min(1, value));
 
+const getWeatherKey = (
+  weather: weatherControls_MapFragment["weatherSettings"]
+): string =>
+  JSON.stringify([
+    weather.type,
+    weather.intensity,
+    weather.windAngle,
+    weather.tokensAboveWeather,
+    weather.timeOfDay,
+    weather.timeIntensity,
+    weather.lightAngle,
+    weather.fireflies,
+  ]);
+
 export const WeatherControls = (props: {
   map: weatherControls_MapFragment$key;
 }): React.ReactElement => {
@@ -267,7 +286,13 @@ export const WeatherControls = (props: {
     MapUpdateWeatherMutation
   );
 
-  const weather = map.weatherSettings;
+  const showError = useErrorToast();
+  // la valeur tenue reste sous le doigt, sans attendre la réponse du serveur
+  const [weather, saveLater] = useOptimisticValue(
+    map.weatherSettings,
+    getWeatherKey,
+    map.id
+  );
   const timeOfDay = weather.timeOfDay as TimeOfDay;
 
   type Patch = {
@@ -282,24 +307,23 @@ export const WeatherControls = (props: {
   };
 
   const apply = (patch: Patch) => {
-    updateWeather({
-      variables: {
-        input: {
-          mapId: map.id,
-          weatherSettings: {
-            type: patch.type ?? (weather.type as WeatherType),
-            intensity: patch.intensity ?? weather.intensity,
-            windAngle: patch.windAngle ?? weather.windAngle,
-            tokensAboveWeather:
-              patch.tokensAboveWeather ?? weather.tokensAboveWeather,
-            timeOfDay: patch.timeOfDay ?? timeOfDay,
-            timeIntensity: patch.timeIntensity ?? weather.timeIntensity,
-            lightAngle: patch.lightAngle ?? weather.lightAngle,
-            fireflies: patch.fireflies ?? weather.fireflies,
-          },
-        },
-      },
-    });
+    const next = {
+      type: weather.type as WeatherType,
+      intensity: weather.intensity,
+      windAngle: weather.windAngle,
+      tokensAboveWeather: weather.tokensAboveWeather,
+      timeOfDay,
+      timeIntensity: weather.timeIntensity,
+      lightAngle: weather.lightAngle,
+      fireflies: weather.fireflies,
+      ...patch,
+    };
+    saveLater(
+      { ...weather, ...next },
+      updateWeather({
+        variables: { input: { mapId: map.id, weatherSettings: next } },
+      })
+    ).catch(showError("La météo n'a pas été enregistrée."));
   };
 
   const selectTime = (option: TimeOption) => {

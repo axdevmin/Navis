@@ -3,6 +3,7 @@ import graphql from "babel-plugin-relay/macro";
 import { useFragment } from "relay-hooks";
 import styled from "@emotion/styled/macro";
 import { ds } from "./design-system";
+import { startWithGameMaster } from "./game-master";
 import { usePersistedState } from "./hooks/use-persisted-state";
 import { controlBase, floatingSurface } from "./ui";
 import { getFactionMeta } from "./dm-area/combat/combat-faction";
@@ -440,7 +441,9 @@ export const CombatStrip = (props: {
                 )}
               </Portrait>
               <span style={{ whiteSpace: "nowrap" }}>
-                {combat.isWaitingInitiative ? "Initiative…" : "Le MJ joue"}
+                {combat.isWaitingInitiative
+                  ? "Initiative…"
+                  : `${startWithGameMaster({ withRole: true })} joue`}
               </span>
             </Entry>
           </li>

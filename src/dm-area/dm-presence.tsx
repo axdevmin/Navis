@@ -7,7 +7,7 @@ import { useToast } from "@chakra-ui/react";
 import { ds } from "../design-system";
 import { controlBase } from "../ui";
 import * as Icon from "../feather-icons";
-import { buildUrl } from "../public-url";
+import { buildTableUrl } from "../public-url";
 import { dmPresence_Query } from "./__generated__/dmPresence_Query.graphql";
 
 const PresenceQuery = graphql`
@@ -47,7 +47,7 @@ export const PresenceDetails = (props: {
 }): React.ReactElement => {
   const { boards, players } = props.presence;
   const showToast = useToast();
-  const address = new URL(buildUrl("/"), window.location.href).href;
+  const address = new URL(buildTableUrl(), window.location.href).href;
 
   return (
     <Container>

@@ -96,12 +96,9 @@ import { RenderDemand, RenderScheduler } from "./render-scheduler";
 import { tokenSnapshots } from "./undo-history";
 import { tokenStores } from "./shared-token-state";
 import { PlayerPreviewContext } from "./player-preview-context";
-import {
-  WeatherShelter,
-  createPolygonMaskTexture,
-  isPointInRoom,
-  roomVertices,
-} from "./map-rooms";
+import { WeatherShelter, createPolygonMaskTexture } from "./map-rooms";
+import { getGridLines } from "./grid-lines";
+import { isPointInRoom, roomVertices } from "./room-geometry";
 import type { WeatherSettings } from "./weather-types";
 import { MapEffectMesh, getEffectLight, useShownEffects } from "./map-effects";
 import { TokenBubble } from "./token-bubble";
@@ -334,7 +331,7 @@ const SaveAsLibraryCharacterMutation = graphql`
   }
 `;
 
-const TokenRenderer = (props: {
+type TokenRendererProps = {
   id: string;
   token: mapView_TokenRendererMapTokenFragment$key;
   columnWidth: number | null;
@@ -342,7 +339,20 @@ const TokenRenderer = (props: {
   isActiveTurn: boolean;
   /** Ce que dit le token en ce moment. */
   spoken: string | null;
-}) => {
+};
+
+/**
+ * Un token tout juste posé peut d'abord arriver par une autre requête, comme
+ * celle du panneau « Préparer », qui n'en connaît que le nom. Le reste suit
+ * dans la foulée : on l'attend pour le dessiner.
+ */
+const TokenRenderer = (props: TokenRendererProps) => {
+  const token = useFragment(TokenRendererMapTokenFragment, props.token);
+  const conditions: ReadonlyArray<string> | undefined = token.conditions;
+  return conditions === undefined ? null : <CompleteTokenRenderer {...props} />;
+};
+
+const CompleteTokenRenderer = (props: TokenRendererProps) => {
   const token = useFragment(TokenRendererMapTokenFragment, props.token);
   const sharedMapState = React.useContext(SharedMapState);
   const updateToken = React.useContext(UpdateTokenContext);
@@ -1748,14 +1758,6 @@ const MarkedAreaRenderer: React.FC<{
   );
 };
 
-const reduceOffsetToMinimum = (offset: number, sideLength: number): number => {
-  const newOffset = offset - sideLength;
-  if (newOffset > 0) {
-    return reduceOffsetToMinimum(newOffset, sideLength);
-  }
-  return offset;
-};
-
 const drawGridToContext = (
   grid: MapGridEntity,
   ratio: number,
@@ -1769,24 +1771,24 @@ const drawGridToContext = (
   context.strokeStyle = grid.color || "rgba(0, 0, 0, .5)";
   context.lineWidth = 2;
 
-  const gridX = grid.offsetX * ratio;
-  const gridY = grid.offsetY * ratio;
-  const sideWidth = grid.columnWidth * ratio;
-  const sideHeight = grid.columnHeight * ratio;
-
-  const offsetX = reduceOffsetToMinimum(gridX, sideWidth);
-  const offsetY = reduceOffsetToMinimum(gridY, sideHeight);
-
-  for (let i = 0; i < canvas.width / sideWidth; i++) {
+  for (const x of getGridLines(
+    grid.offsetX * ratio,
+    grid.columnWidth * ratio,
+    canvas.width
+  )) {
     context.beginPath();
-    context.moveTo(offsetX + i * sideWidth, 0);
-    context.lineTo(offsetX + i * sideWidth, canvas.height);
+    context.moveTo(x, 0);
+    context.lineTo(x, canvas.height);
     context.stroke();
   }
-  for (let i = 0; i < canvas.height / sideHeight; i++) {
+  for (const y of getGridLines(
+    grid.offsetY * ratio,
+    grid.columnHeight * ratio,
+    canvas.height
+  )) {
     context.beginPath();
-    context.moveTo(0, offsetY + i * sideHeight);
-    context.lineTo(canvas.width, offsetY + i * sideHeight);
+    context.moveTo(0, y);
+    context.lineTo(canvas.width, y);
     context.stroke();
   }
 };

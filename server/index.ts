@@ -3,7 +3,7 @@ import flatMap from "lodash/flatMap";
 import * as os from "os";
 import { bootstrapServer } from "./server";
 import { getEnv } from "./env";
-import { recoverInterruptedRestore, RestoreSwap } from "./backups";
+import type { TableRegistry } from "./tables/registry";
 import type { Socket } from "net";
 
 const env = getEnv(process.env);
@@ -27,7 +27,7 @@ const getListeningAddresses = () => {
   return [`http://${env.HOST}:${env.PORT}`];
 };
 
-const logAddresses = () => {
+const logAddresses = (registry: TableRegistry) => {
   let versionString;
   if (env.VERSION.status === "release") {
     versionString = env.VERSION.appVersion;
@@ -54,8 +54,20 @@ Navis is reachable via the following addresses:
   });
 
   console.log(`
-Player Section: ${addresses[0]}
-DM Section: ${addresses[0]}/mj
+Accueil : ${addresses[0]}
+Administration : ${addresses[0]}/admin${
+    env.ADMIN_PASSWORD ? "" : " (fermée : ADMIN_PASSWORD n'est pas défini)"
+  }
+${registry
+  .list()
+  .filter(({ isArchived }) => !isArchived)
+  .map(
+    ({ name, slug, access }) =>
+      `${name} : ${addresses[0]}/table-${slug}, MJ : /table-${slug}/mj${
+        access.dm.hash ? "" : " (sans mot de passe : ouverte à tous)"
+      }`
+  )
+  .join("\n")}
 
 Ces adresses servent le dernier build (dossier build/).
 En développement (npm run dev), ouvrez plutôt http://localhost:4000`);
@@ -63,11 +75,11 @@ En développement (npm run dev), ouvrez plutôt http://localhost:4000`);
   console.log(`\n-------------------\n`);
 };
 
-type Instance = { stop: () => Promise<void> };
-let instance: Instance | null = null;
+/** Docker attend dix secondes, puis coupe tout : mieux vaut finir avant. */
+const MAX_SHUTDOWN_MS = 8000;
 
 const start = async () => {
-  const { httpServer, close } = await bootstrapServer(env, { restart });
+  const { httpServer, close, registry } = await bootstrapServer(env);
 
   const connections = new Set<Socket>();
   httpServer.on("connection", (connection) => {
@@ -85,9 +97,9 @@ const start = async () => {
     });
   });
 
-  instance = {
+  return {
+    registry,
     stop: async () => {
-      instance = null;
       const closed = close();
       for (const connection of connections) {
         connection.destroy();
@@ -97,45 +109,26 @@ const start = async () => {
   };
 };
 
-/** Restauration : si les données remises ne démarrent pas, on revient en arrière. */
-const restart = async (swap: RestoreSwap) => {
-  console.log("Restauration d'une sauvegarde…");
-  try {
-    await instance?.stop();
-    try {
-      await swap.apply();
-      await start();
-    } catch (err) {
-      console.error("Restauration annulée :", err);
-      await (instance as Instance | null)?.stop();
-      await swap.rollback();
-      await start();
-      return;
-    }
-    await swap.commit();
-    console.log("Restauration terminée.");
-  } catch (err) {
-    // Docker relance Navis, qui remet alors les données d'avant
-    console.error(err);
-    process.exit(1);
-  }
-};
-
-// au seul lancement du programme : pendant une restauration, ces mêmes
-// fichiers mis de côté sont normaux
-recoverInterruptedRestore(env.DATA_DIRECTORY);
-
 start().then(
-  () => {
-    logAddresses();
+  ({ registry, stop }) => {
+    logAddresses(registry);
     const shutdownHandler = once(() => {
-      console.log("Shutting down");
-      instance?.stop().catch((err) => {
-        console.error(err);
-        process.exitCode = 1;
-      });
+      console.log("Navis s'arrête…");
+      setTimeout(() => {
+        console.error("Arrêt forcé : une tâche ne se termine pas.");
+        process.exit(1);
+      }, MAX_SHUTDOWN_MS).unref();
+      stop().then(
+        () => process.exit(0),
+        (err) => {
+          console.error(err);
+          process.exit(1);
+        }
+      );
     });
     process.on("SIGINT", shutdownHandler);
+    // `docker stop`, et donc chaque mise en ligne
+    process.on("SIGTERM", shutdownHandler);
   },
   (err) => {
     console.error(err);

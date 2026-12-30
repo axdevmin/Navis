@@ -32,9 +32,13 @@ const create = (run: Run, maxCacheBytes?: number) =>
 /** Attend que cette piste ne soit plus en chargement. */
 const settled = (youTube: YouTubeAudio, id: string) =>
   new Promise<void>((resolve) => {
-    youTube.onChange = () => {
-      if (youTube.getStatus(id).type !== "loading") resolve();
-    };
+    const stop = youTube.listen({
+      onChange: () => {
+        if (youTube.getStatus(id).type === "loading") return;
+        stop();
+        resolve();
+      },
+    });
   });
 
 test("une piste est récupérée une seule fois, puis servie du disque", async () => {
@@ -59,7 +63,7 @@ test("la place manque : la plus ancienne part, jamais celle qui joue", async () 
   let done = settled(youTube, FIRST);
   youTube.prepare(FIRST);
   await done;
-  youTube.getKept = () => [FIRST];
+  youTube.listen({ getKept: () => [FIRST] });
   done = settled(youTube, SECOND);
   youTube.prepare(SECOND);
   await done;
@@ -85,7 +89,8 @@ test("yt-dlp absent, ou direct écarté : le MJ sait pourquoi", async () => {
   await done;
   expect(live.getStatus(FIRST)).toMatchObject({
     message: expect.stringContaining("direct"),
-    isTrackFault: true,
+    // la vidéo, elle, se lit : la playlist n'a pas à passer à la suivante
+    isTrackFault: false,
   });
 });
 

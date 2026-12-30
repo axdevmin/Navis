@@ -21,6 +21,7 @@ type Status = {
   bootId: string;
   isAutomatic: boolean;
   hasCloud: boolean;
+  cloudDirectory: string;
   cloudError: string | null;
   isBusy: boolean;
   backups: Backup[];
@@ -48,7 +49,7 @@ const formatSize = (bytes: number) =>
         maximumFractionDigits: 1,
       })} Mo`;
 
-/** Sauvegardes de Navis : en créer, les télécharger, revenir à l'une d'elles. */
+/** Sauvegardes de la table : en créer, les télécharger, revenir à l'une d'elles. */
 export const BackupsModal = (props: { close: () => void }) => {
   const request = useApiRequest();
   const token = useAccessToken();
@@ -100,7 +101,7 @@ export const BackupsModal = (props: { close: () => void }) => {
         `/backups/${backup.name}/restore`,
         { method: "POST" }
       );
-      // Navis redémarre : on recharge la page dès qu'il est reparti
+      // la table redémarre : on recharge la page dès qu'il est reparti
       const limit = Date.now() + RESTART_TIMEOUT_MS;
       while (Date.now() < limit) {
         await new Promise((resolve) => setTimeout(resolve, 700));
@@ -110,7 +111,9 @@ export const BackupsModal = (props: { close: () => void }) => {
           await new Promise(() => undefined);
         }
       }
-      throw new Error("Navis ne répond plus. Vérifiez le serveur.");
+      throw new Error(
+        "La table ne s'est pas rouverte. Prévenez l'administrateur de Navis."
+      );
     });
 
   const isBusy = task !== null || status === null;
@@ -143,7 +146,7 @@ export const BackupsModal = (props: { close: () => void }) => {
                 ? "Une sauvegarde est faite chaque nuit ; les dix dernières sont gardées."
                 : "La sauvegarde de nuit n'est pas activée sur ce serveur."}{" "}
               {status.hasCloud
-                ? "Une copie part dans Nextcloud, dossier « Sauvegardes/Navis »."
+                ? `Une copie part dans Nextcloud, dossier « ${status.cloudDirectory} ».`
                 : "Aucune copie n'est envoyée ailleurs : téléchargez-les pour les garder à l'abri."}
             </Text>
           ) : null}
@@ -206,9 +209,9 @@ export const BackupsModal = (props: { close: () => void }) => {
                   onClick={() =>
                     showDialog({
                       header: "Revenir à cette sauvegarde ?",
-                      body: `Navis reprendra son état du ${formatDate(
+                      body: `La table reprendra son état du ${formatDate(
                         backup.createdAt
-                      )}, pour vous et pour les joueurs, et redémarrera quelques secondes. L'état actuel est d'abord sauvegardé : vous pourrez y revenir.`,
+                      )}, pour vous et pour les joueurs, et sera coupée quelques secondes. L'état actuel est d'abord sauvegardé : vous pourrez y revenir.`,
                       confirmButtonText: "Restaurer",
                       onConfirm: () => restore(backup),
                     })
@@ -234,7 +237,7 @@ export const BackupsModal = (props: { close: () => void }) => {
                       header: "Supprimer cette sauvegarde ?",
                       body: `La sauvegarde du ${formatDate(
                         backup.createdAt
-                      )} sera effacée de Navis, sans retour possible.${
+                      )} sera effacée, sans retour possible.${
                         backup.isInCloud ? " Sa copie Nextcloud reste." : ""
                       }`,
                       confirmButtonText: "Supprimer",

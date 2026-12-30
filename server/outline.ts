@@ -1,11 +1,18 @@
 import * as crypto from "crypto";
 import * as http from "http";
 import * as https from "https";
+import { getPublicRequestOptions, PrivateAddressError } from "./public-address";
 
 export type OutlineConfig = {
   /** Adresse publique : elle sert aussi aux liens ouverts par les navigateurs. */
   url: string;
   token: string | null;
+  /** Collection où le MJ pioche ses personnages. */
+  charactersCollection?: string;
+  /** Dossier de cette collection qui réunit les personnages des joueurs. */
+  heroesFolder?: string;
+  /** Refuser une adresse interne au serveur. */
+  isPublicOnly?: boolean;
 };
 
 /** Image du wiki, servie par Navis. */
@@ -85,12 +92,16 @@ const isStory = (title: string) => /^r[ée]cit/i.test(title);
 const SESSION_DATE = /\b(\d{2})\/(\d{2})\/(\d{4})\b/;
 const HEADING = /^#{1,6}\s+(.+?)\s*#*$/;
 
-/** Collection du wiki où le MJ pioche ses personnages. */
 const CHARACTERS_COLLECTION = "Personnages";
 const DEAD = /\s*\((?:mort|morte|morts|mortes)\)\s*$/i;
 
-const getFaction = (group: string): OutlineCharacter["faction"] =>
-  /boussole|compagnie|joueurs|h[ée]ros/i.test(group)
+const getFaction = (
+  group: string,
+  heroesFolder: string
+): OutlineCharacter["faction"] =>
+  (heroesFolder !== "" &&
+    group.trim().toLowerCase() === heroesFolder.trim().toLowerCase()) ||
+  /compagnie|joueurs|h[ée]ros/i.test(group)
     ? "hero"
     : /antagonist|ennemi/i.test(group)
     ? "enemy"
@@ -140,6 +151,14 @@ export class Outline {
     this.config = config;
   }
 
+  /** Le MJ a changé de wiki ou de clé : rien de l'ancien ne doit resservir. */
+  configure(config: OutlineConfig | null) {
+    this.config = config;
+    this.sessionImages.clear();
+    this.parents.clear();
+    this.memories = null;
+  }
+
   get isConfigured() {
     return this.config !== null && this.config.token !== null;
   }
@@ -173,9 +192,29 @@ export class Outline {
     const { token } = this.getConfig();
     const { request } = url.protocol === "https:" ? https : http;
     return new Promise((resolve, reject) => {
+      const fail = (err: Error) => {
+        console.error("Outline:", err.message);
+        reject(
+          new OutlineError(
+            502,
+            "ERR_OUTLINE_UNREACHABLE",
+            err instanceof PrivateAddressError
+              ? err.message
+              : "Le wiki ne répond pas."
+          )
+        );
+      };
+      let guard = {};
+      try {
+        if (this.config?.isPublicOnly) guard = getPublicRequestOptions(url);
+      } catch (err) {
+        fail(err as Error);
+        return;
+      }
       const req = request(
         url,
         {
+          ...guard,
           method: options.method,
           headers: {
             "User-Agent": "navis",
@@ -193,16 +232,7 @@ export class Outline {
       req.setTimeout(options.timeoutMs ?? TIMEOUT_MS, () =>
         req.destroy(new Error("timeout"))
       );
-      req.on("error", (err) => {
-        console.error("Outline:", err.message);
-        reject(
-          new OutlineError(
-            502,
-            "ERR_OUTLINE_UNREACHABLE",
-            "Le wiki ne répond pas."
-          )
-        );
-      });
+      req.on("error", fail);
       req.end(options.body);
     });
   }
@@ -444,14 +474,26 @@ export class Outline {
     ).filter(({ title }) => title !== "");
   }
 
-  /** Fiches de la collection « Personnages », rangées par dossier. */
+  /** Nom des collections que la clé permet de lire. */
+  async getCollectionNames(): Promise<string[]> {
+    const collections = await this.call<Array<{ name: string }>>(
+      "collections.list",
+      { limit: 100 }
+    );
+    return collections.map(({ name }) => name.trim());
+  }
+
+  /** Fiches de la collection des personnages, rangées par dossier. */
   async getCharacters(): Promise<OutlineCharacter[]> {
+    const collectionName =
+      this.config?.charactersCollection?.trim() || CHARACTERS_COLLECTION;
+    const heroesFolder = this.config?.heroesFolder ?? "";
     const collections = await this.call<Array<{ id: string; name: string }>>(
       "collections.list",
       { limit: 100 }
     );
     const collection = collections.find(
-      ({ name }) => name.trim() === CHARACTERS_COLLECTION
+      ({ name }) => name.trim().toLowerCase() === collectionName.toLowerCase()
     );
     if (!collection) return [];
     const tree = await this.call<RawNode[]>("collections.documents", {
@@ -471,11 +513,11 @@ export class Outline {
           name: node.title.replace(DEAD, "").trim(),
           isAlive: !DEAD.test(node.title),
           group,
-          faction: getFaction(group),
+          faction: getFaction(group, heroesFolder),
         });
       }
     };
-    visit(tree, CHARACTERS_COLLECTION);
+    visit(tree, collectionName);
     return characters;
   }
 

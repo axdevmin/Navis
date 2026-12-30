@@ -9,6 +9,7 @@ import * as Button from "../button";
 import * as Icon from "../feather-icons";
 import * as userSession from "../chat/user-session";
 import { Portrait } from "../combat-strip";
+import { TableExits } from "../table-exits";
 import { isSameCharacter } from "./character";
 import { joinScreen_Query } from "./__generated__/joinScreen_Query.graphql";
 
@@ -99,6 +100,8 @@ export const JoinScreen = (props: {
   onCancel: () => void;
   cancelLabel: string;
   submitLabel: string;
+  /** À l'entrée seulement : en jeu, le menu a de quoi sortir. */
+  onLogout?: () => void;
 }): React.ReactElement => {
   const { data } = useLiveQuery<joinScreen_Query>(JoinScreenQuery);
   const [saved] = React.useState(userSession.getUser);
@@ -212,6 +215,7 @@ export const JoinScreen = (props: {
           </Button.Secondary>
         </Actions>
       </form>
+      {props.onLogout ? <TableExits onLogout={props.onLogout} /> : null}
     </CompassGate>
   );
 };

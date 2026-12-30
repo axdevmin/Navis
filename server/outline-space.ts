@@ -49,6 +49,8 @@ type State = Record<SectionKey, string | null> &
   Record<PageKind, Record<string, MirrorPage>> &
   Record<GalleryKind, Record<string, true>> & {
     version: 2;
+    /** Adresse du wiki où est l'espace. */
+    url: string | null;
     collectionId: string | null;
     /** Le MJ a supprimé l'espace : il ne revient que s'il le demande. */
     isPaused: boolean;
@@ -71,6 +73,7 @@ export type SpaceStatus = {
 
 const EMPTY: State = {
   version: 2,
+  url: null,
   collectionId: null,
   mapsPageId: null,
   charactersPageId: null,
@@ -82,6 +85,18 @@ const EMPTY: State = {
   images: {},
   isPaused: false,
   lastSyncAt: null,
+};
+
+export const SPACE_STATE = "outline-space.json";
+
+/** L'espace du wiki que suit un dossier de données, s'il en suit un. */
+export const readCollectionId = (dataDirectory: string): string | null => {
+  try {
+    const state = fs.readJsonSync(path.join(dataDirectory, SPACE_STATE));
+    return typeof state.collectionId === "string" ? state.collectionId : null;
+  } catch {
+    return null;
+  }
 };
 
 /** Limite d'Outline sur le serveur : 25 Mo. */
@@ -156,7 +171,8 @@ export class OutlineSpace {
   private outline: Outline;
   private filePath: string;
   private getSource: () => Promise<SpaceSource>;
-  private isAutomatic: boolean;
+  private isAllowed: boolean;
+  private name: string;
   private state: State;
   private timer: ReturnType<typeof setInterval> | null = null;
   private isStopped = false;
@@ -171,16 +187,55 @@ export class OutlineSpace {
     outline: Outline;
     dataDirectory: string;
     isAutomatic?: boolean;
+    /** Nom de l'espace : deux tables peuvent partager le même wiki. */
+    name?: string;
     getSource: () => Promise<SpaceSource>;
   }) {
     this.outline = deps.outline;
-    this.filePath = path.join(deps.dataDirectory, "outline-space.json");
+    this.filePath = path.join(deps.dataDirectory, SPACE_STATE);
     this.getSource = deps.getSource;
-    this.isAutomatic = (deps.isAutomatic ?? false) && this.outline.isConfigured;
+    this.isAllowed = deps.isAutomatic ?? false;
+    this.name = deps.name ?? "Navis";
     const saved = fs.pathExistsSync(this.filePath)
       ? fs.readJsonSync(this.filePath)
       : null;
-    this.state = { ...EMPTY, ...(saved?.version === 2 ? saved : {}) };
+    this.state = {
+      ...EMPTY,
+      // absente des suivis plus anciens : c'est le wiki déjà relié
+      url: this.outline.address,
+      ...(saved?.version === 2 ? saved : {}),
+    };
+  }
+
+  /** Le MJ a changé l'adresse du wiki depuis la dernière copie. */
+  private get hasMoved() {
+    const { url } = this.state;
+    const { address } = this.outline;
+    return url !== null && address !== null && url !== address;
+  }
+
+  /**
+   * Après un changement d'adresse : le même wiki a encore l'espace ; un autre
+   * n'en a rien, et on y repart de zéro.
+   */
+  private async followWiki() {
+    const url = this.outline.address;
+    if (url === null || this.state.url === url) return;
+    const { collectionId } = this.state;
+    const isSameWiki =
+      !this.hasMoved ||
+      collectionId === null ||
+      (await this.outline.collectionExists(collectionId));
+    await this.save(isSameWiki ? { url } : { ...EMPTY, url });
+  }
+
+  private get isAutomatic() {
+    return this.isAllowed && this.outline.isConfigured;
+  }
+
+  configure({ isAutomatic, name }: { isAutomatic: boolean; name: string }) {
+    this.isAllowed = isAutomatic;
+    this.name = name;
   }
 
   private async save(patch: Partial<State>) {
@@ -193,15 +248,17 @@ export class OutlineSpace {
 
   private assertRunning() {
     if (this.isStopped) throw new Error("Navis s'arrête.");
+    // la suite irait dans un wiki avec les pages d'un autre
+    if (this.hasMoved) throw new Error("Le wiki a changé pendant la copie.");
   }
 
   getMapPageId(mapId: string): string | null {
+    if (this.hasMoved) return null;
     return this.state.maps[mapId]?.pageId ?? null;
   }
 
   /** Vérifie régulièrement s'il y a du nouveau ; n'appelle le wiki que si oui. */
   startAutomatic({ firstDelayMs = 15_000, intervalMs = 5 * 60_000 } = {}) {
-    if (!this.isAutomatic) return;
     const tick = () => this.syncAutomatically().catch(() => undefined);
     const first = setTimeout(() => {
       tick();
@@ -226,7 +283,11 @@ export class OutlineSpace {
   }
 
   async syncAutomatically(): Promise<void> {
-    if (this.isStopped || this.isRunning || this.state.isPaused) return;
+    // relu à chaque passage : le MJ relie ou coupe son wiki sans redémarrage
+    if (!this.isAutomatic) return;
+    if (this.isStopped || this.isRunning) return;
+    if (this.hasMoved) await this.followWiki();
+    if (this.state.isPaused) return;
     const pending = await this.getPending(await this.getSource());
     if (pending.count === 0) return;
     const { collectionId } = this.state;
@@ -288,8 +349,11 @@ export class OutlineSpace {
   async getStatus(): Promise<SpaceStatus> {
     const pending = await this.getPending(await this.getSource());
     return {
-      isAutomatic: this.isAutomatic && !this.state.isPaused,
-      isCreated: this.state.collectionId !== null && !this.state.isPaused,
+      isAutomatic: this.isAutomatic && (!this.state.isPaused || this.hasMoved),
+      isCreated:
+        this.state.collectionId !== null &&
+        !this.state.isPaused &&
+        !this.hasMoved,
       isRunning: this.isRunning,
       done: this.done,
       total: this.total,
@@ -338,13 +402,14 @@ export class OutlineSpace {
   }
 
   private async copy() {
+    await this.followWiki();
     const { collectionId } = this.state;
     if (
       collectionId !== null &&
       !(await this.outline.collectionExists(collectionId))
     ) {
       // espace supprimé dans Outline : ses pages le sont aussi, on repart à zéro
-      await this.save(EMPTY);
+      await this.save({ ...EMPTY, url: this.state.url });
     } else if (this.state.isPaused) {
       await this.save({ isPaused: false });
     }
@@ -355,7 +420,7 @@ export class OutlineSpace {
     if (this.state.collectionId === null) {
       await this.save({
         collectionId: await this.outline.createPrivateCollection({
-          name: "Navis",
+          name: this.name,
           description:
             "Copie lisible des données de Navis : cartes, personnages, tokens et images. Espace privé du MJ : les notes de carte y contiennent des secrets.",
         }),
@@ -446,6 +511,7 @@ export class OutlineSpace {
       });
     }
     const { imageMarkdown } = this.state[kind][page.id];
+    this.assertRunning();
     const isUpdated = await this.outline.updateDocument(pageId, {
       title: page.title,
       text: imageMarkdown ? `${imageMarkdown}\n\n${page.text}` : page.text,

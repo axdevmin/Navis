@@ -5,7 +5,7 @@ import * as path from "path";
 import { Settings } from "./settings";
 import { Sounds } from "./sounds";
 import { parseYouTubeLink } from "./youtube-links";
-import type { AudioStatus, Track } from "./youtube-audio";
+import type { AudioStatus, Track, YouTubeAudioListener } from "./youtube-audio";
 
 /** Le serveur sans YouTube : les pistes sont prêtes quand le test le dit. */
 class FakeYouTube {
@@ -13,8 +13,13 @@ class FakeYouTube {
   tracks: Array<Track> = [{ id: "dQw4w9WgXcQ", title: "Taverne", duration: 0 }];
   prepared: Array<string> = [];
   areReady = true;
-  onChange: (id: string) => void = () => undefined;
-  getKept: () => Array<string> = () => [];
+  listeners = new Set<YouTubeAudioListener>();
+  listen = (listener: YouTubeAudioListener) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+  getKept = () =>
+    Array.from(this.listeners).flatMap(({ getKept }) => getKept?.() ?? []);
   listTracks = async () => this.tracks;
   getStatus = (id: string): AudioStatus =>
     this.statuses.get(id) ??
@@ -25,7 +30,7 @@ class FakeYouTube {
   };
   settle(id: string, status: AudioStatus) {
     this.statuses.set(id, status);
-    this.onChange(id);
+    this.listeners.forEach(({ onChange }) => onChange?.(id));
   }
 }
 let youTube: FakeYouTube;
@@ -287,15 +292,40 @@ test("« précédent » reprend un titre entamé, ou revient en arrière", async
   expect(getTrack()).toBe("Route");
 });
 
-test("le temps ne court qu'une fois la piste arrivée sur le serveur", async () => {
+test("la musique part sans attendre que le serveur ait gardé la piste", async () => {
   youTube.areReady = false;
   const { id } = await sounds.addYouTube(VIDEO, "video");
   sounds.change({ play: id });
   now += 20_000;
-  expect(sounds.getPosition()).toBe(0);
+  expect(sounds.getPosition()).toBe(20);
+  // l'écran qui passe de la vidéo à la piste reste au même endroit
   youTube.settle("dQw4w9WgXcQ", { type: "ready" });
   now += 3_000;
-  expect(sounds.getPosition()).toBe(3);
+  expect(sounds.getPosition()).toBe(23);
+});
+
+test("la durée lue par la vidéo du MJ est retenue, sans changer celles connues", async () => {
+  youTube.tracks = [
+    { id: "aaaaaaaaaaa", title: "Route", duration: 0 },
+    { id: "bbbbbbbbbbb", title: "Auberge", duration: 200 },
+  ];
+  const { id } = await sounds.addYouTube(
+    `https://www.youtube.com/playlist?list=${LIST}`,
+    "playlist"
+  );
+  await sounds.loadTracks(id);
+  sounds.change({ play: id });
+  sounds.setTrackDuration("bbbbbbbbbbb", 5);
+  sounds.setTrackDuration("aaaaaaaaaaa", NaN);
+  sounds.setTrackDuration("aaaaaaaaaaa", 90);
+  sounds.setTrackDuration("aaaaaaaaaaa", 7);
+  expect(sounds.get(id)!.tracks!.map((track) => track.duration)).toEqual([
+    90, 200,
+  ]);
+  // le serveur sait maintenant quand passer à la suivante
+  now += 90_000;
+  sounds.tick();
+  expect(getTrack()).toBe("Auberge");
 });
 
 test("une vidéo retirée n'arrête pas la playlist, une panne du serveur si", async () => {

@@ -2,6 +2,7 @@ import {
   findTurn,
   gatherGroups,
   numberNames,
+  placeByInitiative,
   sortByInitiative,
   tickTimers,
 } from "./combat-turns";
@@ -99,4 +100,51 @@ test("un groupe partage son jet, les héros attendent les joueurs", () => {
   expect(find("Gobelin 1").initiative).toBe(find("Gobelin 2").initiative);
   expect(find("Gobelin 1").groupId).toBe("groupe");
   expect(find("Ogre").groupId).toBeNull();
+});
+
+const ids = (order: ReadonlyArray<{ id: string }>) => order.map((p) => p.id);
+
+test("une initiative changée ne replace que celui qu'elle concerne", () => {
+  // C passé devant à la main, malgré son 1
+  const order = [
+    fighter("C", { initiative: 1 }),
+    fighter("A", { initiative: 8 }),
+    fighter("B", { initiative: 4 }),
+  ];
+  const change = (id: string, initiative: number) =>
+    ids(
+      placeByInitiative(
+        order.map((p) => (p.id === id ? { ...p, initiative } : p)),
+        id
+      )
+    );
+  expect(change("B", 12)).toEqual(["B", "C", "A"]);
+  expect(change("A", 2)).toEqual(["C", "B", "A"]);
+  expect(change("B", 8)).toEqual(["C", "A", "B"]);
+  expect(change("inconnu", 3)).toEqual(["C", "A", "B"]);
+});
+
+test("un groupe se replace en entier, avant ceux dont on attend le jet", () => {
+  const order = [
+    fighter("ogre", { initiative: 15 }),
+    fighter("g1", { groupId: "g", initiative: 5 }),
+    fighter("g2", { groupId: "g", initiative: 5 }),
+    fighter("attendu", { initiative: 0, isInitiativePending: true }),
+    fighter("héros", { initiative: -3 }),
+  ];
+  expect(ids(placeByInitiative(order, "héros"))).toEqual([
+    "ogre",
+    "g1",
+    "g2",
+    "héros",
+    "attendu",
+  ]);
+  expect(
+    ids(
+      placeByInitiative(
+        order.map((p) => (p.id[0] === "g" ? { ...p, initiative: 20 } : p)),
+        "g2"
+      )
+    ).slice(0, 3)
+  ).toEqual(["g1", "g2", "ogre"]);
 });

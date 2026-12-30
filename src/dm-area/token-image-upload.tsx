@@ -16,6 +16,7 @@ import {
 } from "./__generated__/tokenImageUpload_TokenImageCreateMutation.graphql";
 import { TokenImageCropper } from "./token-image-cropper";
 import { useAccessToken } from "../hooks/use-access-token";
+import { useErrorToast } from "../hooks/use-error-toast";
 
 const RequestTokenImageUploadMutation = graphql`
   mutation tokenImageUpload_RequestTokenImageUploadMutation(
@@ -95,6 +96,7 @@ export const useTokenImageUpload = () => {
 
   const environment = useRelayEnvironment();
   const accessToken = useAccessToken();
+  const showError = useErrorToast();
 
   const showCropper = (
     file: File,
@@ -115,7 +117,7 @@ export const useTokenImageUpload = () => {
 
       const { requestTokenImageUpload } =
         await new Promise<tokenImageUpload_RequestTokenImageUploadMutationResponse>(
-          (resolve) =>
+          (resolve, reject) =>
             commitMutation<tokenImageUpload_RequestTokenImageUploadMutation>(
               environment,
               {
@@ -127,6 +129,7 @@ export const useTokenImageUpload = () => {
                   },
                 },
                 onCompleted: resolve,
+                onError: reject,
               }
             )
         );
@@ -147,7 +150,7 @@ export const useTokenImageUpload = () => {
         }
         const { tokenImageCreate } =
           await new Promise<tokenImageUpload_TokenImageCreateMutationResponse>(
-            (resolve) =>
+            (resolve, reject) =>
               commitMutation<tokenImageUpload_TokenImageCreateMutation>(
                 environment,
                 {
@@ -161,6 +164,7 @@ export const useTokenImageUpload = () => {
                     connections,
                   },
                   onCompleted: resolve,
+                  onError: reject,
                 }
               )
           );
@@ -192,10 +196,12 @@ export const useTokenImageUpload = () => {
           imageUrl: objectUrl,
           fileName,
           sourceImageHash,
-          onConfirm: async (params) => {
+          onConfirm: (params) => {
             if (params.type === "File") {
-              const hash = await generateSHA256FileHash(params.file);
-              uploadFile(hash, params.file, params.title, sourceImageHash);
+              const { file, title } = params;
+              generateSHA256FileHash(file)
+                .then((hash) => uploadFile(hash, file, title, sourceImageHash))
+                .catch(showError("Le portrait n'a pas pu être envoyé."));
             }
             if (params.type === "TokenImage") {
               onSelect?.(params);
@@ -209,10 +215,7 @@ export const useTokenImageUpload = () => {
           },
         });
       })
-      .catch((err) => {
-        // TODO: better error message
-        console.error(err);
-      });
+      .catch(showError("Cette image n'a pas pu être lue."));
   };
 
   return [

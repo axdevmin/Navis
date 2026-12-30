@@ -5,6 +5,7 @@ import { ds } from "../design-system";
 import { LOW, Rose, RoseSpot, Stage, UPRIGHT } from "./compass-stage";
 import { Emblem } from "./emblem";
 import { NeedleState } from "./use-needle";
+import { VersionTag } from "./version-tag";
 import { Wordmark } from "./wordmark";
 
 /** La boussole quitte le centre, où tournait le chargement. */
@@ -98,15 +99,18 @@ export const CompassGate: React.FC<{
   needle: NeedleState;
   /** Sur un téléphone, laisse toute la place au formulaire. */
   isLong?: boolean;
-}> = ({ title, needle, isLong = false, children }) => (
+  /** Le centre de la boussole, pour y viser quelque chose. */
+  centerRef?: React.Ref<HTMLDivElement>;
+}> = ({ title, needle, isLong = false, centerRef, children }) => (
   <Stage>
-    <MovingRoseSpot data-is-wide-only={isLong}>
+    <MovingRoseSpot ref={centerRef} data-is-wide-only={isLong}>
       <Rose needle={needle} />
     </MovingRoseSpot>
     <Panel>
       <Name data-is-beside-rose={!isLong}>
         <Emblem size={44} />
         <Wordmark height={34} />
+        <VersionTag />
       </Name>
       <Body data-is-under-rose={!isLong}>
         <h1>{title}</h1>

@@ -14,6 +14,8 @@ type Doc = {
   title: string;
   text: string;
   parentDocumentId?: string;
+  /** L'adresse par laquelle la demande est arrivée. */
+  host?: string;
 };
 
 let directory: string;
@@ -95,7 +97,11 @@ beforeEach(async () => {
           ? send({ id: body.id })
           : fail(404);
       case "/api/documents.create": {
-        const doc = { ...body, id: `d${docs.length + 1}` };
+        const doc = {
+          ...body,
+          id: `d${docs.length + 1}`,
+          host: req.headers.host,
+        };
         docs.push(doc);
         return send(doc);
       }
@@ -281,4 +287,60 @@ it("arrêté en pleine copie, reprend ensuite sans page en double", async () => 
   const titles = docs.map((doc) => doc.title);
   expect(new Set(titles).size).toBe(titles.length);
   expect(titles).toContain("Lidda");
+});
+
+describe("quand l'adresse du wiki change", () => {
+  const url = "http://localhost";
+  const moveTo = (host: string) => {
+    const { port } = server.address() as AddressInfo;
+    outline.configure({ url: `${host}:${port}`, token: "cle" });
+  };
+
+  it("crée l'espace dans le nouveau wiki, même sans rien de neuf", async () => {
+    const space = createSpace(true);
+    await space.syncAutomatically();
+    expect(space.getMapPageId("m1")).not.toBeNull();
+    // un autre wiki, vide
+    collections = [];
+    docs = [];
+    moveTo(url);
+    expect(await space.getStatus()).toMatchObject({ isCreated: false });
+    expect(space.getMapPageId("m1")).toBeNull();
+    await space.syncAutomatically();
+    expect(collections).toHaveLength(1);
+    expect(getDoc("Crypte")).toBeDefined();
+    expect(await space.getStatus()).toMatchObject({
+      isAutomatic: true,
+      isCreated: true,
+      pending: 0,
+    });
+  });
+
+  it("garde l'espace si c'est le même wiki", async () => {
+    const space = createSpace(true);
+    await space.syncAutomatically();
+    const count = docs.length;
+    moveTo(url);
+    await space.syncAutomatically();
+    expect(collections).toHaveLength(1);
+    expect(docs).toHaveLength(count);
+    expect((await space.getStatus()).isCreated).toBe(true);
+  });
+
+  it("ne mélange pas deux wikis si l'adresse change en pleine copie", async () => {
+    const space = createSpace(true);
+    const syncing = space.sync();
+    while (!getDoc("Crypte")) await new Promise((r) => setTimeout(r, 1));
+    collections = [];
+    docs = [];
+    moveTo(url);
+    await expect(syncing).rejects.toBeDefined();
+    // la dernière demande faite à l'ancien wiki peut encore arriver ici
+    expect(docs.filter(({ host }) => host?.startsWith("localhost"))).toEqual(
+      []
+    );
+    await space.syncAutomatically();
+    expect(collections).toHaveLength(1);
+    expect(getDoc("Lidda")).toBeDefined();
+  });
 });

@@ -9,6 +9,7 @@ import { Wordmark } from "../brand/wordmark";
 import { Portrait } from "../combat-strip";
 import { ds } from "../design-system";
 import { useLiveQuery } from "../hooks/use-live-query";
+import { startWithGameMaster } from "../game-master";
 import { formatSessionDate, useMemories } from "./use-memories";
 import type { ViewMode } from "./view-mode";
 import { waitingScreen_UsersQuery } from "./__generated__/waitingScreen_UsersQuery.graphql";
@@ -258,6 +259,18 @@ const RoundTable = (props: { message: string; needle: NeedleState }) => (
   </>
 );
 
+/** Au-delà, les quatre messages de l'anneau se toucheraient. */
+const MAX_RING_LENGTH = 26;
+
+const getPreparingMessage = (isOnRing: boolean) => {
+  const message = `${startWithGameMaster({
+    withRole: false,
+  })} prépare la carte`;
+  return isOnRing && message.length > MAX_RING_LENGTH
+    ? "Le MJ prépare la carte"
+    : message;
+};
+
 /** Aucune carte n'est diffusée : on revoit des scènes déjà jouées. */
 export const WaitingScreen = (props: {
   mode: ViewMode;
@@ -269,7 +282,7 @@ export const WaitingScreen = (props: {
   const scene = scenes.length > 0 ? scenes[scenes.length - 1] : null;
   const message = props.isArriving
     ? "La carte arrive"
-    : "Le MJ prépare la carte";
+    : getPreparingMessage(props.mode === "board" && !scene);
   const needle = props.isArriving ? "north" : "drift";
 
   if (props.mode === "board" && !scene) {

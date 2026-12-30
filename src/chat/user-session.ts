@@ -6,6 +6,8 @@ import * as E from "fp-ts/lib/Either";
 import { pipe } from "fp-ts/lib/pipeable";
 import { flow } from "fp-ts/lib/function";
 import { PathReporter } from "io-ts/lib/PathReporter";
+import { getPagePath } from "../public-url";
+import { getTableKey } from "../table";
 
 const UserRecord = t.intersection(
   [
@@ -20,14 +22,13 @@ const UserRecord = t.intersection(
  * Le MJ et un joueur ouverts dans le même navigateur sont deux personnes : le
  * même identifiant ferait passer l'un pour l'autre.
  */
-const STORAGE_KEY = /\/mj\/?$/.test(window.location.pathname)
-  ? "user.dm"
-  : "user";
+const getStorageKey = () =>
+  getTableKey(/\/mj$/.test(getPagePath()) ? "user.dm" : "user");
 
 export type UserRecordType = t.TypeOf<typeof UserRecord>;
 
 const readUserFromLocalStorage = (): E.Either<Error, string | null> =>
-  E.tryCatch(() => window.localStorage.getItem(STORAGE_KEY), E.toError);
+  E.tryCatch(() => window.localStorage.getItem(getStorageKey()), E.toError);
 
 const mapNullUserToError = (input: string | null): E.Either<Error, string> =>
   input === null
@@ -54,7 +55,7 @@ export const getUser = (): UserRecordType | null =>
   );
 
 export const saveUser = (user: UserRecordType) => {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(user));
+  localStorage.setItem(getStorageKey(), JSON.stringify(user));
 };
 
 /** Identifiant neuf ; `crypto.randomUUID` manque hors HTTPS (réseau local). */

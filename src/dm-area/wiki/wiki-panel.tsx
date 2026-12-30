@@ -4,7 +4,7 @@ import * as Icon from "../../feather-icons";
 import { ds } from "../../design-system";
 import { controlBase, isSearchShortcut, Kbd } from "../../ui";
 import { openCommandPalette } from "../command-palette";
-import { buildApiUrl, buildUrl } from "../../public-url";
+import { buildApiUrl } from "../../public-url";
 import { useShareTextAction } from "../../hooks/use-share-text-action";
 import { WikiText } from "../../wiki-text";
 import { FACTION_META } from "../combat/combat-faction";
@@ -25,7 +25,6 @@ import { useAddWikiCharacter, WikiCharacter } from "./use-add-wiki-character";
 export const OPEN_WIKI_SPACE_EVENT = "navis:open-wiki-space";
 
 export type WikiSearch = {
-  isConfigured: boolean;
   address: string | null;
   results: SearchResult[];
 };
@@ -201,7 +200,7 @@ const Characters = (props: { board: Board; onOpen: (id: string) => void }) => {
                 >
                   <Avatar style={{ background: color }}>
                     {portrait ? (
-                      <img src={buildUrl(portrait.url)} alt="" />
+                      <img src={portrait.url} alt="" />
                     ) : (
                       character.name.charAt(0)
                     )}
@@ -280,7 +279,7 @@ const Space = (props: { mapId: string; onOpen: (id: string) => void }) => {
             : `${data.pending} élément${
                 data.pending > 1 ? "s" : ""
               } de Navis à recopier.`
-          : "Crée une collection « Navis » dans Outline, copie lisible de vos données : une page par carte (image, notes, tokens), une par personnage de la bibliothèque, et les galeries de tokens et d'images. Vous seul la verrez, tant que vous ne la partagez pas."}
+          : "Crée dans Outline une collection pour Navis, copie lisible de vos données : une page par carte (image, notes, tokens), une par personnage de la bibliothèque, et les galeries de tokens et d'images. Vous seul la verrez, tant que vous ne la partagez pas."}
         {data.lastSyncAt
           ? ` Dernière copie le ${new Date(data.lastSyncAt).toLocaleString(
               "fr-FR",
@@ -308,7 +307,7 @@ const Space = (props: { mapId: string; onOpen: (id: string) => void }) => {
         <Hint>
           {data.isAutomatic
             ? "Navis recopie seul les changements, toutes les cinq minutes."
-            : "La copie automatique n'est pas activée sur ce serveur."}{" "}
+            : "La copie automatique est arrêtée. Si ce serveur la permet, elle s'active dans « Réglages de la table », partie « Wiki Outline »."}{" "}
           Vos textes vont dans la sous-page « Mes notes » de chaque carte :
           Navis n'y touche jamais, mais réécrit le reste.
         </Hint>
@@ -368,7 +367,6 @@ const Home = (props: {
   const state = useWiki<WikiSearch>("/search?query=", {
     isValid: isWikiSearch,
   });
-  const isConfigured = state.status !== "done" || state.data.isConfigured;
 
   return (
     <>
@@ -382,34 +380,27 @@ const Home = (props: {
           <OutlineLink href={state.data.address} title="Ouvrir Outline" />
         ) : null}
       </Header>
-      {isConfigured ? (
-        <Tabs role="tablist">
-          {TABS.map((tab) => (
-            <TabButton
-              key={tab.id}
-              role="tab"
-              aria-selected={tab.id === props.tab}
-              onClick={() => props.setTab(tab.id)}
-            >
-              {tab.label}
-            </TabButton>
-          ))}
-        </Tabs>
-      ) : null}
+      <Tabs role="tablist">
+        {TABS.map((tab) => (
+          <TabButton
+            key={tab.id}
+            role="tab"
+            aria-selected={tab.id === props.tab}
+            onClick={() => props.setTab(tab.id)}
+          >
+            {tab.label}
+          </TabButton>
+        ))}
+      </Tabs>
       <Body>
-        {isConfigured && props.tab === "characters" ? (
+        {props.tab === "characters" ? (
           <Characters board={props.board} onOpen={props.onOpen} />
-        ) : isConfigured && props.tab === "space" ? (
+        ) : props.tab === "space" ? (
           <Space mapId={props.mapId} onOpen={props.onOpen} />
         ) : state.status === "loading" ? (
           <Hint>Chargement…</Hint>
         ) : state.status === "error" ? (
           <Hint role="alert">{state.message}</Hint>
-        ) : !state.data.isConfigured ? (
-          <Hint>
-            Le wiki n'est pas relié à Navis. Ajoutez OUTLINE_URL et
-            OUTLINE_CLE_API à la configuration du serveur.
-          </Hint>
         ) : state.data.results.length === 0 ? (
           <Hint>Aucun résumé de séance pour l'instant.</Hint>
         ) : (

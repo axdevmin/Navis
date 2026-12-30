@@ -5,6 +5,9 @@ import { StoreType as LevaStoreType } from "leva/dist/declarations/src/types";
 
 export type SharedTokenStateStore = {
   selectedItems: Map<string, LevaStoreType>;
+  /** Un combattant sans token sur la carte ; jamais en même temps qu'un token. */
+  selectedFighter: { id: string } | null;
+  selectFighter: (participantId: string) => void;
   toggleSelectItem: (tokenId: string, store: LevaStoreType) => void;
   setSelectedItem: (tokenId: string, store: LevaStoreType) => void;
   clearSelectedItems: () => void;
@@ -24,6 +27,9 @@ export const tokenStores = new Map<string, LevaStoreType>();
 const createStore = () =>
   create<SharedTokenStateStore>((set, get) => ({
     selectedItems: new Map(),
+    selectedFighter: null,
+    selectFighter: (id) =>
+      set({ selectedItems: new Map(), selectedFighter: { id } }),
     toggleSelectItem: (tokenId, store) => {
       const selectedItems = new Map(get().selectedItems);
       if (selectedItems.has(tokenId)) {
@@ -31,15 +37,18 @@ const createStore = () =>
       } else {
         selectedItems.set(tokenId, store);
       }
-      set({ selectedItems });
+      set({ selectedItems, selectedFighter: null });
     },
     setSelectedItem: (tokenId, store) => {
-      set({ selectedItems: new Map([[tokenId, store]]) });
+      set({
+        selectedItems: new Map([[tokenId, store]]),
+        selectedFighter: null,
+      });
     },
     clearSelectedItems: () => {
       const state = get();
-      if (state.selectedItems.size) {
-        set({ selectedItems: new Map() });
+      if (state.selectedItems.size || state.selectedFighter) {
+        set({ selectedItems: new Map(), selectedFighter: null });
       }
     },
     removeSelectItem: (tokenId) => {
@@ -162,6 +171,27 @@ export const useSelectToken = () => {
       return true;
     },
     [setSelectedItem]
+  );
+};
+
+const selectedFighterSelector = (store: SharedTokenStateStore) =>
+  store.selectedFighter;
+export const useSelectedFighter = () =>
+  useSharedTokenStateStoreStrict()(selectedFighterSelector);
+
+const selectFighterSelector = (store: SharedTokenStateStore) =>
+  store.selectFighter;
+/** Choisit un combattant : par son token, ou lui-même s'il n'en a pas. */
+export const useSelectFighter = () => {
+  const selectToken = useSelectToken();
+  const selectFighter = useSharedTokenStateStoreStrict()(selectFighterSelector);
+  return React.useCallback(
+    (fighter: { readonly id: string; readonly tokenId: string | null }) => {
+      if (fighter.tokenId === null || !selectToken(fighter.tokenId)) {
+        selectFighter(fighter.id);
+      }
+    },
+    [selectToken, selectFighter]
   );
 };
 

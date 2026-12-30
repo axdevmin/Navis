@@ -1,6 +1,6 @@
 import { pipe } from "fp-ts/lib/function";
 import * as RT from "fp-ts/lib/ReaderTask";
-import { t, GraphQLContextType } from "..";
+import { t, GraphQLContextType } from "../factory";
 import * as auth from "../../auth";
 import { invalidateResourcesRT } from "../../live-query-store";
 import {
@@ -128,7 +128,7 @@ const GraphQLMusicType = t.objectType<PlayingMusic>({
     }),
     t.field({
       name: "videoId",
-      description: "Vidéo YouTube dont le serveur diffuse la piste audio.",
+      description: "Vidéo YouTube ; null pour un fichier.",
       type: t.String,
       resolve: ({ track }) => track?.id ?? null,
     }),
@@ -159,6 +159,8 @@ const GraphQLMusicType = t.objectType<PlayingMusic>({
     }),
     t.field({
       name: "status",
+      description:
+        "Où en est la piste sur le serveur. Sans elle, l'écran qui joue lit la vidéo.",
       type: t.NonNull(GraphQLMusicStatusEnum),
       resolve: ({ status }) =>
         status.type === "missing" ? "loading" : status.type,
@@ -483,6 +485,35 @@ export const mutationFields = [
             return true;
           },
           ["Query.soundState"]
+        ),
+        context
+      ),
+  }),
+  t.field({
+    name: "soundTrackDurationSet",
+    description: "La durée de la vidéo en cours, quand le serveur l'ignore.",
+    type: t.NonNull(t.Boolean),
+    args: {
+      input: t.arg(
+        t.NonNullInput(
+          t.inputObjectType({
+            name: "SoundTrackDurationSetInput",
+            fields: () => ({
+              videoId: { type: t.NonNullInput(t.ID) },
+              duration: { type: t.NonNullInput(t.Float) },
+            }),
+          })
+        )
+      ),
+    },
+    resolve: (_, { input }, context) =>
+      RT.run(
+        asDm(
+          ({ sounds }) => {
+            sounds.setTrackDuration(input.videoId, input.duration);
+            return true;
+          },
+          ["Query.soundState", "Query.soundLibrary"]
         ),
         context
       ),

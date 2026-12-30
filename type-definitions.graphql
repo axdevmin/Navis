@@ -215,6 +215,7 @@ type Query {
   Les sons du MJ, le dernier ajouté d'abord (MJ seulement).
   """
   soundLibrary: [SoundItem!]!
+  tableIntegrations: TableIntegrations!
 
   """
   All reusable character presets in the library.
@@ -516,13 +517,13 @@ type MapToken {
   visionMemory: Boolean!
 
   """
-  Points de vie. Pour un joueur : ceux des héros, et ceux que le MJ montre.
+  Points de vie. Pour un joueur : seulement ceux que le MJ montre.
   """
   hp: Int
   hpMax: Int
 
   """
-  Le MJ montre ces points de vie aux joueurs.
+  Les joueurs voient ces points de vie : d'habitude ceux des héros seulement, sinon au choix du MJ.
   """
   showHpToPlayers: Boolean!
   imageUrl: String
@@ -728,7 +729,7 @@ type CombatParticipant {
   conditions: [String!]!
 
   """
-  Points de vie. Pour un joueur : ceux des héros, et ceux que le MJ montre.
+  Points de vie. Pour un joueur : seulement ceux que le MJ montre.
   """
   hp: Int
   hpMax: Int
@@ -855,7 +856,7 @@ type PlayingMusic {
   kind: SoundKind!
 
   """
-  Vidéo YouTube dont le serveur diffuse la piste audio.
+  Vidéo YouTube ; null pour un fichier.
   """
   videoId: String
 
@@ -878,6 +879,10 @@ type PlayingMusic {
   Seule, la musique tourne en boucle ; sinon, on enchaîne.
   """
   isLooping: Boolean!
+
+  """
+  Où en est la piste sur le serveur. Sans elle, l'écran qui joue lit la vidéo.
+  """
   status: PlayingMusicStatus!
 
   """
@@ -984,6 +989,14 @@ type SoundTrack {
   Secondes ; 0 si YouTube ne l'a pas dit.
   """
   duration: Float!
+}
+
+"""
+Ce que les services reliés permettent : un écran cache ce qui ne marcherait pas.
+"""
+type TableIntegrations {
+  hasWiki: Boolean!
+  hasCloud: Boolean!
 }
 
 """
@@ -1209,6 +1222,11 @@ type Mutation {
   Agir sur ce qui se joue : seuls les champs donnés changent.
   """
   soundChange(input: SoundChangeInput!): Boolean!
+
+  """
+  La durée de la vidéo en cours, quand le serveur l'ignore.
+  """
+  soundTrackDurationSet(input: SoundTrackDurationSetInput!): Boolean!
   soundAddYouTube(input: SoundAddYouTubeInput!): SoundItem!
 
   """
@@ -1483,8 +1501,12 @@ input MapTokenAddManyTokenInput {
   imageUrl: String
   lightType: String
   lightRadius: Float
+  visionRadius: Float
+  visionMemory: Boolean
+  conditions: [String!]
   hp: Int
   hpMax: Int
+  showHpToPlayers: Boolean
 
   """
   Numbered copies, laid side by side.
@@ -1844,6 +1866,11 @@ input SoundChannelInput {
   name: MixerChannel!
   volume: Float
   isMuted: Boolean
+}
+
+input SoundTrackDurationSetInput {
+  videoId: ID!
+  duration: Float!
 }
 
 input SoundAddYouTubeInput {

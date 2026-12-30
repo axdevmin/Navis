@@ -3,6 +3,7 @@ import * as fs from "fs-extra";
 import type { CurrentSession, PastSession } from "./sessions";
 import type { MapAmbience, SoundItem, SoundState } from "./sounds";
 import type { SoundMood } from "./sound-moods";
+import { setAsideSync, toJson, writeFileSafelySync } from "./write-file";
 
 type SettingsEntity = {
   currentMapId: string | null;
@@ -35,20 +36,38 @@ const defaultSettings: Readonly<SettingsEntity> = {
 export class Settings {
   private _settingsPath: string;
   private settings: SettingsEntity;
+  private isClosed = false;
   constructor({ dataDirectory }: { dataDirectory: string }) {
     this._settingsPath = path.join(dataDirectory, "settings.json");
-    let settings = {};
-    try {
-      const settingsRaw = fs.readFileSync(this._settingsPath, "utf8");
-      settings = JSON.parse(settingsRaw);
-    } catch (err) {
-      fs.writeFileSync(
-        this._settingsPath,
-        JSON.stringify(defaultSettings, undefined, 2)
-      );
-    }
+    this.settings = { ...defaultSettings, ...this.read() };
+  }
 
-    this.settings = Object.assign({}, defaultSettings, settings);
+  private read(): Partial<SettingsEntity> {
+    let raw: string;
+    try {
+      raw = fs.readFileSync(this._settingsPath, "utf8");
+    } catch (err) {
+      // un disque qui refuse de lire n'est pas une table neuve
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+      writeFileSafelySync(this._settingsPath, toJson(defaultSettings));
+      return {};
+    }
+    try {
+      const settings = JSON.parse(raw);
+      if (settings === null || typeof settings !== "object") {
+        throw new Error("Ce ne sont pas des réglages.");
+      }
+      return settings;
+    } catch (err) {
+      // il contient peut-être encore les séances et les sons : on le garde
+      const aside = setAsideSync(this._settingsPath);
+      console.error(
+        `[settings] Réglages illisibles, gardés ici : ${aside}`,
+        err
+      );
+      writeFileSafelySync(this._settingsPath, toJson(defaultSettings));
+      return {};
+    }
   }
 
   get<TKey extends keyof SettingsEntity>(name: TKey): SettingsEntity[TKey] {
@@ -65,9 +84,12 @@ export class Settings {
   /** Plusieurs réglages en une seule écriture : tous, ou aucun. */
   setMany(values: Partial<SettingsEntity>) {
     Object.assign(this.settings, values);
-    fs.writeFileSync(
-      this._settingsPath,
-      JSON.stringify(this.settings, undefined, 2)
-    );
+    if (this.isClosed) return;
+    writeFileSafelySync(this._settingsPath, toJson(this.settings));
+  }
+
+  /** Le fichier peut être remplacé : plus rien n'y est écrit. */
+  close() {
+    this.isClosed = true;
   }
 }

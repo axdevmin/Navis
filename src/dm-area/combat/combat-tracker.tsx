@@ -1,17 +1,11 @@
 import * as React from "react";
-import {
-  ConditionIcon,
-  ConditionToggleGrid,
-  resolveConditions,
-} from "../../token-conditions";
-import { UpdateTokenContext } from "../../update-token-context";
+import { ConditionIcon, resolveConditions } from "../../token-conditions";
+import { useSelectFighter } from "../../shared-token-state";
 import graphql from "babel-plugin-relay/macro";
 import { useFragment, useMutation } from "relay-hooks";
 import styled from "@emotion/styled/macro";
 import { ds } from "../../design-system";
 import * as Icon from "../../feather-icons";
-import { HitPointsEditor } from "./hit-points-editor";
-import { ConditionTimers } from "./condition-timers";
 import { InitiativeField } from "./initiative-field";
 import { Stepper } from "../../stepper";
 import { getTurnName, groupTurns, moveTurn } from "../../combat-groups";
@@ -56,13 +50,8 @@ const CombatTrackerMapFragment = graphql`
         conditions
         groupId
         isInitiativePending
-        conditionTimers {
-          conditionId
-          remaining
-        }
         hp
         hpMax
-        showHpToPlayers
       }
     }
     tokens {
@@ -334,13 +323,6 @@ const AvatarBadge = styled.span`
   pointer-events: none;
 `;
 
-const Tray = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 8px 8px 14px;
-`;
-
 const Name = styled.span<{ isDown: boolean; isEditable: boolean }>`
   flex: 1;
   min-width: 0;
@@ -476,9 +458,6 @@ const EmptyState = styled.div`
 
 export const CombatTracker = (props: {
   map: combatTracker_MapFragment$key;
-  /** Participant déplié : ses points de vie et ses états. */
-  expandedId: string | null;
-  setExpandedId: (participantId: string | null) => void;
   /** Le formulaire d'ajout est ouvert. */
   isAdding: boolean;
   stopAdding: () => void;
@@ -490,7 +469,7 @@ export const CombatTracker = (props: {
   const [newFaction, setNewFaction] = React.useState<CombatFaction>("neutral");
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [editValue, setEditValue] = React.useState("");
-  const updateToken = React.useContext(UpdateTokenContext);
+  const selectFighter = useSelectFighter();
   const conditionsByTokenId = new Map(
     map.tokens.map((token) => [token.id, token.conditions] as const)
   );
@@ -719,9 +698,6 @@ export const CombatTracker = (props: {
               const imageUrl =
                 (tokenId ? imageByTokenId.get(tokenId) : null) ??
                 participant.imageUrl;
-              const isExpanded = props.expandedId === participant.id;
-              const toggleExpanded = () =>
-                props.setExpandedId(isExpanded ? null : participant.id);
               const update = (
                 patch: Omit<
                   combatTracker_UpdateParticipantMutation["variables"]["input"],
@@ -772,10 +748,9 @@ export const CombatTracker = (props: {
                     <AvatarWrap
                       type="button"
                       isClickable
-                      title="Points de vie et états"
-                      aria-label={`Points de vie et états de ${participant.name}`}
-                      aria-expanded={isExpanded}
-                      onClick={toggleExpanded}
+                      title="Ouvrir ses réglages"
+                      aria-label={`Réglages de ${participant.name}`}
+                      onClick={() => selectFighter(participant)}
                     >
                       <Avatar
                         color={participant.color}
@@ -884,7 +859,7 @@ export const CombatTracker = (props: {
                       <HitPointsText
                         type="button"
                         title="Dégâts et soins"
-                        onClick={toggleExpanded}
+                        onClick={() => selectFighter(participant)}
                       >
                         {participant.hp}/{participant.hpMax}
                       </HitPointsText>
@@ -897,37 +872,6 @@ export const CombatTracker = (props: {
                       />
                     )}
                   </Row>
-                  {isExpanded ? (
-                    <Tray>
-                      <HitPointsEditor
-                        hp={participant.hp ?? null}
-                        hpMax={participant.hpMax ?? null}
-                        isHero={participant.faction === "hero"}
-                        isShownToPlayers={participant.showHpToPlayers}
-                        onChange={update}
-                        onShowToPlayers={(showHpToPlayers) =>
-                          update({ showHpToPlayers })
-                        }
-                      />
-                      <ConditionToggleGrid
-                        columns={9}
-                        value={conditions}
-                        onChange={(next) => {
-                          if (tokenId) {
-                            updateToken(tokenId, { conditions: next });
-                            return;
-                          }
-                          update({ conditions: [...next] });
-                        }}
-                      />
-                      <ConditionTimers
-                        mapId={map.id}
-                        participantId={participant.id}
-                        conditions={conditions}
-                        timers={participant.conditionTimers}
-                      />
-                    </Tray>
-                  ) : null}
                 </React.Fragment>
               );
             });

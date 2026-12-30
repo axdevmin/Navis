@@ -1,6 +1,5 @@
 import "./offscreen-canvas-polyfill";
 import * as React from "react";
-import useAsyncEffect from "@n1ru4l/use-async-effect";
 import styled from "@emotion/styled/macro";
 import { Box, Center, Heading, Text } from "@chakra-ui/react";
 import { loose } from "../chakra-loose";
@@ -18,12 +17,15 @@ import { ImportFileModal } from "./import-file-modal";
 import { useSocket } from "../socket";
 import { buildApiUrl } from "../public-url";
 import { AuthenticationScreen } from "../authentication-screen";
-import { SplashScreen } from "../splash-screen";
+import { ConnectionLostScreen, SplashScreen } from "../splash-screen";
 import { FetchContext } from "./fetch-context";
 import { ISendRequestTask, sendRequest } from "../http-request";
 import { AuthenticatedAppShell } from "../authenticated-app-shell";
 import { AccessTokenProvider } from "../hooks/use-access-token";
 import { usePersistedState } from "../hooks/use-persisted-state";
+import { getTableKey } from "../table";
+import { Pass, TableAccess, useTableAccess } from "../table-access";
+import { TableExits } from "../table-exits";
 import { DmMap, SendLiveMapResult } from "./dm-map";
 import { Socket } from "socket.io-client";
 import { MapTokenEntity } from "../map-typings";
@@ -37,16 +39,20 @@ import {
 import { SoundBoundary } from "../sound/sound-boundary";
 import { DmSoundOutput } from "./sound/dm-sound-output";
 import { SoundSuggestion } from "./sound/sound-suggestion";
-import { SessionRecorderProvider } from "./session-recorder/session-recorder-context";
+import {
+  SessionRecorderProvider,
+  useSessionRecorder,
+} from "./session-recorder/session-recorder-context";
 import { useRandomBackground } from "../hooks/use-random-background";
 import { MapControlInterface } from "../map-view";
 import { useTokenImageUpload } from "./token-image-upload";
 import { dmAreaTokenAddManyMutation } from "./__generated__/dmAreaTokenAddManyMutation.graphql";
 import { dmArea_MapQuery } from "./__generated__/dmArea_MapQuery.graphql";
 import { ErrorBoundary } from "../error-boundary";
+import { ProjectedVision } from "./projected-vision";
 
 const useLoadedMapId = () =>
-  usePersistedState<string | null>("loadedMapId", {
+  usePersistedState<string | null>(getTableKey("loadedMapId"), {
     encode: (value) => JSON.stringify(value),
     decode: (rawValue) => {
       if (typeof rawValue === "string") {
@@ -60,23 +66,6 @@ const useLoadedMapId = () =>
       }
 
       return null;
-    },
-  });
-
-const useDmPassword = () =>
-  usePersistedState<string>("dmPassword", {
-    encode: (value) => JSON.stringify(value),
-    decode: (value) => {
-      try {
-        if (typeof value === "string") {
-          const parsedValue = JSON.parse(value);
-          if (typeof parsedValue === "string") {
-            return parsedValue;
-          }
-        }
-        // eslint-disable-next-line no-empty
-      } catch (e) {}
-      return "";
     },
   });
 
@@ -127,11 +116,11 @@ const DmArea_MapQuery = graphql`
 
 const Content = ({
   socket,
-  password: dmPassword,
+  token,
   onLogout,
 }: {
   socket: Socket;
-  password: string;
+  token: string;
   onLogout: () => void;
 }): React.ReactElement => {
   const [loadedMapId, setLoadedMapId] = useLoadedMapId();
@@ -170,7 +159,7 @@ const Content = ({
       return fetch(buildApiUrl(input), {
         ...init,
         headers: {
-          Authorization: dmPassword ? `Bearer ${dmPassword}` : undefined,
+          Authorization: token ? `Bearer ${token}` : undefined,
           ...init.headers,
         },
       }).then((res) => {
@@ -181,7 +170,7 @@ const Content = ({
         return res;
       });
     },
-    [dmPassword]
+    [token]
   );
 
   const updateToken = React.useCallback(
@@ -197,15 +186,14 @@ const Content = ({
     [loadedMapId, localFetch, socket.id]
   );
 
-  const dmPasswordRef = React.useRef(dmPassword);
-
-  React.useEffect(() => {
-    dmPasswordRef.current = dmPassword;
-  });
-
   const sendLiveMapTaskRef = React.useRef<null | ISendRequestTask>(null);
   const sendLiveMap = React.useCallback(
-    async (canvas: HTMLCanvasElement): Promise<SendLiveMapResult> => {
+    async (
+      canvas: HTMLCanvasElement,
+      // le brouillard d'une carte que les joueurs ne voient plus ne doit pas
+      // la leur remontrer
+      { onlyIfProjected } = { onlyIfProjected: false }
+    ): Promise<SendLiveMapResult> => {
       const loadedMapId = dmAreaResponse.data?.map?.id;
 
       if (!loadedMapId) {
@@ -227,11 +215,13 @@ const Content = ({
       );
 
       const task = sendRequest({
-        url: buildApiUrl(`/map/${loadedMapId}/send`),
+        url: buildApiUrl(
+          `/map/${loadedMapId}/send${onlyIfProjected ? "?onlyIfProjected" : ""}`
+        ),
         method: "POST",
         body: formData,
         headers: {
-          Authorization: dmPassword ? `Bearer ${dmPassword}` : null,
+          Authorization: token ? `Bearer ${token}` : null,
         },
       });
       sendLiveMapTaskRef.current = task;
@@ -242,7 +232,7 @@ const Content = ({
         ? "aborted"
         : "error";
     },
-    [dmAreaResponse.data?.map?.id, dmPassword]
+    [dmAreaResponse.data?.map?.id, token]
   );
 
   const sendProgressFogTaskRef = React.useRef<null | ISendRequestTask>(null);
@@ -276,7 +266,7 @@ const Content = ({
         method: "POST",
         body: formData,
         headers: {
-          Authorization: dmPassword ? `Bearer ${dmPassword}` : null,
+          Authorization: token ? `Bearer ${token}` : null,
         },
       });
       sendProgressFogTaskRef.current = task;
@@ -287,7 +277,7 @@ const Content = ({
         ? "aborted"
         : "error";
     },
-    [dmAreaResponse.data?.map?.id, dmPassword]
+    [dmAreaResponse.data?.map?.id, token]
   );
 
   const hideMap = React.useCallback(async () => {
@@ -324,10 +314,20 @@ const Content = ({
   );
   const [cropperNode, selectFile] = useTokenImageUpload();
   const relayEnvironment = useRelayEnvironment();
+  const projectedMapId = dmAreaResponse.data?.activeMap?.id ?? null;
 
   return (
     <ErrorBoundary>
       <FetchContext.Provider value={localFetch}>
+        {/* jamais en même temps que la carte ouverte : deux requêtes sur la
+            même carte lui donneraient un instant des tokens incomplets */}
+        {projectedMapId !== null &&
+        dmAreaResponse.data?.map?.id !== projectedMapId &&
+        loadedMapId !== projectedMapId ? (
+          <ErrorBoundary key={projectedMapId} fallback={null}>
+            <ProjectedVision mapId={projectedMapId} />
+          </ErrorBoundary>
+        ) : null}
         {!dmAreaResponse.data && !dmAreaResponse.error ? (
           <SplashScreen />
         ) : !dmAreaResponse.data?.map ? (
@@ -350,7 +350,7 @@ const Content = ({
           !dmAreaResponse.data.map) ||
         mode.title === "SHOW_MAP_LIBRARY" ? (
           <SelectMapModal
-            canClose={dmAreaResponse.data?.map !== null}
+            canClose={!!dmAreaResponse.data?.map}
             loadedMapId={loadedMapId}
             liveMapId={dmAreaResponse.data?.activeMap?.id ?? null}
             closeModal={() => {
@@ -358,6 +358,7 @@ const Content = ({
             }}
             setLoadedMapId={loadMap}
             onLaunched={onLaunched}
+            onLogout={onLogout}
           />
         ) : null}
         {dmAreaResponse.error ? (
@@ -366,6 +367,7 @@ const Content = ({
               Erreur de chargement
             </HeadingLoose>
             <TextLoose>{dmAreaResponse.error.message}</TextLoose>
+            <TableExits onLogout={onLogout} />
           </CenterLoose>
         ) : null}
         {dmAreaResponse.data?.map != null ? (
@@ -590,7 +592,7 @@ const Content = ({
             >
               <DmMap
                 controlRef={controlRef}
-                password={dmPassword}
+                token={token}
                 map={dmAreaResponse.data.map}
                 liveMapId={dmAreaResponse.data?.activeMap?.id ?? null}
                 sendLiveMap={sendLiveMap}
@@ -618,49 +620,58 @@ const Content = ({
 };
 
 const DmAreaRenderer = ({
-  password,
-  fetch,
-  onLogout,
+  access,
 }: {
-  password: string;
-  fetch: (input: string, init?: RequestInit) => Promise<Response>;
-  onLogout: () => void;
+  access: TableAccess;
 }): React.ReactElement => {
   const socket = useSocket();
+  const { token } = access;
 
   return (
-    <AccessTokenProvider value={password}>
-      {/* au-dessus de AuthenticatedAppShell, qui démonte tout à chaque coupure
-        réseau : l'enregistrement de la séance doit y survivre */}
-      <SessionRecorderProvider fetch={fetch}>
-        <AuthenticatedAppShell
-          socket={socket}
-          password={password}
-          isMapOnly={false}
-          role="DM"
-        >
-          <Content socket={socket} password={password} onLogout={onLogout} />
-          <SoundBoundary>
-            <DmSoundOutput />
-            <SoundSuggestion />
-          </SoundBoundary>
-        </AuthenticatedAppShell>
-      </SessionRecorderProvider>
-    </AccessTokenProvider>
+    <AuthenticatedAppShell
+      socket={socket}
+      token={token}
+      onRefused={access.onRefused}
+      isMapOnly={false}
+      role="DM"
+    >
+      <Content socket={socket} token={token} onLogout={access.leave} />
+      <SoundBoundary>
+        <DmSoundOutput />
+        <SoundSuggestion />
+      </SoundBoundary>
+    </AuthenticatedAppShell>
+  );
+};
+
+/** Le mot de passe du MJ a changé pendant que cet écran était ouvert. */
+const ExpiredScreen = (props: {
+  onAuthenticate: (pass: Pass) => void;
+}): React.ReactElement => {
+  const { phase } = useSessionRecorder();
+  return (
+    <AuthenticationScreen
+      screen="DM"
+      onAuthenticate={props.onAuthenticate}
+      notice={
+        phase === "idle"
+          ? "Le mot de passe du MJ a changé."
+          : "Le mot de passe du MJ a changé. L'enregistrement de la séance continue : ne fermez pas cette page, et saisissez le nouveau pour l'envoyer."
+      }
+    />
   );
 };
 
 export const DmArea = () => {
-  const [dmPassword, setDmPassword] = useDmPassword();
-  // "authenticate" | "authenticated"
-  const [mode, setMode] = React.useState("loading");
+  const access = useTableAccess("DM");
+  const { token } = access;
 
   const localFetch = React.useCallback(
     (input, init = {}) => {
       return fetch(buildApiUrl(input), {
         ...init,
         headers: {
-          Authorization: dmPassword ? `Bearer ${dmPassword}` : undefined,
+          Authorization: token ? `Bearer ${token}` : undefined,
           ...init.headers,
         },
       }).then((res) => {
@@ -671,49 +682,32 @@ export const DmArea = () => {
         return res;
       });
     },
-    [dmPassword]
+    [token]
   );
 
-  useAsyncEffect(
-    function* (_, c) {
-      const result: { data: { role: string } } = yield* c(
-        localFetch("/auth").then((res) => res.json())
-      );
-      if (!result.data.role || result.data.role !== "DM") {
-        setMode("authenticate");
-        return;
-      }
-      setMode("authenticated");
-    },
-    [localFetch]
-  );
-
-  if (mode === "loading") {
-    return <SplashScreen />;
-  } else if (mode === "authenticate") {
-    return (
-      <AuthenticationScreen
-        onAuthenticate={(password) => {
-          setDmPassword(password);
-          setMode("authenticated");
-        }}
-        fetch={localFetch}
-        requiredRole="DM"
-      />
-    );
-  } else if (mode === "authenticated") {
-    return (
-      <DmAreaRenderer
-        password={dmPassword}
-        fetch={localFetch}
-        onLogout={() => {
-          setDmPassword("");
-          setMode("authenticate");
-        }}
-      />
-    );
+  switch (access.status) {
+    case "loading":
+      return <SplashScreen />;
+    case "lost":
+      return <ConnectionLostScreen />;
+    case "refused":
+      if (access.isExpired) break;
+      return <AuthenticationScreen screen="DM" onAuthenticate={access.enter} />;
   }
-  return null;
+  return (
+    <AccessTokenProvider value={token}>
+      {/* au-dessus de AuthenticatedAppShell, qui démonte tout à chaque coupure
+        réseau, et de la connexion : l'enregistrement de la séance doit
+        survivre aux deux */}
+      <SessionRecorderProvider fetch={localFetch}>
+        {access.status === "open" ? (
+          <DmAreaRenderer access={access} />
+        ) : (
+          <ExpiredScreen onAuthenticate={access.enter} />
+        )}
+      </SessionRecorderProvider>
+    </AccessTokenProvider>
+  );
 };
 
 type DropZoneProps = {

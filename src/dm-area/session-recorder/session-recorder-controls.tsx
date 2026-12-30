@@ -8,6 +8,7 @@ import { ds } from "../../design-system";
 import { useOnClickOutside } from "../../hooks/use-on-click-outside";
 import { useConfirmationDialog } from "../../hooks/use-confirmation-dialog";
 import { useAccessToken } from "../../hooks/use-access-token";
+import { useIntegrations } from "../../hooks/use-integrations";
 import { PlayerViewCapture } from "./player-view-capture";
 import {
   RecordingCapture,
@@ -36,7 +37,7 @@ const formatDate = (date: string): string =>
 
 export const SessionRecorderControls = (): React.ReactElement => {
   const recorder = useSessionRecorder();
-  const password = useAccessToken() ?? "";
+  const token = useAccessToken() ?? "";
   const showToast = useToast();
   const [isOpen, setIsOpen] = React.useState(false);
   const [confirmDialogNode, showDialog] = useConfirmationDialog();
@@ -164,7 +165,7 @@ export const SessionRecorderControls = (): React.ReactElement => {
       ) : null}
       {captureOffset !== null ? (
         <PlayerViewCapture
-          password={password}
+          token={token}
           onCapture={({ image, mapTitle }) =>
             run(async () => {
               try {
@@ -349,20 +350,26 @@ const RecordingList = (props: {
   run: Run;
   showDialog: ReturnType<typeof useConfirmationDialog>[1];
 }): React.ReactElement | null => {
-  const { recordings, canPublish } = useSessionRecorder();
+  const { recordings } = useSessionRecorder();
+  const integrations = useIntegrations();
   if (recordings.length === 0) {
     return null;
   }
   return (
     <List>
-      {!canPublish ? (
-        <Message tone="warning">
-          Publication indisponible : Nextcloud n'est pas configuré sur ce
-          serveur. Les enregistrements restent dans Navis.
-        </Message>
-      ) : null}
+      {integrations.hasCloud ? null : (
+        <ItemMeta>
+          Gardés dans Navis. Pour les envoyer dans votre Nextcloud, reliez-le
+          dans « Réglages de la table ».
+        </ItemMeta>
+      )}
       {recordings.map((recording) => (
-        <RecordingItem key={recording.id} recording={recording} {...props} />
+        <RecordingItem
+          key={recording.id}
+          recording={recording}
+          {...integrations}
+          {...props}
+        />
       ))}
     </List>
   );
@@ -370,10 +377,14 @@ const RecordingList = (props: {
 
 const RecordingItem = ({
   recording,
+  hasCloud,
+  hasWiki,
   run,
   showDialog,
 }: {
   recording: SessionRecording;
+  hasCloud: boolean;
+  hasWiki: boolean;
   run: Run;
   showDialog: ReturnType<typeof useConfirmationDialog>[1];
 }): React.ReactElement => {
@@ -393,7 +404,9 @@ const RecordingItem = ({
     ? "Échec de l'envoi"
     : recording.status === "recording"
     ? "Interrompue"
-    : "À publier";
+    : hasCloud
+    ? "À publier"
+    : "Terminée";
 
   return (
     <Item>
@@ -424,8 +437,10 @@ const RecordingItem = ({
       ) : null}
       {recording.status === "published" ? (
         <ItemMeta>
-          Déposée dans Nextcloud. La transcription et les résumés suivent dans
-          Outline.
+          Déposée dans Nextcloud.
+          {hasWiki
+            ? " La transcription et les résumés suivent dans le wiki."
+            : ""}
         </ItemMeta>
       ) : null}
       {captureCount > 0 && !isLocked ? (
@@ -444,24 +459,28 @@ const RecordingItem = ({
         <ItemActions>
           {!isLocked ? (
             <>
-              <Button.Primary
-                small
-                disabled={!recorder.canPublish}
-                onClick={() =>
-                  showDialog({
-                    header: "Publier la séance",
-                    body: `La séance du ${formatDate(
-                      recording.date
-                    )} (${formatDuration(
-                      recording.durationSeconds
-                    )}) sera envoyée dans votre cloud, transcrite puis résumée. Elle ne pourra plus être modifiée ici.`,
-                    confirmButtonText: "Publier",
-                    onConfirm: () => run(() => recorder.publish(recording.id)),
-                  })
-                }
-              >
-                {recording.status === "error" ? "Réessayer" : "Publier"}
-              </Button.Primary>
+              {hasCloud ? (
+                <Button.Primary
+                  small
+                  onClick={() =>
+                    showDialog({
+                      header: "Publier la séance",
+                      body: `La séance du ${formatDate(
+                        recording.date
+                      )} (${formatDuration(
+                        recording.durationSeconds
+                      )}) sera envoyée dans votre Nextcloud${
+                        hasWiki ? ", transcrite puis résumée dans le wiki" : ""
+                      }. Elle ne pourra plus être modifiée ici.`,
+                      confirmButtonText: "Publier",
+                      onConfirm: () =>
+                        run(() => recorder.publish(recording.id)),
+                    })
+                  }
+                >
+                  {recording.status === "error" ? "Réessayer" : "Publier"}
+                </Button.Primary>
+              ) : null}
               <Button.Tertiary
                 small
                 disabled={recorder.phase !== "idle"}

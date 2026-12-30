@@ -101,6 +101,34 @@ export const sortByInitiative = <T extends Fighter>(
     )
   );
 
+/**
+ * Replace celui dont l'initiative vient de changer, avec son groupe. Les autres
+ * gardent leur ordre, que le MJ a pu choisir à la main.
+ */
+export const placeByInitiative = <T extends Fighter>(
+  participants: ReadonlyArray<T>,
+  id: string
+): Array<T> => {
+  const moved = participants.find((participant) => participant.id === id);
+  if (!moved) return [...participants];
+  const isMoving = (participant: T) => isSameTurn(participant, moved);
+  const others = participants.filter((participant) => !isMoving(participant));
+  // juste après le dernier qui passe avant lui
+  let index = others.length;
+  while (
+    index > 0 &&
+    (others[index - 1].isInitiativePending === true ||
+      others[index - 1].initiative < moved.initiative)
+  ) {
+    index--;
+  }
+  return gatherGroups([
+    ...others.slice(0, index),
+    ...participants.filter(isMoving),
+    ...others.slice(index),
+  ]);
+};
+
 /** Un tour vient de finir : une unité de moins sur chaque durée. */
 export const tickTimers = (timers: ReadonlyArray<ConditionTimer>) => ({
   timers: timers

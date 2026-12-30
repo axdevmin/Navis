@@ -3,6 +3,7 @@ import graphql from "babel-plugin-relay/macro";
 import { useFragment, useMutation, usePagination, useQuery } from "relay-hooks";
 import { ConnectionHandler } from "relay-runtime";
 import { Modal, ModalDialogSize } from "../modal";
+import { TableExits } from "../table-exits";
 import { WindowHeader } from "./library/library-ui";
 import {
   FolderFilter,
@@ -20,8 +21,10 @@ import * as Icon from "../feather-icons";
 import { Input, InputGroup } from "../input";
 import * as Button from "../button";
 import { LaunchMap } from "./launch-map";
+import { NewTableWelcome } from "./new-table-welcome";
 import * as ScrollableList from "./components/scrollable-list";
 import { generateSHA256FileHash } from "../crypto";
+import { useAutosave } from "../hooks/use-autosave";
 import { useSelectFileDialog } from "../hooks/use-select-file-dialog";
 import { selectMapModal_MapsQuery } from "./__generated__/selectMapModal_MapsQuery.graphql";
 import { selectMapModal_MapCreateMutation } from "./__generated__/selectMapModal_MapCreateMutation.graphql";
@@ -98,6 +101,7 @@ type SelectMapModalProps = {
   closeModal: () => void;
   setLoadedMapId: (id: string) => void;
   onLaunched: (id: string) => void;
+  onLogout: () => void;
   liveMapId: null | string;
   loadedMapId: null | string;
   canClose: boolean;
@@ -314,6 +318,10 @@ const MapList = (props: {
   );
 };
 
+const HeaderExits = styled(TableExits)`
+  margin: 0 0 0 auto;
+`;
+
 const MapInfo = styled.span`
   display: block;
   margin-top: 3px;
@@ -355,13 +363,52 @@ const SelectMapModal_ActiveMap_MapFragment = graphql`
   }
 `;
 
+/** Les notes de la carte, enregistrées même si la fenêtre se ferme aussitôt. */
+const MapDescription = (props: {
+  text: string;
+  save: (text: string) => Promise<unknown>;
+}): React.ReactElement => {
+  const note = useAutosave(props.text, props.save);
+  return (
+    <textarea
+      value={note.draft}
+      onChange={(e) => note.change(e.target.value)}
+      onBlur={note.save}
+      placeholder="Notes sur cette carte…"
+      rows={3}
+      style={{
+        width: "100%",
+        resize: "vertical",
+        background: "rgba(255,255,255,0.04)",
+        border: "1px solid rgba(255,255,255,0.08)",
+        borderRadius: 8,
+        color: "#f2f2f2",
+        fontFamily: "'Inter', system-ui, sans-serif",
+        fontSize: 13,
+        lineHeight: 1.5,
+        padding: "8px 10px",
+        outline: "none",
+        boxSizing: "border-box",
+      }}
+      onFocus={(e) => {
+        e.currentTarget.style.borderColor = "rgba(227, 181, 101,0.4)";
+        e.currentTarget.style.background = "rgba(227, 181, 101,0.06)";
+      }}
+      onBlurCapture={(e) => {
+        e.currentTarget.style.borderColor = "rgba(255,255,255,0.08)";
+        e.currentTarget.style.background = "rgba(255,255,255,0.04)";
+      }}
+    />
+  );
+};
+
 const ActiveMap = (props: {
   activeMap: selectMapModal_ActiveMap_MapFragment$key;
   setModalState: React.Dispatch<React.SetStateAction<ModalStates | null>>;
   setLoadedMapId: (loadedMapId: string) => void;
   isLive: boolean;
   onLaunched: (mapId: string) => void;
-  updateDescription: (mapId: string, description: string) => void;
+  updateDescription: (mapId: string, description: string) => Promise<unknown>;
   folders: ReadonlyArray<string>;
   updateFolder: (mapId: string, folder: string) => void;
 }): React.ReactElement => {
@@ -369,12 +416,6 @@ const ActiveMap = (props: {
     SelectMapModal_ActiveMap_MapFragment,
     props.activeMap
   );
-  const [descriptionDraft, setDescriptionDraft] = React.useState(
-    activeMap.description
-  );
-  React.useEffect(() => {
-    setDescriptionDraft(activeMap.description);
-  }, [activeMap.id, activeMap.description]);
 
   return (
     <Modal.Content>
@@ -428,38 +469,10 @@ const ActiveMap = (props: {
           paddingBottom: 12,
         }}
       >
-        <textarea
-          value={descriptionDraft}
-          onChange={(e) => setDescriptionDraft(e.target.value)}
-          onBlur={() => {
-            if (descriptionDraft !== activeMap.description) {
-              props.updateDescription(activeMap.id, descriptionDraft);
-            }
-          }}
-          placeholder="Notes sur cette carte…"
-          rows={3}
-          style={{
-            width: "100%",
-            resize: "vertical",
-            background: "rgba(255,255,255,0.04)",
-            border: "1px solid rgba(255,255,255,0.08)",
-            borderRadius: 8,
-            color: "#f2f2f2",
-            fontFamily: "'Inter', system-ui, sans-serif",
-            fontSize: 13,
-            lineHeight: 1.5,
-            padding: "8px 10px",
-            outline: "none",
-            boxSizing: "border-box",
-          }}
-          onFocus={(e) => {
-            e.currentTarget.style.borderColor = "rgba(227, 181, 101,0.4)";
-            e.currentTarget.style.background = "rgba(227, 181, 101,0.06)";
-          }}
-          onBlurCapture={(e) => {
-            e.currentTarget.style.borderColor = "rgba(255,255,255,0.08)";
-            e.currentTarget.style.background = "rgba(255,255,255,0.04)";
-          }}
+        <MapDescription
+          key={activeMap.id}
+          text={activeMap.description}
+          save={(text) => props.updateDescription(activeMap.id, text)}
         />
       </div>
       <div
@@ -549,6 +562,7 @@ export const SelectMapModal = ({
   closeModal,
   setLoadedMapId,
   onLaunched,
+  onLogout,
   liveMapId,
   loadedMapId,
   canClose,
@@ -687,7 +701,10 @@ export const SelectMapModal = ({
           <WindowHeader
             title="Cartes"
             onClose={canClose ? closeModal : undefined}
-          />
+          >
+            {/* sans carte ouverte, la barre du MJ et son menu n'existent pas */}
+            {canClose ? null : <HeaderExits onLogout={onLogout} />}
+          </WindowHeader>
           <Modal.Body style={{ display: "flex", height: "80vh" }} noPadding>
             <Modal.Aside>
               <div
@@ -770,7 +787,9 @@ export const SelectMapModal = ({
                   })
                 }
               />
-            ) : null}
+            ) : canClose || activeMapId !== null ? null : (
+              <NewTableWelcome />
+            )}
           </Modal.Body>
         </Modal.Dialog>
       </Modal>

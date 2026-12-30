@@ -60,7 +60,6 @@ type SessionRecorderContextValue = {
   isUploadStalled: boolean;
   hasLostAudio: boolean;
   recordings: Array<SessionRecording>;
-  canPublish: boolean;
   openMicrophone: () => void;
   /** Relâche le micro s'il ne sert pas à enregistrer. */
   releaseMicrophone: () => void;
@@ -155,7 +154,6 @@ export const SessionRecorderProvider: React.FC<{ fetch: LocalFetch }> = ({
   const [recordings, setRecordings] = React.useState<Array<SessionRecording>>(
     []
   );
-  const [canPublish, setCanPublish] = React.useState(false);
 
   const fetchRef = React.useRef(localFetch);
   React.useEffect(() => {
@@ -186,7 +184,6 @@ export const SessionRecorderProvider: React.FC<{ fetch: LocalFetch }> = ({
   const refresh = React.useCallback(async () => {
     const data = await request("");
     setRecordings(data.recordings);
-    setCanPublish(data.canPublish);
   }, [request]);
 
   React.useEffect(() => {
@@ -560,7 +557,6 @@ export const SessionRecorderProvider: React.FC<{ fetch: LocalFetch }> = ({
     isUploadStalled,
     hasLostAudio,
     recordings,
-    canPublish,
     openMicrophone: () => {
       if (!microphoneRef.current) {
         connectMicrophone();

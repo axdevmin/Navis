@@ -14,12 +14,15 @@ let data: string;
 let db: Database;
 let cloud: { [K in "ensureDirectory" | "putFile" | "remove"]: jest.Mock };
 
-const createBackups = () =>
+const createBackups = (
+  deps: Partial<ConstructorParameters<typeof Backups>[0]> = {}
+) =>
   new Backups({
     db,
     dataDirectory: data,
     nextcloud: cloud as any,
     isAutomatic: true,
+    ...deps,
   });
 
 const addCharacter = (id: string) =>
@@ -188,4 +191,40 @@ it("garde la sauvegarde locale si Nextcloud échoue", async () => {
     cloudError: expect.stringContaining("500"),
     backups: [{ isInCloud: false }],
   });
+});
+
+it("n'oublie les copies envoyées que si le Nextcloud change", async () => {
+  const configure = (backups: Backups, cloudKey: string | null) =>
+    backups.configure({
+      nextcloud: cloudKey === null ? null : (cloud as any),
+      cloudDirectory: "Sauvegardes",
+      cloudKey,
+    });
+  const first = createBackups({ cloudKey: "nuage-a" });
+  await first.create("manuelle");
+  await settle();
+  // délié, même le temps d'un redémarrage, puis relié au même
+  configure(first, null);
+  const second = createBackups({ cloudKey: null, nextcloud: null });
+  configure(second, "nuage-a");
+  expect(second.list()[0].isInCloud).toBe(true);
+  configure(second, "nuage-b");
+  expect(second.list()[0].isInCloud).toBe(false);
+});
+
+it("ne reprend l'espace du wiki que si aucune autre table ne le suit", async () => {
+  const state = path.join(data, "outline-space.json");
+  fs.writeJsonSync(state, { version: 2, collectionId: "col1" });
+  const { name } = await createBackups().create("manuelle");
+  for (const isTaken of [true, false]) {
+    fs.removeSync(state);
+    const isSpaceTaken = jest.fn(() => isTaken);
+    const swap = await createBackups({ isSpaceTaken }).prepareRestore(name);
+    await db.close();
+    await swap.apply();
+    await swap.commit();
+    db = await initialize({ dataPath: data });
+    expect(isSpaceTaken).toHaveBeenCalledWith("col1");
+    expect(fs.existsSync(state)).toBe(!isTaken);
+  }
 });

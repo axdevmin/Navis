@@ -165,6 +165,27 @@ export const Users = createIcon({
     boxSize: "30px",
   },
 });
+/** Ajouter un token : un personnage dans son rond, comme sur la carte. */
+export const TokenPlus = createIcon({
+  displayName: "TokenPlus",
+  viewBox: "0 0 24 24",
+  path: (
+    <>
+      <path d="M21.8 10.2A10 10 0 1012.4 22" />
+      <circle cx={12} cy={9.5} r={3.2} />
+      <path d="M5.6 19.2C6.7 16.9 9.1 15.5 12 15.5c.7 0 1.3.1 1.9.2" />
+      <path d="M19 15.5v7M15.5 19h7" />
+    </>
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});
 export const Clipboard = createIcon({
   displayName: "Clipboard",
   viewBox: "0 0 24 24",
@@ -1735,6 +1756,26 @@ export const Seal = createIcon({
     fill: "none",
     stroke: "currentColor",
     strokeWidth: 1.8,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});
+
+/** Celui qui mène la partie. */
+export const Crown = createIcon({
+  displayName: "Crown",
+  viewBox: "0 0 24 24",
+  path: (
+    <>
+      <path d="M12 4l4 6.5L21.5 6l-2.2 11H4.7L2.5 6 8 10.5z" />
+      <path d="M5 21h14" />
+    </>
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
     strokeLinecap: "round",
     strokeLinejoin: "round",
     boxSize: "30px",

@@ -1,4 +1,4 @@
-import { t } from "..";
+import { t } from "../factory";
 import { GraphQLPageInfoType } from "./relay-spec";
 import type { UserRecord, UserUpdate } from "../../user";
 

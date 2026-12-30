@@ -21,6 +21,7 @@ import { SplashShareImage, SplashShareText } from "./splash-share-image";
 import { usePersistedState } from "./hooks/use-persisted-state";
 import { ds } from "./design-system";
 import { floatingSurface } from "./ui";
+import { getTableSlug } from "./public-url";
 
 const useShowChatState = () =>
   usePersistedState<"show" | "hidden">("chat.state", {
@@ -133,7 +134,7 @@ const AuthenticatedAppShellRenderer: React.FC<{
     setDiceRollNotesState((state) => (state === "show" ? "hidden" : "show"));
   }, []);
 
-  const [isLoggedIn, logIn] = useLogInMutation();
+  const [isLoggedIn, logIn] = useLogInMutation(isDM);
   const [boardConnect] =
     useMutation<authenticatedAppShell_BoardConnectMutation>(
       BoardConnectMutation
@@ -369,21 +370,25 @@ export const useViewerRole = (): AuthenticatedRole =>
 
 export const AuthenticatedAppShell: React.FC<{
   socket: IOSocket;
-  password: string;
+  token: string;
+  /** Le serveur refuse ce jeton ; `true` s'il était bon malgré tout. */
+  onRefused: () => Promise<boolean>;
   isMapOnly: boolean;
   role: AuthenticatedRole;
   /** Écran à passer avant d'entrer (choix du personnage). */
   renderGate?: RenderGate | null;
-}> = ({ socket, password, isMapOnly, role, renderGate, children }) => {
+}> = ({ socket, token, onRefused, isMapOnly, role, renderGate, children }) => {
   const relayEnvironment = useStaticRef(() => createEnvironment(socket));
   const [connectionMode, setConnectionMode] =
     React.useState<ConnectionMode>("connecting");
   const [sessionCount, setSessionCount] = React.useState(0);
 
   React.useEffect(() => {
+    let isCurrent = true;
     const authenticate = () => {
       socket.emit("authenticate", {
-        password: password,
+        table: getTableSlug(),
+        token,
         desiredRole: role === "DM" ? "admin" : "user",
       });
     };
@@ -396,6 +401,13 @@ export const AuthenticatedAppShell: React.FC<{
       setSessionCount((count) => count + 1);
     };
     const onDisconnect = () => setConnectionMode("disconnected");
+    const onUnauthorized = async () => {
+      const isAccepted = await onRefused();
+      // avec un nouveau jeton, l'effet suivant s'en charge
+      if (!isAccepted || !isCurrent) return;
+      if (socket.connected) authenticate();
+      else if (!socket.active) socket.connect();
+    };
 
     // Toujours retirer ces écouteurs un par un : le client GraphQL écoute les
     // mêmes événements pour reprendre ses requêtes après une coupure.
@@ -403,18 +415,24 @@ export const AuthenticatedAppShell: React.FC<{
     socket.on("authenticated", onAuthenticated);
     socket.on("disconnect", onDisconnect);
     socket.on("connect_error", onDisconnect);
+    socket.on("unauthorized", onUnauthorized);
 
     if (socket.connected) {
       authenticate();
+    } else if (!socket.active) {
+      // coupée par le serveur (mot de passe changé), elle ne revient pas seule
+      socket.connect();
     }
 
     return () => {
+      isCurrent = false;
       socket.off("connect", onConnect);
       socket.off("authenticated", onAuthenticated);
       socket.off("disconnect", onDisconnect);
       socket.off("connect_error", onDisconnect);
+      socket.off("unauthorized", onUnauthorized);
     };
-  }, [socket, password, role]);
+  }, [socket, token, onRefused, role]);
 
   // Écran d'attente seulement avant la toute première connexion : ensuite, une
   // coupure laisse la carte affichée sous un bandeau.

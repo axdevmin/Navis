@@ -1,3 +1,4 @@
+import type { GetMediaToken } from "./auth";
 import * as fs from "fs-extra";
 import { join } from "path";
 import { pipe } from "fp-ts/lib/function";
@@ -49,6 +50,7 @@ export type TokenImageUploadRegister = Map<
 type TokenImageUploadRegisterDependency = {
   tokenImageUploadRegister: TokenImageUploadRegister;
   publicUrl: string;
+  getMediaToken: GetMediaToken;
   fileStoragePath: string;
 };
 
@@ -132,9 +134,7 @@ export const createTokenImageUploadRequestUrl = (params: {
         Promise.resolve(
           `${deps.publicUrl}/files/token-image/${params.sha256}.${
             params.extension
-          }?authorization=${encodeURIComponent(
-            process.env["DM_PASSWORD"] ?? ""
-          )}`
+          }?authorization=${deps.getMediaToken("admin")}`
         );
     })
   );

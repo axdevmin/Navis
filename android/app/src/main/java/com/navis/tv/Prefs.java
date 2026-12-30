@@ -90,6 +90,11 @@ final class Prefs {
      */
     static String normalizeServerUrl(String raw) {
         String value = raw == null ? "" : raw.trim();
+        // The board link copied from Navis already ends with "?map_only".
+        int query = value.indexOf('?');
+        if (query >= 0) {
+            value = value.substring(0, query);
+        }
         if (value.isEmpty()) {
             return "";
         }

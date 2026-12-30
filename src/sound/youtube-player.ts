@@ -20,6 +20,8 @@ type Player = {
   getDuration: () => number;
   getCurrentTime: () => number;
   getPlayerState: () => number;
+  /** Non documenté : peut manquer. */
+  getVideoData?: () => { isLive?: boolean } | undefined;
   destroy: () => void;
 };
 
@@ -54,13 +56,15 @@ const ERRORS: Record<number, string> = {
 };
 
 /**
- * La vidéo que le MJ regarde. Muette : la musique vient du serveur. Elle ne
- * donne le son que si le serveur n'a pas pu récupérer la piste.
+ * La vidéo YouTube. Elle donne le son quand le serveur n'a pas la piste ;
+ * muette, elle ne sert qu'au MJ qui veut la regarder.
  */
 export class YouTubePlayer {
   private player: Player | null = null;
   private isDestroyed = false;
   private music: YouTubeMusic | null = null;
+  /** Quand `music.position` était juste : le lecteur met un moment à venir. */
+  private musicSetAt = 0;
   private loadedKey: string | null = null;
   /** Null : muette. */
   private volume: number | null = null;
@@ -73,6 +77,8 @@ export class YouTubePlayer {
   private events: {
     onError: (message: string | null) => void;
     onBlocked: (isBlocked: boolean) => void;
+    /** Elle se lit pour de bon, avec la clé de sa musique. */
+    onPlaying: (key: string) => void;
     onDuration: (videoId: string, seconds: number) => void;
   };
 
@@ -109,6 +115,7 @@ export class YouTubePlayer {
 
   setMusic(music: YouTubeMusic) {
     this.music = music;
+    this.musicSetAt = Date.now();
     this.apply();
   }
 
@@ -156,7 +163,7 @@ export class YouTubePlayer {
       this.events.onError(null);
       player.loadVideoById({
         videoId: music.videoId,
-        startSeconds: music.position,
+        startSeconds: music.position + (Date.now() - this.musicSetAt) / 1000,
       });
       this.watchBlocked();
       return;
@@ -193,8 +200,12 @@ export class YouTubePlayer {
       this.setBlocked(false);
       // le lecteur reprend parfois après une pause demandée entre-temps
       if (!music.isPlaying) player.pauseVideo();
+      if (this.loadedKey) this.events.onPlaying(this.loadedKey);
       const duration = player.getDuration();
-      if (duration > 0) this.events.onDuration(music.videoId, duration);
+      // un direct n'a pas de fin : sa « durée » est l'heure qu'il est
+      if (duration > 0 && !player.getVideoData?.()?.isLive) {
+        this.events.onDuration(music.videoId, duration);
+      }
       // ouverte tard sur une vidéo courte, qui a déjà bouclé
       if (
         music.isLooping &&

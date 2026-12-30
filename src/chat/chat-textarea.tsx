@@ -4,9 +4,10 @@ import { usePersistedState } from "../hooks/use-persisted-state";
 import styled from "@emotion/styled/macro";
 import { ds } from "../design-system";
 import * as Icon from "../feather-icons";
+import { getTableKey } from "../table";
 
 const useRawChatHistory = () =>
-  usePersistedState<Array<string>>("chat.history", {
+  usePersistedState<Array<string>>(getTableKey("chat.history"), {
     encode: (value) => JSON.stringify(value),
     decode: (rawValue) => {
       if (typeof rawValue !== "string") {

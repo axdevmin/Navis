@@ -8,6 +8,7 @@ import * as Icon from "../feather-icons";
 import { CombatStrip, useCombatLayout } from "../combat-strip";
 import { usePersistedState } from "../hooks/use-persisted-state";
 import type { MapControlInterface } from "../map-view";
+import { goToTables } from "../table-exits";
 import { enterFullscreen } from "./view-mode";
 import { HeardLine } from "../sound/heard-line";
 import { SoundBoundary } from "../sound/sound-boundary";
@@ -204,6 +205,7 @@ export const BoardOverlay = (props: {
   map: boardOverlay_MapFragment$key | null;
   controlRef: React.MutableRefObject<MapControlInterface | null>;
   onLeave: (() => void) | null;
+  onLogout: () => void;
 }): React.ReactElement => {
   const map = useFragment(BoardOverlayMapFragment, props.map);
   const isAwake = useIsAwake();
@@ -216,6 +218,17 @@ export const BoardOverlay = (props: {
   );
   const [layout, setLayout] = useCombatLayout("board");
   const controls = () => props.controlRef.current?.controls;
+  const [isLeaving, setIsLeaving] = React.useState(false);
+  React.useEffect(() => {
+    // rangée d'elle-même : un clic plus tard ne doit pas quitter la partie
+    if (!isAwake) setIsLeaving(false);
+  }, [isAwake]);
+  const leave = (action: () => void) => () => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(console.error);
+    }
+    action();
+  };
 
   return (
     <>
@@ -224,83 +237,101 @@ export const BoardOverlay = (props: {
           <CombatStrip map={map} size="large" layout={layout} />
         </Top>
       ) : null}
-      <Bar isShown={isAwake} role="toolbar" aria-label="Plateau">
-        {document.fullscreenEnabled ? (
-          <BarButton
-            onClick={() => {
-              const change = isFullscreen
-                ? document.exitFullscreen()
-                : document.documentElement.requestFullscreen();
-              change.catch(console.error);
-            }}
-          >
-            <Icon.Maximize boxSize="16px" />
-            {isFullscreen ? "Quitter le plein écran" : "Plein écran"}
-          </BarButton>
-        ) : null}
-        {map ? (
-          <>
-            <BarButton onClick={() => controls()?.center()}>
-              <Icon.Compass boxSize="16px" />
-              Centrer
+      {isLeaving ? (
+        <Bar isShown={isAwake} role="toolbar" aria-label="Quitter le plateau">
+          {props.onLeave ? (
+            <BarButton onClick={leave(props.onLeave)}>
+              <Icon.Users boxSize="16px" />
+              Changer d'écran
             </BarButton>
-            <BarButton
-              onClick={() => controls()?.zoomOut()}
-              aria-label="Dézoomer"
-              title="Dézoomer"
-            >
-              <Icon.ZoomOut boxSize="16px" />
-            </BarButton>
-            <BarButton
-              onClick={() => controls()?.zoomIn()}
-              aria-label="Zoomer"
-              title="Zoomer"
-            >
-              <Icon.ZoomIn boxSize="16px" />
-            </BarButton>
-          </>
-        ) : null}
-        {map?.combat.isActive ? (
-          <BarButton
-            aria-pressed={showTurns}
-            onClick={() => setShowTurns((value) => !value)}
-          >
-            <Icon.Swords boxSize="16px" />
-            Ordre du tour
+          ) : null}
+          <BarButton onClick={leave(goToTables)}>
+            <Icon.Compass boxSize="16px" />
+            Changer de table
           </BarButton>
-        ) : null}
-        {map?.combat.isActive && showTurns ? (
-          <BarButton
-            onClick={() => setLayout(layout === "list" ? "strip" : "list")}
-          >
-            {layout === "list" ? (
-              <Icon.Columns boxSize="16px" />
-            ) : (
-              <Icon.List boxSize="16px" />
-            )}
-            {layout === "list" ? "En bande" : "En liste"}
-          </BarButton>
-        ) : null}
-        <LocalSoundButton />
-        <SoundBoundary>
-          <Heard>
-            <HeardLine screen="board" />
-          </Heard>
-        </SoundBoundary>
-        {props.onLeave ? (
-          <BarButton
-            onClick={() => {
-              if (document.fullscreenElement) {
-                document.exitFullscreen().catch(console.error);
-              }
-              props.onLeave?.();
-            }}
-          >
+          <BarButton onClick={leave(props.onLogout)}>
             <Icon.LogOut boxSize="16px" />
-            Changer d'écran
+            Se déconnecter
           </BarButton>
-        ) : null}
-      </Bar>
+          <BarButton
+            onClick={() => setIsLeaving(false)}
+            aria-label="Rester sur le plateau"
+            title="Rester sur le plateau"
+            autoFocus
+          >
+            <Icon.X boxSize="16px" />
+          </BarButton>
+        </Bar>
+      ) : (
+        <Bar isShown={isAwake} role="toolbar" aria-label="Plateau">
+          {document.fullscreenEnabled ? (
+            <BarButton
+              onClick={() => {
+                const change = isFullscreen
+                  ? document.exitFullscreen()
+                  : document.documentElement.requestFullscreen();
+                change.catch(console.error);
+              }}
+            >
+              <Icon.Maximize boxSize="16px" />
+              {isFullscreen ? "Quitter le plein écran" : "Plein écran"}
+            </BarButton>
+          ) : null}
+          {map ? (
+            <>
+              <BarButton onClick={() => controls()?.center()}>
+                <Icon.Compass boxSize="16px" />
+                Centrer
+              </BarButton>
+              <BarButton
+                onClick={() => controls()?.zoomOut()}
+                aria-label="Dézoomer"
+                title="Dézoomer"
+              >
+                <Icon.ZoomOut boxSize="16px" />
+              </BarButton>
+              <BarButton
+                onClick={() => controls()?.zoomIn()}
+                aria-label="Zoomer"
+                title="Zoomer"
+              >
+                <Icon.ZoomIn boxSize="16px" />
+              </BarButton>
+            </>
+          ) : null}
+          {map?.combat.isActive ? (
+            <BarButton
+              aria-pressed={showTurns}
+              onClick={() => setShowTurns((value) => !value)}
+            >
+              <Icon.Swords boxSize="16px" />
+              Ordre du tour
+            </BarButton>
+          ) : null}
+          {map?.combat.isActive && showTurns ? (
+            <BarButton
+              onClick={() => setLayout(layout === "list" ? "strip" : "list")}
+            >
+              {layout === "list" ? (
+                <Icon.Columns boxSize="16px" />
+              ) : (
+                <Icon.List boxSize="16px" />
+              )}
+              {layout === "list" ? "En bande" : "En liste"}
+            </BarButton>
+          ) : null}
+          <LocalSoundButton />
+          <SoundBoundary>
+            <Heard>
+              <HeardLine screen="board" />
+            </Heard>
+          </SoundBoundary>
+          <BarButton onClick={() => setIsLeaving(true)}>
+            <Icon.LogOut boxSize="16px" />
+            Quitter
+          </BarButton>
+        </Bar>
+      )}
     </>
   );
 };
