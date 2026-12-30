@@ -8,7 +8,11 @@ import { ConditionIcon, resolveConditions } from "../../token-conditions";
 import * as Icon from "../../feather-icons";
 import { MenuItem, MenuSeparator, MoreMenu } from "../more-menu";
 import { CombatLayout, CombatStrip } from "../../combat-strip";
-import { useSelectedItems, useSelectToken } from "../../shared-token-state";
+import {
+  useSelectedFighter,
+  useSelectedItems,
+  useSelectFighter,
+} from "../../shared-token-state";
 import { combatBar_MapFragment$key } from "./__generated__/combatBar_MapFragment.graphql";
 import { combatBar_FinishInitiativeMutation } from "./__generated__/combatBar_FinishInitiativeMutation.graphql";
 import { combatBar_NextTurnMutation } from "./__generated__/combatBar_NextTurnMutation.graphql";
@@ -124,13 +128,8 @@ type TurnState = {
 /** Ordre du tour au-dessus de la carte du MJ, avec le passage du tour. */
 export const CombatBar = (props: {
   map: combatBar_MapFragment$key;
-  /** Participant sans token sur la carte : ses réglages sont dans la liste. */
-  onSelectParticipant: (participantId: string) => void;
-  /** Les réglages d'un token sont ouverts. */
-  isTokenShown: boolean;
-  /** Ou ceux d'une ligne, dans l'ordre du tour. */
-  expandedParticipantId: string | null;
-  expandParticipant: (participantId: string) => void;
+  /** Les réglages d'un token ou d'un combattant sont ouverts. */
+  areSettingsShown: boolean;
   layout: CombatLayout;
   onChangeLayout: (layout: CombatLayout) => void;
   /** Ouvre l'ordre du tour, avec le formulaire d'ajout ou non. */
@@ -149,30 +148,15 @@ export const CombatBar = (props: {
   const [showHitPoints] = useMutation<combatBar_ShowHitPointsMutation>(
     ShowHitPointsMutation
   );
-  const selectToken = useSelectToken();
+  const selectFighter = useSelectFighter();
+  const selectedFighter = useSelectedFighter();
   const [selectedItems] = useSelectedItems();
 
-  /** Ouvre ses réglages ; `false` : il n'a pas de token, c'est sa ligne. */
-  const select = ({ id, tokenId }: Turn): boolean => {
-    if (tokenId !== null && selectToken(tokenId)) return true;
-    props.onSelectParticipant(id);
-    return false;
-  };
-  /** Sans token, il a fallu passer par sa ligne : on en revient ensuite. */
-  const detourRef = React.useRef<string | null>(null);
   /** Des réglages ouverts passent à celui dont c'est le tour. */
   const follow = ({ currentParticipantId, participants }: TurnState) => {
     const current = participants.find(({ id }) => id === currentParticipantId);
-    if (!current) return;
-    const { expandedParticipantId, isTokenShown } = props;
-    if (
-      (isTokenShown && selectedItems.size === 1) ||
-      (expandedParticipantId !== null &&
-        expandedParticipantId === detourRef.current)
-    ) {
-      detourRef.current = select(current) ? null : current.id;
-    } else if (expandedParticipantId !== null) {
-      props.expandParticipant(current.id);
+    if (current && props.areSettingsShown && selectedItems.size <= 1) {
+      selectFighter(current);
     }
   };
   const goNext = () =>
@@ -210,14 +194,15 @@ export const CombatBar = (props: {
 
   const selected = map.combat.participants.find(
     (participant) =>
-      participant.tokenId != null && selectedItems.has(participant.tokenId)
+      participant.id === selectedFighter?.id ||
+      (participant.tokenId != null && selectedItems.has(participant.tokenId))
   );
 
   if (!isActive) return null;
   const pending = map.combat.participants
     .filter((participant) => participant.isInitiativePending)
     .map((participant) => participant.name);
-  // les PV des héros sont toujours visibles, ceux des autres au choix du MJ
+  // d'habitude les joueurs ne voient que les PV des héros
   const enemies = map.combat.participants.filter(
     (participant) => participant.faction !== "hero" && participant.hpMax != null
   );
@@ -304,7 +289,7 @@ export const CombatBar = (props: {
         showInitiative
         layout={props.layout}
         selectedId={selected?.id ?? null}
-        onSelect={select}
+        onSelect={selectFighter}
       >
         {map.combat.isWaitingInitiative ? (
           <TurnButtons>

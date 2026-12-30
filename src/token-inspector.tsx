@@ -57,6 +57,101 @@ const toHexColor = (color: string): string => {
   return /^#[0-9a-f]{6}$/i.test(normalized) ? normalized : "#ffffff";
 };
 
+/**
+ * Le volet d'un token ou d'un combattant : le même pour les deux. Un token y
+ * ajoute les réglages qui n'ont de sens que sur la carte.
+ */
+export const SettingsPanel = (props: {
+  portrait?: React.ReactNode;
+  name: React.ReactNode;
+  /** Sous le nom : « C'est son tour ». */
+  subtitle?: React.ReactNode;
+  visibility: {
+    isVisible: boolean;
+    onChange: (isVisible: boolean) => void;
+  } | null;
+  /** À droite du nom : fermer le panneau. */
+  actions?: React.ReactNode;
+  hitPoints?: React.ReactNode;
+  conditions: {
+    value: ReadonlyArray<string>;
+    onChange: (ids: Array<string>) => void;
+    /** Sous les états : leur durée. */
+    timers?: React.ReactNode;
+  } | null;
+  speech?: React.ReactNode;
+  /** Ce qui ne vaut que pendant un combat ; absent hors combat. */
+  combat?: {
+    initiative: React.ReactNode;
+    aliveToggle: React.ReactNode;
+    actions: React.ReactNode;
+  } | null;
+  children?: React.ReactNode;
+}): React.ReactElement => {
+  const { visibility } = props;
+  return (
+    <div>
+      <Header>
+        {props.portrait}
+        <HeaderText>
+          {props.name}
+          {props.subtitle ? <Subtitle>{props.subtitle}</Subtitle> : null}
+        </HeaderText>
+        {visibility ? (
+          <VisibilityButton
+            type="button"
+            role="switch"
+            aria-checked={visibility.isVisible}
+            aria-label="Visible par les joueurs"
+            title={
+              visibility.isVisible
+                ? "Visible par les joueurs. Cliquer pour masquer"
+                : "Masqué aux joueurs. Cliquer pour montrer"
+            }
+            onClick={() => visibility.onChange(!visibility.isVisible)}
+          >
+            {visibility.isVisible ? (
+              <Icon.Eye boxSize="16px" />
+            ) : (
+              <>
+                <Icon.EyeOff boxSize="16px" />
+                Masqué
+              </>
+            )}
+          </VisibilityButton>
+        ) : null}
+        {props.actions}
+      </Header>
+
+      {props.hitPoints ? <Section>{props.hitPoints}</Section> : null}
+
+      {props.conditions ? (
+        <Section>
+          <ConditionPicker
+            value={[...props.conditions.value]}
+            onChange={props.conditions.onChange}
+          />
+          {props.conditions.timers}
+        </Section>
+      ) : null}
+
+      {props.speech ? <Section>{props.speech}</Section> : null}
+
+      {props.combat ? (
+        <Foldable id="combat" title="Dans le combat">
+          <Pair>
+            {props.combat.initiative}
+            {props.combat.aliveToggle}
+          </Pair>
+          {props.combat.actions}
+        </Foldable>
+      ) : null}
+
+      {props.children}
+    </div>
+  );
+};
+
 export const TokenInspector = (props: {
   store: StoreType;
   title: string;
@@ -108,7 +203,6 @@ export const TokenInspector = (props: {
   const visionRadius = Number(valueOf("visionRadius") ?? 0);
   const lightSource = getLightSource(String(valueOf("lightType") ?? ""));
 
-  const isVisible = valueOf("isVisibleForPlayers") === true;
   const aliveToggle = has("isAlive") ? (
     <ToggleRow
       label="Vivant"
@@ -168,72 +262,43 @@ export const TokenInspector = (props: {
   );
 
   return (
-    <div>
-      <Header>
-        {props.portrait}
-        <HeaderText>
-          {has("text") ? (
-            <NameInput
-              value={valueOf("text") ?? ""}
-              placeholder="Nom du token"
-              aria-label="Nom du token"
-              onChange={(ev) => set("text", ev.target.value)}
-            />
-          ) : (
-            <HeaderTitle>{props.title}</HeaderTitle>
-          )}
-          {props.subtitle ? <Subtitle>{props.subtitle}</Subtitle> : null}
-        </HeaderText>
-        {has("isVisibleForPlayers") ? (
-          <VisibilityButton
-            type="button"
-            role="switch"
-            aria-checked={isVisible}
-            aria-label="Visible par les joueurs"
-            title={
-              isVisible
-                ? "Visible par les joueurs. Cliquer pour masquer"
-                : "Masqué aux joueurs. Cliquer pour montrer"
-            }
-            onClick={() => set("isVisibleForPlayers", !isVisible)}
-          >
-            {isVisible ? (
-              <Icon.Eye boxSize="16px" />
-            ) : (
-              <>
-                <Icon.EyeOff boxSize="16px" />
-                Masqué
-              </>
-            )}
-          </VisibilityButton>
-        ) : null}
-        {props.actions}
-      </Header>
-
-      {props.children ? <Section>{props.children}</Section> : null}
-
-      {has("conditions") ? (
-        <Section>
-          <ConditionPicker
-            value={parseConditions(valueOf("conditions"))}
-            onChange={(ids) => set("conditions", serializeConditions(ids))}
+    <SettingsPanel
+      portrait={props.portrait}
+      name={
+        has("text") ? (
+          <NameInput
+            value={valueOf("text") ?? ""}
+            placeholder="Nom du token"
+            aria-label="Nom du token"
+            onChange={(ev) => set("text", ev.target.value)}
           />
-          {props.conditionTimers}
-        </Section>
-      ) : null}
-
-      {props.speech ? <Section>{props.speech}</Section> : null}
-
-      {props.combat ? (
-        <Foldable id="combat" title="Dans le combat">
-          <Pair>
-            {props.combat.initiative}
-            {aliveToggle}
-          </Pair>
-          {props.combat.actions}
-        </Foldable>
-      ) : null}
-
+        ) : (
+          <HeaderTitle>{props.title}</HeaderTitle>
+        )
+      }
+      subtitle={props.subtitle}
+      visibility={
+        has("isVisibleForPlayers")
+          ? {
+              isVisible: valueOf("isVisibleForPlayers") === true,
+              onChange: (isVisible) => set("isVisibleForPlayers", isVisible),
+            }
+          : null
+      }
+      actions={props.actions}
+      hitPoints={props.children}
+      conditions={
+        has("conditions")
+          ? {
+              value: parseConditions(valueOf("conditions")),
+              onChange: (ids) => set("conditions", serializeConditions(ids)),
+              timers: props.conditionTimers,
+            }
+          : null
+      }
+      speech={props.speech}
+      combat={props.combat ? { ...props.combat, aliveToggle } : null}
+    >
       {isGroup ? (
         <Section>
           {movableToggle}
@@ -419,7 +484,7 @@ export const TokenInspector = (props: {
           </Foldable>
         </>
       )}
-    </div>
+    </SettingsPanel>
   );
 };
 
@@ -501,7 +566,7 @@ const fieldBase = `
   }
 `;
 
-const NameInput = styled.input`
+export const NameInput = styled.input`
   ${fieldBase}
   width: 100%;
   height: 32px;

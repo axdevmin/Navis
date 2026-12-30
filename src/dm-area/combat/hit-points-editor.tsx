@@ -36,8 +36,6 @@ const useShownHp = (hp: number | null) => {
 export const HitPointsEditor = (props: {
   hp: number | null;
   hpMax: number | null;
-  /** Les joueurs voient toujours les PV des héros. */
-  isHero: boolean;
   isShownToPlayers: boolean;
   onChange: (hitPoints: { hp?: number; hpMax?: number }) => void;
   onShowToPlayers: (isShown: boolean) => void;
@@ -47,9 +45,32 @@ export const HitPointsEditor = (props: {
   const [amount, setAmount] = React.useState("");
   const [isEditingMax, setIsEditingMax] = React.useState(false);
 
+  const visibility = (
+    <Shown
+      type="button"
+      role="switch"
+      aria-checked={props.isShownToPlayers}
+      aria-label="Montrer ses points de vie aux joueurs"
+      title={
+        props.isShownToPlayers
+          ? "Points de vie montrés aux joueurs. Cliquer pour cacher"
+          : "Points de vie cachés aux joueurs. Cliquer pour montrer"
+      }
+      onClick={() => props.onShowToPlayers(!props.isShownToPlayers)}
+    >
+      {props.isShownToPlayers ? (
+        <Icon.Eye boxSize="14px" />
+      ) : (
+        <Icon.EyeOff boxSize="14px" />
+      )}
+      {props.isShownToPlayers ? "Montrés" : "Cachés"}
+    </Shown>
+  );
+
   if (hp === null || hpMax === null || isEditingMax) {
     return (
       <MaxForm
+        visibility={visibility}
         initialValue={hpMax}
         onCancel={isEditingMax ? () => setIsEditingMax(false) : null}
         onSubmit={(value) => {
@@ -90,27 +111,7 @@ export const HitPointsEditor = (props: {
     <Container>
       <Line>
         <span>Points de vie</span>
-        {props.isHero ? null : (
-          <Shown
-            type="button"
-            role="switch"
-            aria-checked={props.isShownToPlayers}
-            aria-label="Montrer ses points de vie aux joueurs"
-            title={
-              props.isShownToPlayers
-                ? "Points de vie montrés aux joueurs. Cliquer pour cacher"
-                : "Points de vie cachés aux joueurs. Cliquer pour montrer"
-            }
-            onClick={() => props.onShowToPlayers(!props.isShownToPlayers)}
-          >
-            {props.isShownToPlayers ? (
-              <Icon.Eye boxSize="14px" />
-            ) : (
-              <Icon.EyeOff boxSize="14px" />
-            )}
-            {props.isShownToPlayers ? "Montrés" : "Cachés"}
-          </Shown>
-        )}
+        {visibility}
         <Total
           type="button"
           title="Changer le maximum"
@@ -161,6 +162,7 @@ export const HitPointsEditor = (props: {
 };
 
 const MaxForm = (props: {
+  visibility: React.ReactNode;
   initialValue: number | null;
   onSubmit: (value: number) => void;
   onCancel: (() => void) | null;
@@ -179,18 +181,18 @@ const MaxForm = (props: {
       }}
     >
       <Line>
-        <label>
-          Points de vie maximum
-          <AmountInput
-            autoFocus={props.onCancel !== null}
-            value={draft}
-            inputMode="numeric"
-            placeholder="—"
-            onChange={(ev) =>
-              setDraft(ev.target.value.replace(/\D/g, "").slice(0, 4))
-            }
-          />
-        </label>
+        <span>Points de vie</span>
+        {props.visibility}
+        <MaxInput
+          autoFocus={props.onCancel !== null}
+          value={draft}
+          inputMode="numeric"
+          placeholder="max"
+          aria-label="Points de vie maximum"
+          onChange={(ev) =>
+            setDraft(ev.target.value.replace(/\D/g, "").slice(0, 4))
+          }
+        />
         <PlainButton type="submit" disabled={value === null}>
           {props.initialValue === null ? "Suivre" : "Valider"}
         </PlainButton>
@@ -223,21 +225,6 @@ const Line = styled.div`
   justify-content: space-between;
   gap: 8px;
   color: ${ds.colors.textSecondary};
-
-  > label {
-    flex: 1;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-  }
-
-  > label > input {
-    flex: none;
-    width: 72px;
-    height: 32px;
-    font-size: 14px;
-  }
 `;
 
 /** Ce que les joueurs voient, à côté du nombre que le MJ suit. */
@@ -332,6 +319,13 @@ const AmountInput = styled.input`
   &:focus {
     border-color: ${ds.colors.accentBorder};
   }
+`;
+
+const MaxInput = styled(AmountInput)`
+  flex: none;
+  width: 56px;
+  height: 32px;
+  font-size: 14px;
 `;
 
 const PlainButton = styled.button`

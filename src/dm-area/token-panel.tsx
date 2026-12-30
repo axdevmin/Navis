@@ -7,8 +7,17 @@ import styled from "@emotion/styled/macro";
 import { ds } from "../design-system";
 import { controlBase } from "../ui";
 import * as Icon from "../feather-icons";
-import { TokenInspector } from "../token-inspector";
-import { useSelectedItems } from "../shared-token-state";
+import {
+  NameInput,
+  SettingsPanel,
+  ToggleRow,
+  TokenInspector,
+} from "../token-inspector";
+import {
+  useSelectedFighter,
+  useSelectedItems,
+  useSelectFighter,
+} from "../shared-token-state";
 import { UpdateTokenContext } from "../update-token-context";
 import { Portrait } from "../combat-strip";
 import { levaPluginTokenImage } from "../leva-plugin/leva-plugin-token-image";
@@ -56,7 +65,14 @@ const TokenPanelMapFragment = graphql`
         id
         name
         tokenId
-        faction
+        color
+        imageUrl
+        isVisibleForPlayers
+        isDown
+        hp
+        hpMax
+        showHpToPlayers
+        conditions
         initiative
         groupId
         isInitiativePending
@@ -97,7 +113,7 @@ const RemoveParticipantMutation = graphql`
   }
 `;
 
-/** Réglages du ou des tokens sélectionnés. */
+/** Réglages du ou des tokens choisis, ou d'un combattant sans token. */
 export const TokenPanel = (props: {
   map: tokenPanel_MapFragment$key;
   /** À droite du nom : fermer le panneau. */
@@ -105,8 +121,18 @@ export const TokenPanel = (props: {
 }): React.ReactElement | null => {
   const map = useFragment(TokenPanelMapFragment, props.map);
   const [selectedItems] = useSelectedItems();
+  const selectedFighter = useSelectedFighter();
   const [first] = Array.from(selectedItems.entries());
 
+  if (selectedFighter)
+    return (
+      <FighterPanel
+        key={selectedFighter.id}
+        map={map}
+        fighterId={selectedFighter.id}
+        actions={props.actions}
+      />
+    );
   if (!first) return null;
   if (selectedItems.size > 1)
     return <MultiTokenPanel mapId={map.id} actions={props.actions} />;
@@ -124,6 +150,192 @@ export const TokenPanel = (props: {
   );
 };
 
+type Fighter = tokenPanel_MapFragment["combat"]["participants"][number];
+
+/** Ce qu'un combat ajoute au volet, avec ou sans token sur la carte. */
+const useCombatSettings = (map: tokenPanel_MapFragment) => {
+  const [updateParticipant] = useMutation<tokenPanel_UpdateParticipantMutation>(
+    UpdateParticipantMutation
+  );
+  const [removeParticipant] = useMutation<tokenPanel_RemoveParticipantMutation>(
+    RemoveParticipantMutation
+  );
+  const mapId = map.id;
+  const { participants, currentParticipantId } = map.combat;
+
+  return ({ id, name, ...fighter }: Fighter) => {
+    const participantId = id;
+    const update = (
+      patch: Omit<
+        tokenPanel_UpdateParticipantMutation["variables"]["input"],
+        "mapId" | "participantId"
+      >
+    ) =>
+      updateParticipant({
+        variables: { input: { mapId, participantId, ...patch } },
+      });
+    const turn = { id, groupId: fighter.groupId };
+    const current = participants.find(({ id }) => id === currentParticipantId);
+    const isGrouped = participants.some(
+      (other) => other.id !== id && isSameTurn(other, turn)
+    );
+    return {
+      update,
+      subtitle:
+        current && isSameTurn(turn, current)
+          ? "C'est son tour"
+          : fighter.isInitiativePending
+          ? "Initiative attendue"
+          : `Initiative ${fighter.initiative}`,
+      renderTimers: (conditions: ReadonlyArray<string>) =>
+        conditions.length > 0 ? (
+          <Timers>
+            <ConditionTimers
+              mapId={mapId}
+              participantId={id}
+              conditions={conditions}
+              timers={fighter.conditionTimers}
+            />
+          </Timers>
+        ) : null,
+      initiative: (
+        <CombatRow>
+          <span>{isGrouped ? "Initiative du groupe" : "Initiative"}</span>
+          <InitiativeField
+            participant={fighter}
+            label={name}
+            onChange={(initiative) => update({ initiative })}
+          />
+        </CombatRow>
+      ),
+      actions: (
+        <CombatActions>
+          <button
+            type="button"
+            onClick={() =>
+              removeParticipant({
+                variables: { input: { mapId, participantId } },
+              })
+            }
+          >
+            <Icon.X boxSize="14px" />
+            Retirer du combat
+          </button>
+          {isGrouped ? (
+            <button
+              type="button"
+              title="Jouer séparément du groupe"
+              onClick={() => update({ leaveGroup: true })}
+            >
+              <Icon.ExternalLink boxSize="14px" />
+              Jouer séparément
+            </button>
+          ) : null}
+        </CombatActions>
+      ),
+    };
+  };
+};
+
+/** Un combattant sans token : le même volet, sans les réglages de la carte. */
+const FighterPanel = (props: {
+  map: tokenPanel_MapFragment;
+  fighterId: string;
+  actions: React.ReactNode;
+}) => {
+  const fighter = props.map.combat.participants.find(
+    ({ id }) => id === props.fighterId
+  );
+  const getCombatSettings = useCombatSettings(props.map);
+  const [, clearSelection] = useSelectedItems();
+  const selectFighter = useSelectFighter();
+  const id = fighter?.id;
+  const tokenId = fighter?.tokenId ?? null;
+  const hasToken = props.map.tokens.some((token) => token.id === tokenId);
+  React.useEffect(() => {
+    // retiré du combat ; ou son token vient d'être posé
+    if (id === undefined) clearSelection();
+    else if (hasToken) selectFighter({ id, tokenId });
+  }, [id, tokenId, hasToken, clearSelection, selectFighter]);
+  if (!fighter) return null;
+
+  const { update, subtitle, renderTimers, initiative, actions } =
+    getCombatSettings(fighter);
+  return (
+    <SettingsPanel
+      portrait={
+        <PanelPortrait
+          color={fighter.color}
+          imageUrl={fighter.imageUrl}
+          name={fighter.name}
+        />
+      }
+      name={
+        <NameInput
+          // change de valeur quand le serveur la change
+          key={fighter.name}
+          defaultValue={fighter.name}
+          placeholder="Nom du combattant"
+          aria-label="Nom du combattant"
+          onKeyDown={(ev) => {
+            if (ev.key === "Enter") ev.currentTarget.blur();
+          }}
+          onBlur={(ev) => {
+            const name = ev.target.value.trim();
+            if (name === "") ev.target.value = fighter.name;
+            else if (name !== fighter.name) update({ name });
+          }}
+        />
+      }
+      subtitle={subtitle}
+      visibility={{
+        isVisible: fighter.isVisibleForPlayers,
+        onChange: (isVisibleForPlayers) => update({ isVisibleForPlayers }),
+      }}
+      actions={props.actions}
+      hitPoints={
+        <HitPointsEditor
+          hp={fighter.hp ?? null}
+          hpMax={fighter.hpMax ?? null}
+          isShownToPlayers={fighter.showHpToPlayers}
+          onChange={update}
+          onShowToPlayers={(showHpToPlayers) => update({ showHpToPlayers })}
+        />
+      }
+      conditions={{
+        value: fighter.conditions,
+        onChange: (conditions) => update({ conditions }),
+        timers: renderTimers(fighter.conditions),
+      }}
+      combat={{
+        initiative,
+        aliveToggle: (
+          <ToggleRow
+            label="Vivant"
+            checked={!fighter.isDown}
+            onChange={(isAlive) => update({ isDown: !isAlive })}
+          />
+        ),
+        actions,
+      }}
+    />
+  );
+};
+
+const PanelPortrait = (props: {
+  color: string;
+  imageUrl: string | null;
+  name: string;
+}) => (
+  <Portrait color={props.color} diameter={48}>
+    {props.imageUrl ? (
+      <img src={props.imageUrl} alt="" />
+    ) : (
+      props.name.trim().charAt(0).toUpperCase()
+    )}
+  </Portrait>
+);
+
 const SingleTokenPanel = (props: {
   map: tokenPanel_MapFragment;
   tokenId: string;
@@ -131,26 +343,14 @@ const SingleTokenPanel = (props: {
   actions: React.ReactNode;
 }) => {
   const updateToken = React.useContext(UpdateTokenContext);
-  const [updateParticipant] = useMutation<tokenPanel_UpdateParticipantMutation>(
-    UpdateParticipantMutation
-  );
-  const [removeParticipant] = useMutation<tokenPanel_RemoveParticipantMutation>(
-    RemoveParticipantMutation
-  );
+  const getCombatSettings = useCombatSettings(props.map);
   const { combat } = props.map;
   const token = props.map.tokens.find((token) => token.id === props.tokenId);
   const participant = combat.isActive
     ? combat.participants.find((other) => other.tokenId === props.tokenId)
     : undefined;
-  const current = combat.participants.find(
-    (other) => other.id === combat.currentParticipantId
-  );
   if (!token) return null;
 
-  // mêmes règles que le serveur : en combat, c'est le camp qui compte
-  const isHero = participant
-    ? participant.faction === "hero"
-    : token.tokenType === "character";
   const hasHitPoints =
     token.hpMax != null ||
     participant !== undefined ||
@@ -158,47 +358,22 @@ const SingleTokenPanel = (props: {
     token.tokenType === "creature";
   const imageUrl = token.tokenImage?.url ?? token.imageUrl;
   const mapId = props.map.id;
-  const isGrouped =
-    participant !== undefined &&
-    combat.participants.some(
-      (other) => other.id !== participant.id && isSameTurn(other, participant)
-    );
+  const settings = participant ? getCombatSettings(participant) : null;
 
   return (
     <TokenInspector
       store={props.store}
       title="Token"
       portrait={
-        <Portrait color={token.color} diameter={48}>
-          {imageUrl ? (
-            <img src={imageUrl} alt="" />
-          ) : (
-            token.label.trim().charAt(0).toUpperCase()
-          )}
-        </Portrait>
+        <PanelPortrait
+          color={token.color}
+          imageUrl={imageUrl ?? null}
+          name={token.label}
+        />
       }
-      subtitle={
-        participant
-          ? current && isSameTurn(participant, current)
-            ? "C'est son tour"
-            : participant.isInitiativePending
-            ? "Initiative attendue"
-            : `Initiative ${participant.initiative}`
-          : null
-      }
+      subtitle={settings?.subtitle}
       actions={props.actions}
-      conditionTimers={
-        participant && token.conditions.length > 0 ? (
-          <Timers>
-            <ConditionTimers
-              mapId={mapId}
-              participantId={participant.id}
-              conditions={token.conditions}
-              timers={participant.conditionTimers}
-            />
-          </Timers>
-        ) : null
-      }
+      conditionTimers={settings?.renderTimers(token.conditions)}
       speech={
         <TokenSpeech
           mapId={mapId}
@@ -212,77 +387,12 @@ const SingleTokenPanel = (props: {
           isVisibleForPlayers={token.isVisibleForPlayers}
         />
       }
-      combat={
-        participant
-          ? {
-              initiative: (
-                <CombatRow>
-                  <span>
-                    {isGrouped ? "Initiative du groupe" : "Initiative"}
-                  </span>
-                  <InitiativeField
-                    participant={participant}
-                    label={participant.name}
-                    onChange={(initiative) =>
-                      updateParticipant({
-                        variables: {
-                          input: {
-                            mapId,
-                            participantId: participant.id,
-                            initiative,
-                          },
-                        },
-                      })
-                    }
-                  />
-                </CombatRow>
-              ),
-              actions: (
-                <CombatActions>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      removeParticipant({
-                        variables: {
-                          input: { mapId, participantId: participant.id },
-                        },
-                      })
-                    }
-                  >
-                    <Icon.X boxSize="14px" />
-                    Retirer du combat
-                  </button>
-                  {isGrouped ? (
-                    <button
-                      type="button"
-                      title="Jouer séparément du groupe"
-                      onClick={() =>
-                        updateParticipant({
-                          variables: {
-                            input: {
-                              mapId,
-                              participantId: participant.id,
-                              leaveGroup: true,
-                            },
-                          },
-                        })
-                      }
-                    >
-                      <Icon.ExternalLink boxSize="14px" />
-                      Jouer séparément
-                    </button>
-                  ) : null}
-                </CombatActions>
-              ),
-            }
-          : null
-      }
+      combat={settings}
     >
       {hasHitPoints ? (
         <HitPointsEditor
           hp={token.hp ?? null}
           hpMax={token.hpMax ?? null}
-          isHero={isHero}
           isShownToPlayers={token.showHpToPlayers}
           onChange={(hitPoints) => updateToken(token.id, hitPoints)}
           onShowToPlayers={(showHpToPlayers) =>

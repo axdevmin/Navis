@@ -517,13 +517,13 @@ type MapToken {
   visionMemory: Boolean!
 
   """
-  Points de vie. Pour un joueur : ceux des héros, et ceux que le MJ montre.
+  Points de vie. Pour un joueur : seulement ceux que le MJ montre.
   """
   hp: Int
   hpMax: Int
 
   """
-  Le MJ montre ces points de vie aux joueurs.
+  Les joueurs voient ces points de vie : d'habitude ceux des héros seulement, sinon au choix du MJ.
   """
   showHpToPlayers: Boolean!
   imageUrl: String
@@ -729,7 +729,7 @@ type CombatParticipant {
   conditions: [String!]!
 
   """
-  Points de vie. Pour un joueur : ceux des héros, et ceux que le MJ montre.
+  Points de vie. Pour un joueur : seulement ceux que le MJ montre.
   """
   hp: Int
   hpMax: Int

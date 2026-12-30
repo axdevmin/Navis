@@ -9,6 +9,7 @@ import {
   getCombatWithHitPoints,
   getPlayerCombat,
   getPlayerTokens,
+  getTokens,
 } from "./maps";
 import { Settings } from "./settings";
 import * as lib from "./map-lib";
@@ -180,6 +181,103 @@ test("les joueurs ne reçoivent les PV ennemis que si le MJ les montre", async (
   expect(read()[0]).toEqual([20, null]);
 });
 
+test("le MJ peut cacher les PV d'un héros, et les remontrer", async () => {
+  const map = await createMap();
+  const { tokens } = await maps.addTokens(map.id, [
+    {
+      label: "Lysa",
+      hpMax: 20,
+      tokenType: "character",
+      isVisibleForPlayers: true,
+    },
+  ]);
+  const tokenId = tokens[0].id;
+  const read = () => [
+    getTokens(map)[0].showHpToPlayers,
+    getPlayerTokens(map)[0].hp,
+    ...getPlayerCombat(map).participants.map((participant) => participant.hp),
+  ];
+  expect(read()).toEqual([true, 20]);
+  await maps.updateToken(map.id, tokenId, { showHpToPlayers: false });
+  expect(read()).toEqual([false, null]);
+
+  // le combat reprend ce choix, et le change aussi
+  await maps.combatStart(map.id, [
+    participant("Lysa", "hero", { tokenId }),
+    participant("Borin", "hero", { hpMax: 9 }),
+  ]);
+  const [lysa, borin] = map.combat.participants.map(({ id }) => id);
+  expect(read()).toEqual([false, null, null, 9]);
+  await maps.combatUpdateParticipant(map.id, lysa, { hp: 12 });
+  await maps.combatUpdateParticipant(map.id, borin, { showHpToPlayers: false });
+  expect(read()).toEqual([false, null, null, null]);
+  await maps.combatUpdateParticipant(map.id, lysa, { showHpToPlayers: true });
+  expect(read()).toEqual([true, 12, 12, null]);
+
+  // remis comme d'habitude, il ne se dévoile pas en changeant de camp
+  await maps.combatUpdateParticipant(map.id, lysa, { faction: "enemy" });
+  expect(read()).toEqual([false, null, null, null]);
+});
+
+test("un token copié garde ce que les joueurs voient de ses PV", async () => {
+  const map = await createMap();
+  const add = async (tokenType: "character" | "creature", shown: boolean) => {
+    const { tokens } = await maps.addTokens(map.id, [
+      { label: "X", tokenType, showHpToPlayers: shown },
+    ]);
+    return getTokens(map).find(({ id }) => id === tokens[0].id);
+  };
+  for (const type of ["character", "creature"] as const) {
+    for (const shown of [true, false]) {
+      expect((await add(type, shown)).showHpToPlayers).toBe(shown);
+    }
+  }
+});
+
+test("les PV déjà montrés le restent, ceux des héros aussi", async () => {
+  const map = await createMap();
+  await maps.addTokens(map.id, [
+    { label: "Lysa", hpMax: 20, tokenType: "character" },
+    { label: "Orc", hpMax: 15, tokenType: "creature" },
+    { label: "Ogre", hpMax: 40, tokenType: "creature" },
+  ]);
+  await maps.combatStart(map.id, [
+    participant("Piège", "enemy", { hpMax: 5 }),
+    participant("Borin", "hero", { hpMax: 9 }),
+  ]);
+  // comme l'enregistraient les versions d'avant
+  const file = path.join(maps.getBasePath(map), "settings.json");
+  const stored = await fs.readJson(file);
+  const toFormer = ({ isHpShown, ...rest }: any) => ({
+    ...rest,
+    showHpToPlayers: ["Ogre", "Piège"].includes(rest.label ?? rest.name),
+  });
+  stored.tokens = stored.tokens.map(toFormer);
+  stored.combat.participants = stored.combat.participants.map(toFormer);
+  await fs.writeJson(file, stored);
+
+  const reloaded = new Maps({
+    dataDirectory: directory,
+    processTask: async (_, process) => (await process()) as any,
+  }).get(map.id)!;
+  expect(
+    getTokens(reloaded).map(({ label, showHpToPlayers }) => [
+      label,
+      showHpToPlayers,
+    ])
+  ).toEqual([
+    ["Lysa", true],
+    ["Orc", false],
+    ["Ogre", true],
+  ]);
+  expect(
+    getPlayerCombat(reloaded).participants.map(({ name, hp }) => [name, hp])
+  ).toEqual([
+    ["Piège", 5],
+    ["Borin", 9],
+  ]);
+});
+
 test("le tour d'un participant caché n'est pas dévoilé", async () => {
   const map = await createMap();
   await maps.combatStart(map.id, [
@@ -327,7 +425,6 @@ test("un token supprimé puis rendu garde ses PV, ses états et sa vision", asyn
     y: 34,
     hp: 4,
     hpMax: 15,
-    showHpToPlayers: true,
     isAlive: true,
     conditions: ["poisoned"],
     lightType: "torch",
@@ -343,7 +440,7 @@ test("un token supprimé puis rendu garde ses PV, ses états et sa vision", asyn
     conditions: [],
     visionRadius: 0,
     visionMemory: true,
-    showHpToPlayers: false,
+    isHpShown: null,
     ...NO_HIT_POINTS,
   });
 });

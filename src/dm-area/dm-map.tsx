@@ -2034,9 +2034,6 @@ export const DmMap = (props: {
     setIsLibraryOpen(true);
   };
   const [isLibraryOpen, setIsLibraryOpen] = React.useState(false);
-  const [expandedParticipantId, setExpandedParticipantId] = React.useState<
-    string | null
-  >(null);
   const [isAddingParticipant, setIsAddingParticipant] = React.useState(false);
   const openTurnOrder = (options: { isAdding: boolean }) => {
     setIsAddingParticipant(options.isAdding);
@@ -2679,15 +2676,7 @@ export const DmMap = (props: {
                   map={map}
                   layout={combatLayout}
                   onChangeLayout={setCombatLayout}
-                  onSelectParticipant={(participantId) => {
-                    setExpandedParticipantId(participantId);
-                    openTurnOrder({ isAdding: false });
-                  }}
-                  isTokenShown={shownDockView === "token"}
-                  expandedParticipantId={
-                    shownDockView === "combat" ? expandedParticipantId : null
-                  }
-                  expandParticipant={setExpandedParticipantId}
+                  areSettingsShown={shownDockView === "token"}
                   openOrder={openTurnOrder}
                   end={() => askEndCombat("Terminer le combat")}
                 />
@@ -2724,8 +2713,6 @@ export const DmMap = (props: {
                 setState={setDock}
                 getDropPoint={getDropPoint}
                 notebook={notebook}
-                expandedParticipantId={expandedParticipantId}
-                setExpandedParticipantId={setExpandedParticipantId}
                 isAddingParticipant={isAddingParticipant}
                 setIsAddingParticipant={setIsAddingParticipant}
                 isEscapeTaken={roomDraft.length > 0}

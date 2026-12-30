@@ -6,7 +6,11 @@ import { ds } from "../design-system";
 import { controlBase, translucentSurface } from "../ui";
 import * as Icon from "../feather-icons";
 import { ChatToggleContext } from "../authenticated-app-shell";
-import { usePropertiesPanel, useSelectedItems } from "../shared-token-state";
+import {
+  usePropertiesPanel,
+  useSelectedFighter,
+  useSelectedItems,
+} from "../shared-token-state";
 import { ExpandableShelf } from "./library/expandable-shelf";
 import { ImageShelf } from "./library/image-shelf";
 import { CombatTracker } from "./combat/combat-tracker";
@@ -29,7 +33,7 @@ export type DockView = "combat" | "notebook" | "chat";
 export type DockState = {
   /** `null` : rien d'ouvert, la carte prend toute la place. */
   view: DockView | null;
-  /** Un token est sélectionné : ses réglages passent devant. */
+  /** Un token ou un combattant est choisi : ses réglages passent devant. */
   isTokenShown: boolean;
 };
 
@@ -70,8 +74,6 @@ export const DmDock = (props: {
   setState: React.Dispatch<React.SetStateAction<DockState>>;
   getDropPoint: () => [number, number];
   notebook: ReturnType<typeof useNotebook>;
-  expandedParticipantId: string | null;
-  setExpandedParticipantId: (participantId: string | null) => void;
   isAddingParticipant: boolean;
   setIsAddingParticipant: (isAdding: boolean) => void;
   /** Échap sert déjà à autre chose sur la carte. */
@@ -81,6 +83,7 @@ export const DmDock = (props: {
   const map = useFragment(DmDockMapFragment, props.map);
   const chat = React.useContext(ChatToggleContext);
   const [selectedItems, clearSelectedItems] = useSelectedItems();
+  const selectedFighter = useSelectedFighter();
   const [arePropertiesHidden] = usePropertiesPanel();
 
   const view = getShownDockView(state, map.combat.isActive);
@@ -91,11 +94,13 @@ export const DmDock = (props: {
     map.combat.isActive
   );
 
-  const isTokenShown = selectedItems.size > 0 && !arePropertiesHidden;
+  const isTokenShown =
+    (selectedItems.size > 0 || selectedFighter !== null) &&
+    !arePropertiesHidden;
   React.useEffect(() => {
     setState((state) => ({ ...state, isTokenShown }));
-    // chaque nouvelle sélection ramène le token devant
-  }, [selectedItems, isTokenShown, setState]);
+    // chaque nouvelle sélection ramène ses réglages devant
+  }, [selectedItems, selectedFighter, isTokenShown, setState]);
 
   // le chat ne compte plus ses messages comme non lus quand il est affiché
   const isChatShown = view === "chat";
@@ -152,7 +157,11 @@ export const DmDock = (props: {
 
   if (view === "token") {
     return (
-      <Panel aria-label="Token choisi">
+      <Panel
+        aria-label={
+          selectedFighter === null ? "Token choisi" : "Combattant choisi"
+        }
+      >
         {behind !== null && behind !== "token" ? (
           <Back
             type="button"
@@ -196,8 +205,6 @@ export const DmDock = (props: {
           {view === "combat" ? (
             <CombatTracker
               map={map}
-              expandedId={props.expandedParticipantId}
-              setExpandedId={props.setExpandedParticipantId}
               isAdding={props.isAddingParticipant}
               stopAdding={() => props.setIsAddingParticipant(false)}
             />

@@ -86,10 +86,36 @@ const prepareToken = (token: { [key: string]: unknown }) => {
   });
   token.hp = hp;
   token.hpMax = hpMax;
-  token.showHpToPlayers = token.showHpToPlayers === true;
+  token.isHpShown = readHitPointsChoice(token);
+  delete token.showHpToPlayers;
 
   return token;
 };
+
+/**
+ * Le MJ montre-t-il les points de vie aux joueurs ? `null` tant qu'il n'a rien
+ * choisi : ceux des héros se voient, ceux des autres non.
+ */
+type HitPointsChoice = { isHpShown: boolean | null };
+
+const areHitPointsShown = (
+  isHero: boolean,
+  { isHpShown }: HitPointsChoice
+): boolean => isHpShown ?? isHero;
+
+/** Le réglage habituel ne se retient pas : il suivrait un changement de camp. */
+const toHitPointsChoice = (
+  isHero: boolean,
+  isShown: boolean
+): HitPointsChoice => ({ isHpShown: isShown === isHero ? null : isShown });
+
+/** Avant, `showHpToPlayers` ne savait dire que « montrer », pas « cacher ». */
+const readHitPointsChoice = (stored: { [key: string]: unknown }) =>
+  typeof stored.isHpShown === "boolean"
+    ? stored.isHpShown
+    : stored.showHpToPlayers === true
+    ? true
+    : null;
 
 /** Points de vie ; les deux à null quand on ne les suit pas. */
 export type HitPoints = { hp: number | null; hpMax: number | null };
@@ -223,9 +249,8 @@ export type MapTokenEntity = {
     id: string;
   };
   tokenImageId: string | null;
-  /** Montrer ces points de vie aux joueurs (ceux des héros le sont toujours). */
-  showHpToPlayers: boolean;
-} & HitPoints;
+} & HitPoints &
+  HitPointsChoice;
 
 /** En dessous, en pixels, la dessiner figerait l'écran de toute la table. */
 const MIN_CELL_SIZE = 2;
@@ -414,8 +439,6 @@ export type CombatParticipantEntity = {
    * carte. Un participant lié à un token utilise les états du token.
    */
   conditions: string[];
-  /** Montrer ses points de vie aux joueurs, même s'il n'est pas un héros. */
-  showHpToPlayers: boolean;
   /** Ceux du même groupe jouent au même tour. */
   groupId: string | null;
   /** On attend le jet du joueur : le combat ne commence pas encore. */
@@ -426,7 +449,8 @@ export type CombatParticipantEntity = {
    * Points de vie d'un participant sans token. Lié à un token, il utilise
    * ceux du token (voir getCombatWithHitPoints).
    */
-} & HitPoints;
+} & HitPoints &
+  HitPointsChoice;
 
 export type CombatState = {
   isActive: boolean;
@@ -492,7 +516,7 @@ const prepareCombat = (
             hp: participant.hp,
             hpMax: participant.hpMax,
           }),
-          showHpToPlayers: participant.showHpToPlayers === true,
+          isHpShown: readHitPointsChoice(participant),
           groupId:
             typeof participant.groupId === "string"
               ? participant.groupId
@@ -532,21 +556,22 @@ export const getCombatWithHitPoints = (map: {
           ...participant,
           hp: token.hp ?? null,
           hpMax: token.hpMax ?? null,
-          showHpToPlayers: token.showHpToPlayers === true,
+          isHpShown: token.isHpShown ?? null,
           conditions: token.conditions ?? [],
         }
       : participant;
   }),
 });
 
-/**
- * Les joueurs voient les points de vie des héros ; ceux des autres seulement
- * si le MJ a choisi de les montrer. Sinon ils ne leur sont pas envoyés.
- */
+export const areParticipantHitPointsShown = (
+  participant: CombatParticipantEntity
+): boolean => areHitPointsShown(participant.faction === "hero", participant);
+
+/** Les points de vie que le MJ cache ne sont pas envoyés aux joueurs. */
 const hideParticipantHitPoints = (
   participant: CombatParticipantEntity
 ): CombatParticipantEntity =>
-  participant.faction === "hero" || participant.showHpToPlayers
+  areParticipantHitPointsShown(participant)
     ? participant
     : { ...participant, ...NO_HIT_POINTS };
 
@@ -563,24 +588,26 @@ const isHeroToken = (
     : token.tokenType === "character";
 };
 
-const hideTokenHitPoints = <
-  T extends { id: string; tokenType: TokenType; showHpToPlayers?: boolean }
->(
-  map: { combat: CombatState },
-  token: T
-): T =>
-  isHeroToken(map, token) || token.showHpToPlayers
-    ? token
-    : { ...token, ...NO_HIT_POINTS };
+/** Les tokens, avec ce que les joueurs voient de leurs points de vie. */
+export const getTokens = (map: {
+  tokens: Array<any>;
+  combat: CombatState;
+}): Array<any> =>
+  map.tokens.map((token) => ({
+    ...token,
+    showHpToPlayers: areHitPointsShown(isHeroToken(map, token), token),
+  }));
 
 /** Les tokens tels que les joueurs les reçoivent. */
 export const getPlayerTokens = (map: {
   tokens: Array<any>;
   combat: CombatState;
 }): Array<any> =>
-  map.tokens
+  getTokens(map)
     .filter((token) => token.isVisibleForPlayers)
-    .map((token) => hideTokenHitPoints(map, token));
+    .map((token) =>
+      token.showHpToPlayers ? token : { ...token, ...NO_HIT_POINTS }
+    );
 
 /** On attend encore des jets d'initiative : personne ne joue. */
 export const isWaitingInitiative = (combat: CombatState): boolean =>
@@ -851,11 +878,12 @@ const linkByName = (map: {
     tokens: map.tokens.map((token) => {
       const participant = participantByTokenId.get(token.id);
       if (!participant) return token;
-      const { hp, hpMax, showHpToPlayers, conditions, isDown } = participant;
+      const { hp, hpMax, isHpShown, conditions, isDown } = participant;
       return {
         ...token,
         // ceux du combat, s'il en a : ce sont les plus récents
-        ...(hpMax !== null ? { hp, hpMax, showHpToPlayers } : {}),
+        ...(hpMax !== null ? { hp, hpMax } : {}),
+        isHpShown: isHpShown ?? token.isHpShown ?? null,
         conditions: Array.from(
           new Set([...(token.conditions ?? []), ...conditions])
         ),
@@ -973,7 +1001,7 @@ const createParticipant = (
   isDown: isTokenDown(map, participant.tokenId),
   conditions: [],
   ...applyHitPoints(NO_HIT_POINTS, participant),
-  showHpToPlayers: false,
+  isHpShown: null,
   groupId: participant.groupId ?? null,
   isInitiativePending: participant.isInitiativePending === true,
   conditionTimers: [],
@@ -1626,7 +1654,12 @@ export class Maps {
             visionRadius: sanitizeVisionRadius(props.visionRadius) ?? 0,
             visionMemory: props.visionMemory ?? true,
             ...applyHitPoints(NO_HIT_POINTS, props),
-            showHpToPlayers: props.showHpToPlayers ?? false,
+            ...(typeof props.showHpToPlayers === "boolean"
+              ? toHitPointsChoice(
+                  props.tokenType === "character",
+                  props.showHpToPlayers
+                )
+              : { isHpShown: null }),
           };
 
           newTokens.push(token);
@@ -1800,7 +1833,10 @@ export class Maps {
         token.hp = hitPoints.hp;
         token.hpMax = hitPoints.hpMax;
         if (typeof showHpToPlayers === "boolean") {
-          token.showHpToPlayers = showHpToPlayers;
+          Object.assign(
+            token,
+            toHitPointsChoice(isHeroToken(map, token), showHpToPlayers)
+          );
         }
         if (isAlive === undefined) {
           const isDown = getDownFromHitPoints(previousHitPoints, hitPoints);
@@ -2507,10 +2543,10 @@ export class Maps {
       );
       if (!target) return map;
       const hitPoints = applyHitPoints(target, patch);
-      const showHpToPlayers =
+      const { isHpShown } =
         typeof patch.showHpToPlayers === "boolean"
-          ? patch.showHpToPlayers
-          : target.showHpToPlayers;
+          ? toHitPointsChoice(target.faction === "hero", patch.showHpToPlayers)
+          : target;
       const isDown = patch.isDown ?? getDownFromHitPoints(target, hitPoints);
 
       let participants = map.combat.participants.map((participant) => {
@@ -2538,7 +2574,7 @@ export class Maps {
               }
             : {}),
           ...hitPoints,
-          showHpToPlayers,
+          isHpShown,
         };
       });
       // une initiative saisie (dés lancés sur la table) replace dans l'ordre ;
@@ -2567,7 +2603,7 @@ export class Maps {
                   : {}),
                 ...(isDown !== undefined ? { isAlive: !isDown } : {}),
                 ...hitPoints,
-                showHpToPlayers,
+                isHpShown,
               }
             : token
         );

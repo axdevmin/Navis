@@ -27,6 +27,8 @@ import {
   isWaitingInitiative,
   hasBeenProjected,
   getPlayerTokens,
+  getTokens,
+  areParticipantHitPointsShown,
 } from "../../maps";
 import { IntegerFromString } from "../../io-types/integer-from-string";
 import { applyDecoder } from "../../apply-decoder";
@@ -384,7 +386,7 @@ const GraphQLCombatParticipantType = t.objectType<CombatParticipantEntity>({
     t.field({
       name: "hp",
       description:
-        "Points de vie. Pour un joueur : ceux des héros, et ceux que le MJ montre.",
+        "Points de vie. Pour un joueur : seulement ceux que le MJ montre.",
       type: t.Int,
     }),
     t.field({
@@ -394,6 +396,7 @@ const GraphQLCombatParticipantType = t.objectType<CombatParticipantEntity>({
     t.field({
       name: "showHpToPlayers",
       type: t.NonNull(t.Boolean),
+      resolve: areParticipantHitPointsShown,
     }),
     t.field({
       name: "groupId",
@@ -1536,7 +1539,9 @@ const GraphQLMapGridType = t.objectType<MapGridEntity>({
   ],
 });
 
-const GraphQLMapTokenType = t.objectType<MapTokenEntity>({
+const GraphQLMapTokenType = t.objectType<
+  MapTokenEntity & { showHpToPlayers: boolean }
+>({
   name: "MapToken",
   description: "A token on the map.",
   fields: () => [
@@ -1653,7 +1658,7 @@ const GraphQLMapTokenType = t.objectType<MapTokenEntity>({
     t.field({
       name: "hp",
       description:
-        "Points de vie. Pour un joueur : ceux des héros, et ceux que le MJ montre.",
+        "Points de vie. Pour un joueur : seulement ceux que le MJ montre.",
       type: t.Int,
       resolve: (source) => source.hp ?? null,
     }),
@@ -1664,9 +1669,10 @@ const GraphQLMapTokenType = t.objectType<MapTokenEntity>({
     }),
     t.field({
       name: "showHpToPlayers",
-      description: "Le MJ montre ces points de vie aux joueurs.",
+      description:
+        "Les joueurs voient ces points de vie : d'habitude ceux des héros seulement, sinon au choix du MJ.",
       type: t.NonNull(t.Boolean),
-      resolve: (source) => source.showHpToPlayers === true,
+      resolve: (source) => source.showHpToPlayers,
     }),
     t.field({
       name: "imageUrl",
@@ -1785,7 +1791,7 @@ export const GraphQLMapType = t.objectType<MapEntity>({
       type: t.NonNull(t.List(t.NonNull(GraphQLMapTokenType))),
       resolve: (source, _, context) =>
         context.session.role === "admin"
-          ? source.tokens
+          ? getTokens(source)
           : getPlayerTokens(source),
     }),
     t.field({
