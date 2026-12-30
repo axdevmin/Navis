@@ -23,6 +23,7 @@ const DURATIONS = [
   { value: 0, label: "Sans limite" },
 ];
 
+/** Combien de temps restent les bulles : un choix gardé d'un token à l'autre. */
 const useBubbleSeconds = () =>
   usePersistedState<number>("navis.bubbleSeconds", {
     encode: String,
@@ -30,24 +31,11 @@ const useBubbleSeconds = () =>
       DURATIONS.find(({ value }) => String(value) === raw)?.value ?? 10,
   });
 
-export type BubbleDuration = {
-  seconds: number;
-  setSeconds: (seconds: number) => void;
-};
-
-/** Combien de temps restent les bulles : un choix gardé d'un token à l'autre. */
-export const useBubbleDuration = (): BubbleDuration => {
-  const [seconds, setSeconds] = useBubbleSeconds();
-  return { seconds, setSeconds };
-};
-
 /** Fait parler un token : une bulle au-dessus de lui, sur tous les écrans. */
 export const TokenSpeech = (props: {
   mapId: string;
   tokenId: string;
   name: string;
-  /** Durée de la bulle, en secondes. */
-  seconds: number;
   /** Ce qu'il dit en ce moment. */
   spoken: string | null;
   isVisibleForPlayers: boolean;
@@ -55,7 +43,7 @@ export const TokenSpeech = (props: {
   const [say] = useMutation<tokenSpeech_SayMutation>(SayMutation);
   const showError = useErrorToast();
   const [draft, setDraft] = React.useState("");
-  const { seconds } = props;
+  const [seconds, setSeconds] = useBubbleSeconds();
 
   const send = (text: string) =>
     say({
@@ -90,6 +78,19 @@ export const TokenSpeech = (props: {
           Dire
         </Say>
       </Line>
+      <Durations role="group" aria-label="Durée de la bulle">
+        <span>Durée</span>
+        {DURATIONS.map(({ value, label }) => (
+          <Duration
+            key={value}
+            type="button"
+            aria-pressed={seconds === value}
+            onClick={() => setSeconds(value)}
+          >
+            {label}
+          </Duration>
+        ))}
+      </Durations>
       {props.spoken !== null ? (
         <Spoken>
           <span>« {props.spoken} »</span>
@@ -109,28 +110,6 @@ export const TokenSpeech = (props: {
     </Container>
   );
 };
-
-export const BubbleDurationPicker = ({
-  seconds,
-  setSeconds,
-}: BubbleDuration): React.ReactElement => (
-  <DurationRow>
-    <span>Durée des bulles</span>
-    <Durations role="radiogroup" aria-label="Durée de la bulle">
-      {DURATIONS.map(({ value, label }) => (
-        <Duration
-          key={value}
-          type="button"
-          role="radio"
-          aria-checked={seconds === value}
-          onClick={() => setSeconds(value)}
-        >
-          {label}
-        </Duration>
-      ))}
-    </Durations>
-  </DurationRow>
-);
 
 const Container = styled.form`
   display: flex;
@@ -177,29 +156,24 @@ const Say = styled.button`
   }
 `;
 
-const DurationRow = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 6px 0;
-  color: ${ds.colors.textSecondary};
-  font-size: 13px;
-`;
-
 const Durations = styled.div`
   display: flex;
+  align-items: center;
   gap: 2px;
+  color: ${ds.colors.textSecondary};
+
+  > span {
+    margin-right: auto;
+  }
 `;
 
 const Duration = styled.button`
   ${controlBase}
-  flex: 1 1 auto;
-  justify-content: center;
   height: 28px;
-  padding: 0 6px;
+  padding: 0 9px;
   font-size: 12px;
 
-  &[aria-checked="true"] {
+  &[aria-pressed="true"] {
     background: ${ds.colors.accentMuted};
     color: ${ds.colors.accent};
   }

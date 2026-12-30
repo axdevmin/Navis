@@ -3,7 +3,7 @@ import styled from "@emotion/styled/macro";
 import { ds } from "../../design-system";
 import { controlBase } from "../../ui";
 import { HitPointsBar } from "../../hit-points";
-import { ToggleRow } from "../../token-inspector";
+import * as Icon from "../../feather-icons";
 
 const parseAmount = (raw: string): number | null => {
   const value = parseInt(raw, 10);
@@ -90,6 +90,27 @@ export const HitPointsEditor = (props: {
     <Container>
       <Line>
         <span>Points de vie</span>
+        {props.isHero ? null : (
+          <Shown
+            type="button"
+            role="switch"
+            aria-checked={props.isShownToPlayers}
+            aria-label="Montrer ses points de vie aux joueurs"
+            title={
+              props.isShownToPlayers
+                ? "Points de vie montrés aux joueurs. Cliquer pour cacher"
+                : "Points de vie cachés aux joueurs. Cliquer pour montrer"
+            }
+            onClick={() => props.onShowToPlayers(!props.isShownToPlayers)}
+          >
+            {props.isShownToPlayers ? (
+              <Icon.Eye boxSize="14px" />
+            ) : (
+              <Icon.EyeOff boxSize="14px" />
+            )}
+            {props.isShownToPlayers ? "Montrés" : "Cachés"}
+          </Shown>
+        )}
         <Total
           type="button"
           title="Changer le maximum"
@@ -135,13 +156,6 @@ export const HitPointsEditor = (props: {
           Soin
         </AmountButton>
       </Amounts>
-      {props.isHero ? null : (
-        <ToggleRow
-          label="Montrer ses PV aux joueurs"
-          checked={props.isShownToPlayers}
-          onChange={props.onShowToPlayers}
-        />
-      )}
     </Container>
   );
 };
@@ -198,7 +212,7 @@ const MaxForm = (props: {
 const Container = styled.div`
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   font-family: ${ds.font.sans};
   font-size: 13px;
 `;
@@ -223,6 +237,21 @@ const Line = styled.div`
     width: 72px;
     height: 32px;
     font-size: 14px;
+  }
+`;
+
+/** Ce que les joueurs voient, à côté du nombre que le MJ suit. */
+const Shown = styled.button`
+  ${controlBase}
+  gap: 6px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0 8px;
+  background: ${ds.colors.hover};
+
+  &[aria-checked="true"] {
+    background: ${ds.colors.selected};
+    color: ${ds.colors.textPrimary};
   }
 `;
 
@@ -257,7 +286,7 @@ const AmountButton = styled.button<{ tone: "danger" | "success" }>`
   flex: 1 1 0;
   flex-direction: column;
   gap: 0;
-  height: 48px;
+  height: 44px;
   justify-content: center;
   font-size: 12px;
   font-weight: 500;
@@ -284,7 +313,7 @@ const AmountButton = styled.button<{ tone: "danger" | "success" }>`
 const AmountInput = styled.input`
   flex: 1 1 0;
   min-width: 0;
-  height: 48px;
+  height: 44px;
   border: 1px solid ${ds.colors.borderStrong};
   border-radius: ${ds.radii.md};
   outline: none;

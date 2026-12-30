@@ -45,6 +45,13 @@ const NextTurnMutation = graphql`
     combatNextTurn(input: $input) {
       updatedMap {
         id
+        combat {
+          currentParticipantId
+          participants {
+            id
+            tokenId
+          }
+        }
         ...combatBar_MapFragment
       }
     }
@@ -56,6 +63,13 @@ const PreviousTurnMutation = graphql`
     combatPreviousTurn(input: $input) {
       updatedMap {
         id
+        combat {
+          currentParticipantId
+          participants {
+            id
+            tokenId
+          }
+        }
         ...combatBar_MapFragment
       }
     }
@@ -101,11 +115,22 @@ const usesArrowKeys = (target: EventTarget | null) =>
     "[role=slider], [role=tablist], [role=radiogroup], [role=dialog], [role=menu]"
   ) !== null;
 
+type Turn = { readonly id: string; readonly tokenId: string | null };
+type TurnState = {
+  readonly currentParticipantId: string | null;
+  readonly participants: ReadonlyArray<Turn>;
+};
+
 /** Ordre du tour au-dessus de la carte du MJ, avec le passage du tour. */
 export const CombatBar = (props: {
   map: combatBar_MapFragment$key;
   /** Participant sans token sur la carte : ses réglages sont dans la liste. */
   onSelectParticipant: (participantId: string) => void;
+  /** Les réglages d'un token sont ouverts. */
+  isTokenShown: boolean;
+  /** Ou ceux d'une ligne, dans l'ordre du tour. */
+  expandedParticipantId: string | null;
+  expandParticipant: (participantId: string) => void;
   layout: CombatLayout;
   onChangeLayout: (layout: CombatLayout) => void;
   /** Ouvre l'ordre du tour, avec le formulaire d'ajout ou non. */
@@ -127,6 +152,44 @@ export const CombatBar = (props: {
   const selectToken = useSelectToken();
   const [selectedItems] = useSelectedItems();
 
+  /** Ouvre ses réglages ; `false` : il n'a pas de token, c'est sa ligne. */
+  const select = ({ id, tokenId }: Turn): boolean => {
+    if (tokenId !== null && selectToken(tokenId)) return true;
+    props.onSelectParticipant(id);
+    return false;
+  };
+  /** Sans token, il a fallu passer par sa ligne : on en revient ensuite. */
+  const detourRef = React.useRef<string | null>(null);
+  /** Des réglages ouverts passent à celui dont c'est le tour. */
+  const follow = ({ currentParticipantId, participants }: TurnState) => {
+    const current = participants.find(({ id }) => id === currentParticipantId);
+    if (!current) return;
+    const { expandedParticipantId, isTokenShown } = props;
+    if (
+      (isTokenShown && selectedItems.size === 1) ||
+      (expandedParticipantId !== null &&
+        expandedParticipantId === detourRef.current)
+    ) {
+      detourRef.current = select(current) ? null : current.id;
+    } else if (expandedParticipantId !== null) {
+      props.expandParticipant(current.id);
+    }
+  };
+  const goNext = () =>
+    nextTurn({ variables: { input: { mapId } } }).then(({ combatNextTurn }) =>
+      latestRef.current.follow(combatNextTurn.updatedMap.combat)
+    );
+  const goBack = () =>
+    previousTurn({ variables: { input: { mapId } } }).then(
+      ({ combatPreviousTurn }) =>
+        latestRef.current.follow(combatPreviousTurn.updatedMap.combat)
+    );
+  // la réponse arrive après coup : le volet a pu être fermé entre-temps
+  const latestRef = React.useRef({ follow, goNext, goBack });
+  React.useEffect(() => {
+    latestRef.current = { follow, goNext, goBack };
+  });
+
   React.useEffect(() => {
     if (!isActive) return;
     const listener = (ev: KeyboardEvent) => {
@@ -135,15 +198,15 @@ export const CombatBar = (props: {
       if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
       if (ev.key === "ArrowRight") {
         ev.preventDefault();
-        nextTurn({ variables: { input: { mapId } } });
+        latestRef.current.goNext();
       } else if (ev.key === "ArrowLeft") {
         ev.preventDefault();
-        previousTurn({ variables: { input: { mapId } } });
+        latestRef.current.goBack();
       }
     };
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);
-  }, [isActive, mapId, nextTurn, previousTurn]);
+  }, [isActive]);
 
   const selected = map.combat.participants.find(
     (participant) =>
@@ -241,11 +304,7 @@ export const CombatBar = (props: {
         showInitiative
         layout={props.layout}
         selectedId={selected?.id ?? null}
-        onSelect={({ id, tokenId }) => {
-          if (tokenId === null || !selectToken(tokenId)) {
-            props.onSelectParticipant(id);
-          }
-        }}
+        onSelect={select}
       >
         {map.combat.isWaitingInitiative ? (
           <TurnButtons>
@@ -268,19 +327,19 @@ export const CombatBar = (props: {
             {menu}
             <PreviousButton
               type="button"
-              title="Tour précédent (←)"
-              aria-label="Tour précédent"
-              onClick={() => previousTurn({ variables: { input: { mapId } } })}
+              title="Précédent (←)"
+              aria-label="Précédent"
+              onClick={goBack}
             >
               <Icon.ChevronLeft boxSize="16px" />
             </PreviousButton>
             <NextButton
               type="button"
-              title="Tour suivant (→)"
-              aria-label="Tour suivant"
-              onClick={() => nextTurn({ variables: { input: { mapId } } })}
+              title="Suivant (→)"
+              aria-label="Suivant"
+              onClick={goNext}
             >
-              <NextLabel>Tour suivant</NextLabel>
+              <NextLabel>Suivant</NextLabel>
               <Icon.ChevronRight boxSize="16px" />
             </NextButton>
           </TurnButtons>

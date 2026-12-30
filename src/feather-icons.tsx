@@ -165,6 +165,27 @@ export const Users = createIcon({
     boxSize: "30px",
   },
 });
+/** Ajouter un token : un personnage dans son rond, comme sur la carte. */
+export const TokenPlus = createIcon({
+  displayName: "TokenPlus",
+  viewBox: "0 0 24 24",
+  path: (
+    <>
+      <path d="M21.8 10.2A10 10 0 1012.4 22" />
+      <circle cx={12} cy={9.5} r={3.2} />
+      <path d="M5.6 19.2C6.7 16.9 9.1 15.5 12 15.5c.7 0 1.3.1 1.9.2" />
+      <path d="M19 15.5v7M15.5 19h7" />
+    </>
+  ),
+  defaultProps: {
+    fill: "none",
+    stroke: "currentColor",
+    strokeWidth: 2,
+    strokeLinecap: "round",
+    strokeLinejoin: "round",
+    boxSize: "30px",
+  },
+});
 export const Clipboard = createIcon({
   displayName: "Clipboard",
   viewBox: "0 0 24 24",

@@ -14,11 +14,7 @@ import { Portrait } from "../combat-strip";
 import { levaPluginTokenImage } from "../leva-plugin/leva-plugin-token-image";
 import { HitPointsEditor } from "./combat/hit-points-editor";
 import { InitiativeField } from "./combat/initiative-field";
-import {
-  BubbleDurationPicker,
-  TokenSpeech,
-  useBubbleDuration,
-} from "./token-speech";
+import { TokenSpeech } from "./token-speech";
 import { ConditionTimers } from "./combat/condition-timers";
 import { isSameTurn } from "../../server/combat-turns";
 import {
@@ -135,7 +131,6 @@ const SingleTokenPanel = (props: {
   actions: React.ReactNode;
 }) => {
   const updateToken = React.useContext(UpdateTokenContext);
-  const bubbleDuration = useBubbleDuration();
   const [updateParticipant] = useMutation<tokenPanel_UpdateParticipantMutation>(
     UpdateParticipantMutation
   );
@@ -209,7 +204,6 @@ const SingleTokenPanel = (props: {
           mapId={mapId}
           tokenId={token.id}
           name={token.label}
-          seconds={bubbleDuration.seconds}
           spoken={
             (props.map.bubbles ?? []).find(
               ({ tokenId }) => tokenId === token.id
@@ -218,38 +212,50 @@ const SingleTokenPanel = (props: {
           isVisibleForPlayers={token.isVisibleForPlayers}
         />
       }
-      settings={<BubbleDurationPicker {...bubbleDuration} />}
       combat={
         participant
           ? {
-              summary: isGrouped
-                ? "Joue avec son groupe"
-                : "Initiative, K.O., retirer",
-              body: (
-                <>
-                  <CombatRow>
-                    <span>
-                      {isGrouped ? "Initiative du groupe" : "Initiative"}
-                    </span>
-                    <InitiativeField
-                      participant={participant}
-                      label={participant.name}
-                      onChange={(initiative) =>
-                        updateParticipant({
-                          variables: {
-                            input: {
-                              mapId,
-                              participantId: participant.id,
-                              initiative,
-                            },
+              initiative: (
+                <CombatRow>
+                  <span>
+                    {isGrouped ? "Initiative du groupe" : "Initiative"}
+                  </span>
+                  <InitiativeField
+                    participant={participant}
+                    label={participant.name}
+                    onChange={(initiative) =>
+                      updateParticipant({
+                        variables: {
+                          input: {
+                            mapId,
+                            participantId: participant.id,
+                            initiative,
                           },
-                        })
-                      }
-                    />
-                  </CombatRow>
+                        },
+                      })
+                    }
+                  />
+                </CombatRow>
+              ),
+              actions: (
+                <CombatActions>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      removeParticipant({
+                        variables: {
+                          input: { mapId, participantId: participant.id },
+                        },
+                      })
+                    }
+                  >
+                    <Icon.X boxSize="14px" />
+                    Retirer du combat
+                  </button>
                   {isGrouped ? (
-                    <CombatButton
+                    <button
                       type="button"
+                      title="Jouer séparément du groupe"
                       onClick={() =>
                         updateParticipant({
                           variables: {
@@ -263,23 +269,10 @@ const SingleTokenPanel = (props: {
                       }
                     >
                       <Icon.ExternalLink boxSize="14px" />
-                      Jouer séparément du groupe
-                    </CombatButton>
+                      Jouer séparément
+                    </button>
                   ) : null}
-                  <CombatButton
-                    type="button"
-                    onClick={() =>
-                      removeParticipant({
-                        variables: {
-                          input: { mapId, participantId: participant.id },
-                        },
-                      })
-                    }
-                  >
-                    <Icon.X boxSize="14px" />
-                    Retirer du combat
-                  </CombatButton>
-                </>
+                </CombatActions>
               ),
             }
           : null
@@ -308,15 +301,19 @@ const Timers = styled.div`
 const CombatRow = styled.div`
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
   min-height: 32px;
   color: ${ds.colors.textSecondary};
 `;
 
-const CombatButton = styled.button`
-  ${controlBase}
-  align-self: flex-start;
-  margin-left: -10px;
+const CombatActions = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  margin: 0 -10px;
+
+  > button {
+    ${controlBase}
+  }
 `;
 
 const UpdateManyMutation = graphql`

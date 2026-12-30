@@ -646,7 +646,7 @@ const LibraryButton = (props: {
         aria-expanded={isOpen}
         onClick={() => setIsOpen((value) => !value)}
       >
-        <Icon.Plus boxSize="18px" />
+        <Icon.TokenPlus boxSize="18px" />
         <Icon.Label>Token</Icon.Label>
       </Toolbar.Button>
       {isOpen ? (
@@ -2683,6 +2683,11 @@ export const DmMap = (props: {
                     setExpandedParticipantId(participantId);
                     openTurnOrder({ isAdding: false });
                   }}
+                  isTokenShown={shownDockView === "token"}
+                  expandedParticipantId={
+                    shownDockView === "combat" ? expandedParticipantId : null
+                  }
+                  expandParticipant={setExpandedParticipantId}
                   openOrder={openTurnOrder}
                   end={() => askEndCombat("Terminer le combat")}
                 />
