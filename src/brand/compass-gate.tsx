@@ -5,6 +5,7 @@ import { ds } from "../design-system";
 import { LOW, Rose, RoseSpot, Stage, UPRIGHT } from "./compass-stage";
 import { Emblem } from "./emblem";
 import { NeedleState } from "./use-needle";
+import { VersionTag } from "./version-tag";
 import { Wordmark } from "./wordmark";
 
 /** La boussole quitte le centre, où tournait le chargement. */
@@ -109,6 +110,7 @@ export const CompassGate: React.FC<{
       <Name data-is-beside-rose={!isLong}>
         <Emblem size={44} />
         <Wordmark height={34} />
+        <VersionTag />
       </Name>
       <Body data-is-under-rose={!isLong}>
         <h1>{title}</h1>

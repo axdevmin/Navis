@@ -117,6 +117,23 @@ const SECTIONS = [
 ] as const;
 export type SoundSection = typeof SECTIONS[number]["id"];
 
+const SHEET_ID = "sound-sheet";
+
+/**
+ * À appeler avant de fermer le volet pour un clic ailleurs : valide le nom que
+ * l'on modifiait, et répond `false` si une saisie à moitié faite serait perdue
+ * (un lien à ajouter, une ambiance à nommer).
+ */
+export const canLeaveSoundSheet = (): boolean => {
+  const sheet = document.getElementById(SHEET_ID);
+  const { activeElement } = document;
+  if (activeElement instanceof HTMLElement && sheet?.contains(activeElement)) {
+    activeElement.blur();
+  }
+  const fields = sheet?.querySelectorAll<HTMLInputElement>("form input") ?? [];
+  return Array.from(fields).every(({ value }) => value.trim() === "");
+};
+
 /** En dessous, « En cours » ne tient plus à côté des sons. */
 const MIN_SIDE_BY_SIDE = 760;
 
@@ -272,7 +289,7 @@ export const SoundBar = (props: {
     >
       {section ? (
         <Sheet
-          id="sound-sheet"
+          id={SHEET_ID}
           aria-label={SECTIONS.find(({ id }) => id === section)!.label}
           ref={measureSheet}
           data-is-tall={section !== "music"}
@@ -369,7 +386,7 @@ export const SoundBar = (props: {
               key={id}
               type="button"
               aria-expanded={section === id}
-              aria-controls="sound-sheet"
+              aria-controls={SHEET_ID}
               title={label}
               onClick={() => setSection(section === id ? null : id)}
             >

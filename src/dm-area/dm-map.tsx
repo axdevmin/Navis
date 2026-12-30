@@ -27,6 +27,8 @@ const NumberDecrementStepperLoose = loose(NumberDecrementStepper);
 import graphql from "babel-plugin-relay/macro";
 import { ReactRelayContext, useFragment, useMutation } from "relay-hooks";
 import { SmallEmblem } from "../brand/emblem";
+import { VersionTag } from "../brand/version-tag";
+import { Wordmark } from "../brand/wordmark";
 import * as Icon from "../feather-icons";
 import { Range } from "../range";
 import { Toolbar } from "../toolbar";
@@ -131,10 +133,10 @@ import {
   useNotebook,
 } from "./dm-dock";
 import { ChatToggleContext } from "../authenticated-app-shell";
-import { MenuItem, MenuSeparator, MoreMenu } from "./more-menu";
+import { MenuItem, MoreMenu } from "./more-menu";
+import { TableMenu } from "./table-menu";
 import { goToTables } from "../table-exits";
-import { TableSettingsModal } from "../table-settings/table-settings-modal";
-import { SoundBar, SoundSection } from "./sound/sound-bar";
+import { canLeaveSoundSheet, SoundBar, SoundSection } from "./sound/sound-bar";
 import { SoundBoundary } from "../sound/sound-boundary";
 import { useSoundChange } from "./sound/use-sound-change";
 import { useSoundCommands } from "./sound/use-sound-commands";
@@ -850,14 +852,12 @@ const SessionMenu = (props: {
   enterConfigureGridMode: () => void;
   onRest: () => void;
   onCopy: null | (() => void);
-  onLogout: () => void;
 }): React.ReactElement => {
   const map = useFragment(GridSettingsMapFragment, props.map);
   const [isGridShown, setIsGridShown] = React.useState(false);
   // sur un téléphone, la barre n'a pas la place de son bouton
   const hasRecorderButton = useWindowDimensions().width > 480;
   const [isBackupsOpen, setIsBackupsOpen] = React.useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = React.useState(false);
   const [dialogNode, showDialog] = useConfirmationDialog();
 
   return (
@@ -926,23 +926,6 @@ const SessionMenu = (props: {
               >
                 Sauvegardes
               </MenuItem>
-              <MenuItem
-                icon={<Icon.Settings />}
-                onClick={choose(() => setIsSettingsOpen(true))}
-              >
-                Réglages de la table
-              </MenuItem>
-              <MenuSeparator />
-              <MenuItem icon={<Icon.Compass />} onClick={choose(goToTables)}>
-                Changer de table
-              </MenuItem>
-              <MenuItem
-                icon={<Icon.LogOut />}
-                isDanger
-                onClick={choose(props.onLogout)}
-              >
-                Se déconnecter
-              </MenuItem>
               <SessionMenuFooter>Navis v{APP_VERSION}</SessionMenuFooter>
             </div>
           );
@@ -950,9 +933,6 @@ const SessionMenu = (props: {
       </MoreMenu>
       {isBackupsOpen ? (
         <BackupsModal close={() => setIsBackupsOpen(false)} />
-      ) : null}
-      {isSettingsOpen ? (
-        <TableSettingsModal close={() => setIsSettingsOpen(false)} />
       ) : null}
       {dialogNode}
     </>
@@ -2630,7 +2610,13 @@ export const DmMap = (props: {
         data-preparing={isPreparing ? "" : undefined}
         data-fullscreen={isConfiguringGridOverride ? "" : undefined}
       >
-        <MapLayer data-is-framed={isVideoUrl ? "" : undefined}>
+        <MapLayer
+          data-is-framed={isVideoUrl ? "" : undefined}
+          onPointerDownCapture={() => {
+            // le son se range comme les menus du rail
+            if (soundSection && canLeaveSoundSheet()) setSoundSection(null);
+          }}
+        >
           <React.Suspense fallback={null}>
             <ErrorBoundary>
               <LazyLoadedMapView
@@ -2737,14 +2723,23 @@ export const DmMap = (props: {
             </SoundArea>
             <TopBar>
               <TopBarSide>
+                <Brand>
+                  <BrandMark>
+                    <SmallEmblem size={22} />
+                  </BrandMark>
+                  <BrandText>
+                    <span>
+                      <Wordmark height={15} />
+                    </span>
+                    <VersionTag />
+                  </BrandText>
+                </Brand>
+                <TableMenu onLogout={props.onLogout} />
                 <MapTitleButton
                   onClick={props.showMapModal}
                   title="Choisir la carte à ouvrir ou à projeter sur la table"
                   aria-label={`Changer de carte, carte ouverte : ${map.title}`}
                 >
-                  <BrandMark>
-                    <SmallEmblem size={18} />
-                  </BrandMark>
                   <MapTitleText>{map.title}</MapTitleText>
                   <ChangeMap>
                     <Icon.Map boxSize="15px" />
@@ -2804,7 +2799,6 @@ export const DmMap = (props: {
                   }
                   onRest={() => setIsResting(true)}
                   onCopy={asyncClipBoardApi ? copyMapToClipboard : null}
-                  onLogout={props.onLogout}
                 />
               </TopBarSide>
             </TopBar>
@@ -3191,14 +3185,43 @@ const ModeButton = styled.button`
   }
 `;
 
+const Brand = styled.div`
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  margin-right: 8px;
+
+  /* la place manque : la table et la carte d'abord */
+  @media (max-width: 480px) {
+    display: none;
+  }
+`;
+
+const BrandText = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+
+  @media (max-width: 1080px) {
+    > span {
+      display: none;
+    }
+  }
+
+  @media (max-width: 820px) {
+    display: none;
+  }
+`;
+
 const BrandMark = styled.span`
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 5px;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
   background: ${ds.colors.accent};
   color: ${ds.colors.onAccent};
 `;
@@ -3210,8 +3233,8 @@ const MapTitleButton = styled.button`
   }
   min-width: 0;
   height: 36px;
-  padding: 0 3px 0 7px;
-  gap: 8px;
+  padding: 0 3px 0 11px;
+  gap: 10px;
   border: 1px solid ${ds.colors.border};
   color: ${ds.colors.textPrimary};
   font-weight: 600;
@@ -3222,6 +3245,10 @@ const MapTitleButton = styled.button`
 
   @media (max-width: 480px) {
     padding: 0 3px;
+  }
+
+  @media (max-width: 380px) {
+    padding: 0;
   }
 `;
 
@@ -3238,13 +3265,13 @@ const ChangeMap = styled.span`
   font-size: 12px;
   font-weight: 500;
 
-  @media (max-width: 1080px) {
+  @media (max-width: 1440px) {
     > span > span {
       display: none;
     }
   }
 
-  @media (max-width: 820px) {
+  @media (max-width: 1100px) {
     padding: 0 6px;
 
     > span {

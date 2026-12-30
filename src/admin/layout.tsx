@@ -1,5 +1,6 @@
 import * as React from "react";
 import styled from "@emotion/styled/macro";
+import { VersionTag } from "../brand/version-tag";
 import { Wordmark } from "../brand/wordmark";
 import { ds } from "../design-system";
 import * as Icon from "../feather-icons";
@@ -46,7 +47,10 @@ const TopBar = styled.header`
 
   > a:first-of-type {
     display: flex;
+    align-items: center;
+    gap: 10px;
     color: inherit;
+    text-decoration: none;
   }
 `;
 
@@ -138,6 +142,7 @@ export const AdminTopBar = (props: {
   <TopBar>
     <a href={buildUrl("/")} aria-label="Accueil de Navis">
       <Wordmark height={26} />
+      <VersionTag />
     </a>
     <TopTitle>{props.title}</TopTitle>
     <TopLink href={buildUrl("/")} title="Changer de table">
